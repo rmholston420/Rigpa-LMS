@@ -1,0 +1,47 @@
+# Generated test/coverage artifacts
+backend/coverage*.json
+backend/coverage*.txt
+backend/test_run_output.txt
+backend/test_errors*.txt
+backend/test_errors_digest*.txt
+backend/*.patch
+
+# Build artifacts
+backend/dist/
+backend/.venv/
+**/__pycache__/
+**/*.pyc
+*.egg-info/
+.eggs/
+
+# Runtime data
+.env
+*.env.local
+lsl_api.cfg.local
+
+# Podman/container volumes
+volumes/
+
+# Python packaging
+dist/
+build/
+
+# uv
+uv.lock
+!backend/uv.lock
+!plugins/neurolink/uv.lock
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Pytest
+.pytest_cache/
+.coverage
+htmlcov/
