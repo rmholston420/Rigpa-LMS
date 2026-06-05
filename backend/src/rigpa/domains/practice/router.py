@@ -1,82 +1,78 @@
-"""practice/router.py — FastAPI router for practice domain."""
-import uuid
+"""
+rigpa.domains.practice.router — Buddhist practice API endpoints.
+"""
+from __future__ import annotations
+
+from typing import List
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rigpa.core.auth.dependencies import get_current_user
 from rigpa.core.database import get_session
-from rigpa.domains.practice import service
-from rigpa.domains.practice.schemas import (
-    PracticeArcCreate,
-    PracticeArcResponse,
-    PracticeSessionCreate,
-    PracticeSessionResponse,
-    PracticeSessionUpdate,
-    PracticeStats,
-)
+from rigpa.core.security import get_current_user_id
+from rigpa.domains.practice import schemas, service
 
-router = APIRouter()
+router = APIRouter(prefix="/practice", tags=["practice"])
 
 
-@router.post("/sessions", response_model=PracticeSessionResponse, status_code=201)
+@router.post("/sessions", response_model=schemas.PracticeSessionResponse, status_code=201)
 async def create_session(
-    data: PracticeSessionCreate,
-    current_user: dict = Depends(get_current_user),
+    payload: schemas.PracticeSessionCreate,
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_session),
-) -> PracticeSessionResponse:
-    return await service.create_session(db, uuid.UUID(current_user["sub"]), data)
+) -> schemas.PracticeSessionResponse:
+    return await service.create_session(user_id, payload, db)
 
 
-@router.get("/sessions", response_model=list[PracticeSessionResponse])
+@router.get("/sessions", response_model=List[schemas.PracticeSessionResponse])
 async def list_sessions(
     skip: int = 0,
-    limit: int = 20,
-    current_user: dict = Depends(get_current_user),
+    limit: int = 50,
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_session),
-) -> list[PracticeSessionResponse]:
-    return await service.list_sessions(db, uuid.UUID(current_user["sub"]), skip, limit)
+) -> List[schemas.PracticeSessionResponse]:
+    return await service.list_sessions(user_id, db, skip=skip, limit=limit)
 
 
-@router.get("/sessions/{session_id}", response_model=PracticeSessionResponse)
+@router.get("/sessions/{session_id}", response_model=schemas.PracticeSessionResponse)
 async def get_session(
-    session_id: uuid.UUID,
-    current_user: dict = Depends(get_current_user),
+    session_id: str,
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_session),
-) -> PracticeSessionResponse:
-    return await service.get_session_by_id(db, session_id, uuid.UUID(current_user["sub"]))
+) -> schemas.PracticeSessionResponse:
+    return await service.get_session(user_id, session_id, db)
 
 
-@router.patch("/sessions/{session_id}", response_model=PracticeSessionResponse)
+@router.patch("/sessions/{session_id}", response_model=schemas.PracticeSessionResponse)
 async def update_session(
-    session_id: uuid.UUID,
-    data: PracticeSessionUpdate,
-    current_user: dict = Depends(get_current_user),
+    session_id: str,
+    payload: schemas.PracticeSessionUpdate,
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_session),
-) -> PracticeSessionResponse:
-    return await service.update_session(db, session_id, uuid.UUID(current_user["sub"]), data)
+) -> schemas.PracticeSessionResponse:
+    return await service.update_session(user_id, session_id, payload, db)
 
 
-@router.post("/arcs", response_model=PracticeArcResponse, status_code=201)
+@router.post("/arcs", response_model=schemas.PracticeArcResponse, status_code=201)
 async def create_arc(
-    data: PracticeArcCreate,
-    current_user: dict = Depends(get_current_user),
+    payload: schemas.PracticeArcCreate,
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_session),
-) -> PracticeArcResponse:
-    return await service.create_arc(db, uuid.UUID(current_user["sub"]), data)
+) -> schemas.PracticeArcResponse:
+    return await service.create_arc(user_id, payload, db)
 
 
-@router.get("/arcs", response_model=list[PracticeArcResponse])
+@router.get("/arcs", response_model=List[schemas.PracticeArcResponse])
 async def list_arcs(
-    current_user: dict = Depends(get_current_user),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_session),
-) -> list[PracticeArcResponse]:
-    return await service.list_arcs(db, uuid.UUID(current_user["sub"]))
+) -> List[schemas.PracticeArcResponse]:
+    return await service.list_arcs(user_id, db)
 
 
-@router.get("/stats", response_model=PracticeStats)
+@router.get("/stats", response_model=schemas.PracticeStats)
 async def get_stats(
-    current_user: dict = Depends(get_current_user),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_session),
-) -> PracticeStats:
-    return await service.get_stats(db, uuid.UUID(current_user["sub"]))
+) -> schemas.PracticeStats:
+    return await service.get_stats(user_id, db)

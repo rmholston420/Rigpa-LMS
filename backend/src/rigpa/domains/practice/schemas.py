@@ -1,5 +1,8 @@
-"""practice/schemas.py — Pydantic v2 schemas for practice domain."""
-import uuid
+"""
+rigpa.domains.practice.schemas — Pydantic v2 models.
+"""
+from __future__ import annotations
+
 from datetime import datetime
 from typing import Optional
 
@@ -24,8 +27,8 @@ class PracticeSessionUpdate(BaseModel):
 class PracticeSessionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: uuid.UUID
-    user_id: uuid.UUID
+    id: str
+    user_id: str
     practice_type: str
     duration_minutes: Optional[int]
     notes: Optional[str]
@@ -44,17 +47,18 @@ class PracticeArcCreate(BaseModel):
 class PracticeArcResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: uuid.UUID
-    user_id: uuid.UUID
+    id: str
+    user_id: str
     name: str
     description: Optional[str]
     target_sessions: Optional[int]
     is_active: bool
     created_at: datetime
+    updated_at: datetime
 
 
 class PracticeStats(BaseModel):
     total_sessions: int
     total_minutes: int
     average_quality: Optional[float]
-    sessions_by_type: dict[str, int]
+    active_arcs: int

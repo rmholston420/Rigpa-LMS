@@ -1,1 +1,1 @@
-"""Practice domain: meditation sessions, timer, journal entries."""
+"""rigpa.domains.practice — Buddhist practice bounded context."""
