@@ -1,1 +1,1 @@
-"""Domain packages — each domain owns its full vertical slice."""
+"""rigpa.domains — all bounded-context packages."""

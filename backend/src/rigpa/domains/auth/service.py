@@ -1,86 +1,97 @@
-"""auth/service.py — Business logic for authentication domain."""
-import uuid
-from datetime import timedelta
+"""
+rigpa.domains.auth.service — authentication business logic.
+"""
+from __future__ import annotations
 
+import structlog
 from fastapi import HTTPException, status
-from passlib.context import CryptContext
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rigpa.core.auth.jwt import create_access_token, decode_token
-from rigpa.core.config import settings
+from rigpa.core.security import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    verify_password,
+)
 from rigpa.domains.auth.models import User
 from rigpa.domains.auth.schemas import TokenResponse, UserCreate, UserResponse
 
-_pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+log = structlog.get_logger(__name__)
 
 
-def _hash_password(password: str) -> str:
-    return _pwd_context.hash(password)
-
-
-def _verify_password(plain: str, hashed: str) -> bool:
-    return _pwd_context.verify(plain, hashed)
-
-
-async def register_user(db: AsyncSession, data: UserCreate) -> UserResponse:
-    result = await db.execute(select(User).where(User.email == data.email))
-    if result.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
-
-    result2 = await db.execute(select(User).where(User.username == data.username))
-    if result2.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken")
+async def register_user(
+    payload: UserCreate,
+    session: AsyncSession,
+) -> UserResponse:
+    # Check uniqueness
+    existing = await session.execute(
+        select(User).where(
+            (User.email == payload.email) | (User.username == payload.username)
+        )
+    )
+    if existing.scalars().first():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email or username already registered.",
+        )
 
     user = User(
-        id=uuid.uuid4(),
-        email=data.email,
-        username=data.username,
-        hashed_password=_hash_password(data.password),
+        email=payload.email,
+        username=payload.username,
+        hashed_password=hash_password(payload.password),
     )
-    db.add(user)
-    await db.commit()
-    await db.refresh(user)
+    session.add(user)
+    await session.flush()  # populate id before returning
+    await session.refresh(user)
+    log.info("user_registered", user_id=user.id)
     return UserResponse.model_validate(user)
 
 
-async def authenticate_user(db: AsyncSession, email: str, password: str) -> User:
-    result = await db.execute(select(User).where(User.email == email))
-    user = result.scalar_one_or_none()
-    if not user or not _verify_password(password, user.hashed_password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+async def authenticate_user(
+    email: str,
+    password: str,
+    session: AsyncSession,
+) -> TokenResponse:
+    result = await session.execute(select(User).where(User.email == email))
+    user = result.scalars().first()
+    if not user or not verify_password(password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials.",
+        )
     if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account inactive")
-    return user
-
-
-def create_token(user: User) -> TokenResponse:
-    data = {"sub": str(user.id), "email": user.email, "is_superuser": user.is_superuser}
-    token = create_access_token(
-        data, expires_delta=timedelta(minutes=settings.access_token_expire_minutes)
-    )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is inactive.",
+        )
+    token = create_access_token(subject=user.id)
     return TokenResponse(access_token=token)
 
 
-async def get_user_by_id(db: AsyncSession, user_id: uuid.UUID) -> UserResponse:
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
+async def get_user_by_id(
+    user_id: str,
+    session: AsyncSession,
+) -> UserResponse:
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalars().first()
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
     return UserResponse.model_validate(user)
 
 
-async def refresh_token(db: AsyncSession, token: str) -> TokenResponse:
-    from jose import JWTError
-
-    try:
-        payload = decode_token(token)
-    except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-
-    user_id = uuid.UUID(payload["sub"])
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
+async def refresh_token(
+    token: str,
+    session: AsyncSession,
+) -> TokenResponse:
+    payload = decode_access_token(token)
+    user_id: str | None = payload.get("sub")
+    if not user_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token.")
+    # Verify user still exists and is active
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalars().first()
     if not user or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
-    return create_token(user)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive or deleted.")
+    new_token = create_access_token(subject=user.id)
+    return TokenResponse(access_token=new_token)

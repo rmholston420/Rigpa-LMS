@@ -1,1 +1,1 @@
-"""Auth domain: user identity, JWT, roles, RBAC."""
+"""rigpa.domains.auth — authentication bounded context."""

@@ -1,8 +1,11 @@
-"""auth/models.py — User ORM model."""
+"""
+rigpa.domains.auth.models — User ORM model.
+"""
+from __future__ import annotations
+
 import uuid
 
 from sqlalchemy import Boolean, Column, String
-from sqlalchemy.dialects.postgresql import UUID
 
 from rigpa.db.base import Base, TimestampMixin
 
@@ -10,7 +13,12 @@ from rigpa.db.base import Base, TimestampMixin
 class User(Base, TimestampMixin):
     __tablename__ = "users"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id = Column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+        nullable=False,
+    )
     email = Column(String(255), unique=True, nullable=False, index=True)
     username = Column(String(100), unique=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
