@@ -61,7 +61,6 @@ def create_access_token(
 
 
 def decode_access_token(token: str) -> dict:
-    """Decode and verify a JWT. Raises HTTPException 401 on failure."""
     try:
         return jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
     except JWTError:
@@ -69,7 +68,6 @@ def decode_access_token(token: str) -> dict:
 
 
 async def get_current_user_id(token: str = Depends(_oauth2_scheme)) -> str:
-    """FastAPI dependency: decode token and return the subject (user UUID)."""
     payload = decode_access_token(token)
     sub: str | None = payload.get("sub")
     if sub is None:

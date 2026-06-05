@@ -1,4 +1,4 @@
-"""rigpa.core.resilience.rate_limiter — Sliding-window in-process rate limiter."""
+"""rigpa.core.resilience.rate_limiter — sliding-window rate limiter."""
 from __future__ import annotations
 
 import asyncio
@@ -8,7 +8,7 @@ from typing import Any, Callable, Awaitable
 
 
 class RateLimitExceeded(Exception):
-    """Raised when the call rate exceeds the configured limit."""
+    pass
 
 
 class RateLimiter:
@@ -24,8 +24,6 @@ class RateLimiter:
             while self._timestamps and now - self._timestamps[0] > self.period:
                 self._timestamps.popleft()
             if len(self._timestamps) >= self.calls:
-                raise RateLimitExceeded(
-                    f"Rate limit: {self.calls} calls/{self.period}s exceeded."
-                )
+                raise RateLimitExceeded(f"Rate limit: {self.calls}/{self.period}s exceeded.")
             self._timestamps.append(now)
         return await fn(*args, **kwargs)

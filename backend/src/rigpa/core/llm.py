@@ -50,7 +50,6 @@ class OllamaClient:
         }
         if system:
             payload["system"] = system
-
         if stream:
             chunks: list[str] = []
             async with self._client.stream("POST", "/api/generate", json=payload) as resp:
@@ -62,7 +61,6 @@ class OllamaClient:
                         if data.get("done"):
                             break
             return "".join(chunks)
-
         resp = await self._client.post("/api/generate", json=payload)
         resp.raise_for_status()
         return resp.json().get("response", "")

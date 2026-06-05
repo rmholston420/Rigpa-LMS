@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from sqlalchemy import pool
 
 from rigpa.db.base import Base  # noqa: F401
-# from rigpa.domains.auth.models import *       # uncomment per layer
-# from rigpa.domains.practice.models import *
+from rigpa.domains.auth.models import User  # noqa: F401
+# from rigpa.domains.practice.models import *  # uncomment per layer
 
 config = context.config
 if config.config_file_name is not None:

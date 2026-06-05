@@ -1,7 +1,7 @@
 """
 rigpa.api.v1.router
 ────────────────────
-Root API v1 router. Each domain contributes its own sub-router here.
+Root API v1 router. Register all domain sub-routers here.
 """
 from __future__ import annotations
 
@@ -13,6 +13,6 @@ router = APIRouter()
 
 router.include_router(auth_router, prefix="/auth", tags=["auth"])
 
-# Subsequent layers add their routers here:
+# Future domains (uncomment as implemented):
 # from rigpa.domains.practice.router import router as practice_router
 # router.include_router(practice_router, prefix="/practice", tags=["practice"])

@@ -35,12 +35,7 @@ class EventBus:
             try:
                 await handler(event_type, payload)
             except Exception as exc:
-                log.error(
-                    "event_handler_error",
-                    event_type=event_type,
-                    handler=getattr(handler, "__qualname__", repr(handler)),
-                    error=str(exc),
-                )
+                log.error("event_handler_error", event_type=event_type, error=str(exc))
 
     async def publish_background(self, event_type: str, payload: Any = None) -> None:
         asyncio.create_task(self.publish(event_type, payload), name=f"event:{event_type}")

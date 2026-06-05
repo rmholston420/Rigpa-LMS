@@ -2,6 +2,9 @@
 rigpa.core.database
 ────────────────────
 Async SQLAlchemy engine, session factory, and FastAPI dependency.
+
+Tests override DATABASE_URL with sqlite+aiosqlite:///:memory: via
+the override_db_url() context manager.
 """
 from __future__ import annotations
 
@@ -80,24 +83,19 @@ async def check_db_health() -> bool:
 
 
 async def create_all_tables() -> None:
-    """Create all tables from metadata. Used in tests; prod uses Alembic."""
     from rigpa.db.base import Base  # noqa: PLC0415
-
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
 
 async def drop_all_tables() -> None:
-    """Drop all tables. Tests only."""
     from rigpa.db.base import Base  # noqa: PLC0415
-
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 
 
 @asynccontextmanager
 async def override_db_url(url: str):
-    """Context manager for tests that need a different database URL."""
     import rigpa.core.database as _db_module  # noqa: PLC0415
 
     old_engine = _db_module.engine

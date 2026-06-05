@@ -1,6 +1,6 @@
 """
 rigpa.db.base
-─────────────
+──────────────
 SQLAlchemy declarative base and shared mixins.
 """
 from __future__ import annotations
@@ -17,8 +17,6 @@ class Base(DeclarativeBase):
 
 
 class TimestampMixin:
-    """Adds timezone-aware created_at / updated_at to any model."""
-
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

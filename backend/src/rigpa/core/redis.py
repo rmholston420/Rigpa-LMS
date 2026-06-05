@@ -18,7 +18,6 @@ _redis: aioredis.Redis | None = None
 
 
 def get_redis() -> aioredis.Redis:
-    """Return the process-level async Redis singleton (lazy init)."""
     global _redis  # noqa: PLW0603
     if _redis is None:
         _redis = aioredis.from_url(
@@ -48,5 +47,4 @@ async def check_redis_health() -> bool:
 
 
 async def get_redis_dep() -> aioredis.Redis:
-    """FastAPI dependency that yields the Redis singleton."""
     return get_redis()

@@ -2,6 +2,9 @@
 rigpa.core.logging
 ───────────────────
 Structured JSON logging via structlog.
+
+All loggers obtained via get_logger() emit structured JSON in production
+and colored human-readable output in development.
 """
 from __future__ import annotations
 
