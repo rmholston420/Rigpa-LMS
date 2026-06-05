@@ -6,7 +6,7 @@ from typing import Any, Callable, Awaitable
 
 
 class BulkheadFull(Exception):
-    pass
+    """Raised when no_wait=True and the bulkhead is at capacity."""
 
 
 class Bulkhead:

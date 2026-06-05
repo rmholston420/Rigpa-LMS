@@ -2,7 +2,15 @@
 rigpa.core.plugins
 ───────────────────
 Plugin loader using Python entry points (importlib.metadata).
-Entry point group: rigpa.plugins
+
+Plugin entry point group: ``rigpa.plugins``
+
+A plugin package registers itself in its own pyproject.toml::
+
+    [project.entry-points."rigpa.plugins"]
+    neurolink = "rigpa_neurolink:NeuroLinkPlugin"
+
+Each plugin class must implement the RigpaPlugin protocol.
 """
 from __future__ import annotations
 
@@ -18,6 +26,8 @@ ENTRY_POINT_GROUP = "rigpa.plugins"
 
 @runtime_checkable
 class RigpaPlugin(Protocol):
+    """Protocol that every Rigpa plugin must satisfy."""
+
     name: str
 
     async def startup(self, app: Any) -> None: ...
@@ -26,6 +36,8 @@ class RigpaPlugin(Protocol):
 
 
 class PluginRegistry:
+    """Holds all loaded plugin instances."""
+
     def __init__(self) -> None:
         self._plugins: dict[str, RigpaPlugin] = {}
 
@@ -49,13 +61,18 @@ class PluginRegistry:
 
 
 def load_plugins(registry: PluginRegistry) -> None:
+    """Discover and instantiate all installed rigpa.plugins entry points."""
     discovered = entry_points(group=ENTRY_POINT_GROUP)
     for ep in discovered:
         try:
             plugin_cls = ep.load()
             plugin_instance = plugin_cls()
             if not isinstance(plugin_instance, RigpaPlugin):
-                log.error("plugin_protocol_violation", entry_point=ep.name)
+                log.error(
+                    "plugin_protocol_violation",
+                    entry_point=ep.name,
+                    cls=repr(plugin_cls),
+                )
                 continue
             registry.register(plugin_instance)
         except Exception as exc:

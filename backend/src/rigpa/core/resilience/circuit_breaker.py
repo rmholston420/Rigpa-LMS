@@ -1,4 +1,4 @@
-"""rigpa.core.resilience.circuit_breaker — async circuit breaker."""
+"""rigpa.core.resilience.circuit_breaker — CLOSED → OPEN → HALF_OPEN state machine."""
 from __future__ import annotations
 
 import asyncio
@@ -14,11 +14,16 @@ class CircuitState(Enum):
 
 
 class CircuitBreakerOpen(Exception):
-    pass
+    """Raised when the circuit is OPEN and calls are being rejected."""
 
 
 class CircuitBreaker:
-    def __init__(self, threshold: int = 5, recovery_timeout: float = 30.0, name: str = "unnamed") -> None:
+    def __init__(
+        self,
+        threshold: int = 5,
+        recovery_timeout: float = 30.0,
+        name: str = "unnamed",
+    ) -> None:
         self.threshold = threshold
         self.recovery_timeout = recovery_timeout
         self.name = name
@@ -38,7 +43,10 @@ class CircuitBreaker:
                 if elapsed >= self.recovery_timeout:
                     self._state = CircuitState.HALF_OPEN
                 else:
-                    raise CircuitBreakerOpen(f"Circuit '{self.name}' OPEN.")
+                    raise CircuitBreakerOpen(
+                        f"Circuit '{self.name}' OPEN. Retry in "
+                        f"{self.recovery_timeout - elapsed:.1f}s."
+                    )
         try:
             result = await fn(*args, **kwargs)
             async with self._lock:
@@ -48,7 +56,10 @@ class CircuitBreaker:
         except Exception:
             async with self._lock:
                 self._failure_count += 1
-                if self._failure_count >= self.threshold or self._state == CircuitState.HALF_OPEN:
+                if (
+                    self._failure_count >= self.threshold
+                    or self._state == CircuitState.HALF_OPEN
+                ):
                     self._state = CircuitState.OPEN
                     self._opened_at = time.monotonic()
             raise

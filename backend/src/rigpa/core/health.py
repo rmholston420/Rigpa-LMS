@@ -16,6 +16,7 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health", include_in_schema=False)
 async def health(request: Request) -> JSONResponse:
+    """Detailed health check. Returns 200 if all critical services are up."""
     db_ok = await check_db_health()
     redis_ok = await check_redis_health()
 
@@ -47,4 +48,5 @@ async def health(request: Request) -> JSONResponse:
 
 @router.get("/healthz", include_in_schema=False)
 async def healthz() -> JSONResponse:
+    """Kubernetes liveness probe — always 200 if process is alive."""
     return JSONResponse(status_code=200, content={"status": "ok"})

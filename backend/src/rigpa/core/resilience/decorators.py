@@ -1,8 +1,10 @@
 """
 rigpa.core.resilience.decorators
-─────────────────────────────────
+──────────────────────────────────
 The @resilient(...) composable decorator.
-Composition order: timeout → circuit_breaker → rate_limiter → bulkhead → retry → fallback
+
+Composition order (outermost → innermost):
+  timeout → circuit_breaker → rate_limiter → bulkhead → retry → fallback
 """
 from __future__ import annotations
 
@@ -65,12 +67,38 @@ def resilient(
     dead_letter: DeadLetterConfig | None = None,
     fallback: Callable[..., Awaitable[Any]] | None = None,
 ) -> Callable:
+    """Composable resilience decorator. All parameters are optional."""
     _timeout = Timeout(seconds=timeout.seconds) if timeout else None
-    _cb = CircuitBreaker(threshold=circuit_breaker.threshold, recovery_timeout=circuit_breaker.recovery_timeout, name=circuit_breaker.name) if circuit_breaker else None
+    _cb = (
+        CircuitBreaker(
+            threshold=circuit_breaker.threshold,
+            recovery_timeout=circuit_breaker.recovery_timeout,
+            name=circuit_breaker.name,
+        )
+        if circuit_breaker
+        else None
+    )
     _rl = RateLimiter(calls=rate_limit.calls, period=rate_limit.period) if rate_limit else None
-    _bh = Bulkhead(max_concurrent=bulkhead.max_concurrent, no_wait=bulkhead.no_wait) if bulkhead else None
-    _retry = Retry(max_attempts=retry.max_attempts, backoff=retry.backoff, wait_min=retry.wait_min, wait_max=retry.wait_max) if retry else None
-    _dlq = DeadLetterQueue(queue_name=dead_letter.queue_name, max_entries=dead_letter.max_entries) if dead_letter else None
+    _bh = (
+        Bulkhead(max_concurrent=bulkhead.max_concurrent, no_wait=bulkhead.no_wait)
+        if bulkhead
+        else None
+    )
+    _retry = (
+        Retry(
+            max_attempts=retry.max_attempts,
+            backoff=retry.backoff,
+            wait_min=retry.wait_min,
+            wait_max=retry.wait_max,
+        )
+        if retry
+        else None
+    )
+    _dlq = (
+        DeadLetterQueue(queue_name=dead_letter.queue_name, max_entries=dead_letter.max_entries)
+        if dead_letter
+        else None
+    )
 
     def decorator(fn: Callable[..., Awaitable[Any]]) -> Callable:
         @functools.wraps(fn)

@@ -1,4 +1,4 @@
-"""rigpa.core.resilience.retry — tenacity-backed async retry."""
+"""rigpa.core.resilience.retry — Retry wrapper using tenacity."""
 from __future__ import annotations
 
 from typing import Any, Callable, Awaitable
@@ -23,8 +23,14 @@ _STRATEGIES = {
 
 
 class Retry:
-    def __init__(self, max_attempts: int = 3, backoff: str = "exponential",
-                 wait_min: float = 1.0, wait_max: float = 30.0, reraise: bool = True) -> None:
+    def __init__(
+        self,
+        max_attempts: int = 3,
+        backoff: str = "exponential",
+        wait_min: float = 1.0,
+        wait_max: float = 30.0,
+        reraise: bool = True,
+    ) -> None:
         self.max_attempts = max_attempts
         self.backoff = backoff
         self.wait_min = wait_min
@@ -32,7 +38,9 @@ class Retry:
         self.reraise = reraise
 
     async def call(self, fn: Callable[..., Awaitable[Any]], *args: Any, **kwargs: Any) -> Any:
-        wait = _STRATEGIES.get(self.backoff, _STRATEGIES["exponential"])(self.wait_min, self.wait_max)
+        wait = _STRATEGIES.get(self.backoff, _STRATEGIES["exponential"])(
+            self.wait_min, self.wait_max
+        )
         async for attempt in AsyncRetrying(
             stop=stop_after_attempt(self.max_attempts),
             wait=wait,

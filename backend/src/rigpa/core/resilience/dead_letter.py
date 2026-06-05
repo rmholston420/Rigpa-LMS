@@ -1,4 +1,4 @@
-"""rigpa.core.resilience.dead_letter — Redis DLQ for failed calls."""
+"""rigpa.core.resilience.dead_letter — Record failed calls in a Redis DLQ."""
 from __future__ import annotations
 
 import json
@@ -23,12 +23,15 @@ class DeadLetterQueue:
         try:
             from rigpa.core.redis import get_redis  # noqa: PLC0415
             redis = get_redis()
-            entry = json.dumps({
-                "ts": time.time(),
-                "fn": getattr(fn, "__qualname__", repr(fn)),
-                "error": repr(exc),
-                "traceback": traceback.format_exc(),
-            }, default=str)
+            entry = json.dumps(
+                {
+                    "ts": time.time(),
+                    "fn": getattr(fn, "__qualname__", repr(fn)),
+                    "error": repr(exc),
+                    "traceback": traceback.format_exc(),
+                },
+                default=str,
+            )
             await redis.lpush(self.queue_name, entry)
             await redis.ltrim(self.queue_name, 0, self.max_entries - 1)
         except Exception:

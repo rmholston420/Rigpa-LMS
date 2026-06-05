@@ -24,6 +24,7 @@ log = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    """Application lifespan: startup → yield → shutdown."""
     log.info("rigpa_startup", env=settings.rigpa_env)
 
     registry = PluginRegistry()
@@ -53,6 +54,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 def create_app() -> FastAPI:
+    """Application factory."""
     app = FastAPI(
         title="Rigpa v3",
         version="3.0.0",

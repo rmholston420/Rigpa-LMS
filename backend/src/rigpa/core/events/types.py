@@ -1,4 +1,4 @@
-"""rigpa.core.events.types — all event type string constants."""
+"""rigpa.core.events.types — All event type string constants."""
 
 # Auth
 USER_REGISTERED = "user.registered"
