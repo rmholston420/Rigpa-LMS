@@ -1,80 +1,97 @@
-"""goals/adapters.py — BaseAdapter ABC and concrete adapter implementations."""
+"""
+rigpa.domains.goals.adapters — BaseAdapter ABC and concrete adapters.
+"""
 from __future__ import annotations
 
-import abc
 import asyncio
 import subprocess
-from typing import Any
+from abc import ABC, abstractmethod
+from typing import Any, Dict
+
+import httpx
+import structlog
+
+from rigpa.core.config import settings
+
+log = structlog.get_logger(__name__)
 
 
-class BaseAdapter(abc.ABC):
-    """All goal execution adapters implement this interface."""
+class BaseAdapter(ABC):
+    """Abstract base class for all goal execution adapters."""
 
     name: str = "base"
 
-    @abc.abstractmethod
-    async def execute(self, input_data: dict[str, Any]) -> dict[str, Any]:
-        """Execute the adapter and return structured output."""
+    @abstractmethod
+    async def run(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Execute the adapter with the given input. Returns output dict."""
+        ...
+
+
+class MockAdapter(BaseAdapter):
+    """No-op adapter used in tests. Never touches real hardware."""
+
+    name = "mock"
+
+    async def run(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
+        return {"mock": True, "echo": input_data}
 
 
 class LLMAdapter(BaseAdapter):
-    """Calls the Ollama LLM to generate text completions."""
+    """Calls the core LLM client to generate a completion."""
 
     name = "llm"
 
-    async def execute(self, input_data: dict[str, Any]) -> dict[str, Any]:
-        from rigpa.core.llm import OllamaClient
-        from rigpa.core.config import settings
+    async def run(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
+        from rigpa.core.llm import get_llm_client
 
-        client = OllamaClient(
-            base_url=settings.ollama_base_url,
-            default_model=settings.ollama_default_model,
-        )
-        prompt = input_data.get("prompt", "")
-        model = input_data.get("model", settings.ollama_default_model)
-        result = await client.generate(prompt=prompt, model=model)
-        return {"response": result}
+        client = get_llm_client()
+        prompt: str = input_data.get("prompt", "")
+        model: str = input_data.get("model", settings.ollama_default_model)
+        text = await client.generate(prompt=prompt, model=model)
+        return {"text": text}
 
 
 class WebSearchAdapter(BaseAdapter):
-    """Performs a web search via SearXNG."""
+    """Calls SearXNG for web search results."""
 
     name = "web_search"
 
-    async def execute(self, input_data: dict[str, Any]) -> dict[str, Any]:
-        from rigpa.domains.integrations.searxng import search
-
-        query = input_data.get("query", "")
-        num_results = input_data.get("num_results", 5)
-        results = await search(query, num_results=num_results)
-        return {"results": results}
+    async def run(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
+        query: str = input_data.get("query", "")
+        num_results: int = input_data.get("num_results", 5)
+        searxng_url = getattr(settings, "searxng_url", "http://127.0.0.1:8888")
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.get(
+                f"{searxng_url}/search",
+                params={"q": query, "format": "json", "num_results": num_results},
+            )
+            resp.raise_for_status()
+            return resp.json()
 
 
 class MemoryAdapter(BaseAdapter):
-    """Queries the memory domain knowledge graph."""
+    """Delegates to the memory domain service."""
 
     name = "memory"
 
-    async def execute(self, input_data: dict[str, Any]) -> dict[str, Any]:
-        from rigpa.domains.memory.service import query_memories
-        from rigpa.core.neo4j import get_neo4j_driver
+    async def run(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
+        from rigpa.domains.memory.service import MemoryService
 
-        user_id = input_data.get("user_id", "")
-        query = input_data.get("query", "")
-        limit = input_data.get("limit", 10)
-        driver = get_neo4j_driver()
-        results = await query_memories(driver, user_id, query, limit)
+        svc = MemoryService()
+        query: str = input_data.get("query", "")
+        user_id: str = input_data.get("user_id", "")
+        results = await svc.query_memories(user_id=user_id, query=query)
         return {"memories": results}
 
 
 class CodeAdapter(BaseAdapter):
-    """Executes Python code snippets in a sandboxed subprocess."""
+    """Executes a Python code snippet in a subprocess."""
 
     name = "code"
 
-    async def execute(self, input_data: dict[str, Any]) -> dict[str, Any]:
-        code = input_data.get("code", "")
-        timeout = input_data.get("timeout", 30)
+    async def run(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
+        code: str = input_data.get("code", "")
+        timeout: int = input_data.get("timeout", 30)
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(
             None,
@@ -92,8 +109,9 @@ class CodeAdapter(BaseAdapter):
         }
 
 
-# Registry mapping adapter names to classes
-ADAPTER_REGISTRY: dict[str, type[BaseAdapter]] = {
+# Registry — maps adapter name to class
+ADAPTER_REGISTRY: Dict[str, type[BaseAdapter]] = {
+    "mock": MockAdapter,
     "llm": LLMAdapter,
     "web_search": WebSearchAdapter,
     "memory": MemoryAdapter,

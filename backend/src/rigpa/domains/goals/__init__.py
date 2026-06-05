@@ -1,1 +1,1 @@
-"""Goals domain: intention setting, milestone tracking, streaks."""
+"""rigpa.domains.goals — Goal Execution Engine (Tektos migration)."""

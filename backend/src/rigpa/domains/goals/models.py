@@ -1,8 +1,11 @@
-"""goals/models.py — Goal and GoalStep ORM models."""
+"""
+rigpa.domains.goals.models — Goal and GoalStep ORM models.
+"""
+from __future__ import annotations
+
 import uuid
 
 from sqlalchemy import Column, ForeignKey, Integer, JSON, String, Text
-from sqlalchemy.dialects.postgresql import UUID
 
 from rigpa.db.base import Base, TimestampMixin
 
@@ -10,8 +13,8 @@ from rigpa.db.base import Base, TimestampMixin
 class Goal(Base, TimestampMixin):
     __tablename__ = "goals"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
     title = Column(String(500), nullable=False)
     description = Column(Text, nullable=True)
     status = Column(String(50), default="pending", nullable=False, index=True)
@@ -23,8 +26,8 @@ class Goal(Base, TimestampMixin):
 class GoalStep(Base, TimestampMixin):
     __tablename__ = "goal_steps"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    goal_id = Column(UUID(as_uuid=True), ForeignKey("goals.id"), nullable=False, index=True)
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    goal_id = Column(String(36), ForeignKey("goals.id"), nullable=False, index=True)
     step_number = Column(Integer, nullable=False)
     adapter_name = Column(String(100), nullable=False)
     status = Column(String(50), default="pending", nullable=False)

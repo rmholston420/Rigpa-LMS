@@ -1,11 +1,16 @@
-"""goals/service.py — Business logic for goals domain."""
-import uuid
-from typing import Optional
+"""
+rigpa.domains.goals.service — Goal CRUD and execution orchestration.
+"""
+from __future__ import annotations
 
+from typing import List, Optional
+
+import structlog
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rigpa.domains.goals.executor import GoalExecutor
 from rigpa.domains.goals.models import Goal, GoalStep
 from rigpa.domains.goals.schemas import (
     GoalCreate,
@@ -16,134 +21,122 @@ from rigpa.domains.goals.schemas import (
 )
 from rigpa.domains.goals.supervisor import get_supervisor
 
+log = structlog.get_logger(__name__)
+
 
 async def create_goal(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    data: GoalCreate,
+    user_id: str,
+    payload: GoalCreate,
+    session: AsyncSession,
 ) -> GoalResponse:
-    goal = Goal(
-        id=uuid.uuid4(),
-        user_id=user_id,
-        title=data.title,
-        description=data.description,
-        priority=data.priority,
-        context_json=data.context.model_dump() if data.context else None,
-    )
-    db.add(goal)
-    await db.commit()
-    await db.refresh(goal)
+    goal = Goal(user_id=user_id, **payload.model_dump())
+    session.add(goal)
+    await session.flush()
+    await session.refresh(goal)
     return GoalResponse.model_validate(goal)
 
 
 async def list_goals(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    status_filter: Optional[GoalStatus] = None,
+    user_id: str,
+    session: AsyncSession,
+    status_filter: Optional[str] = None,
     skip: int = 0,
-    limit: int = 20,
-) -> list[GoalResponse]:
+    limit: int = 50,
+) -> List[GoalResponse]:
     q = select(Goal).where(Goal.user_id == user_id)
     if status_filter:
-        q = q.where(Goal.status == status_filter.value)
+        q = q.where(Goal.status == status_filter)
     q = q.order_by(Goal.created_at.desc()).offset(skip).limit(limit)
-    result = await db.execute(q)
-    return [GoalResponse.model_validate(g) for g in result.scalars().all()]
+    result = await session.execute(q)
+    return [GoalResponse.model_validate(r) for r in result.scalars().all()]
 
 
 async def get_goal(
-    db: AsyncSession,
-    goal_id: uuid.UUID,
-    user_id: uuid.UUID,
+    user_id: str,
+    goal_id: str,
+    session: AsyncSession,
 ) -> GoalResponse:
-    result = await db.execute(
+    result = await session.execute(
         select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
     )
-    obj = result.scalar_one_or_none()
-    if not obj:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
-    return GoalResponse.model_validate(obj)
-
-
-async def execute_goal(
-    db: AsyncSession,
-    goal_id: uuid.UUID,
-    user_id: uuid.UUID,
-) -> GoalResponse:
-    result = await db.execute(
-        select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
-    )
-    goal = result.scalar_one_or_none()
+    goal = result.scalars().first()
     if not goal:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
-    supervisor = get_supervisor()
-    await supervisor.start_goal(goal, db)
+        raise HTTPException(status_code=404, detail="Goal not found.")
     return GoalResponse.model_validate(goal)
 
 
-async def pause_goal(
-    db: AsyncSession,
-    goal_id: uuid.UUID,
-    user_id: uuid.UUID,
+async def update_goal(
+    user_id: str,
+    goal_id: str,
+    payload: GoalUpdate,
+    session: AsyncSession,
 ) -> GoalResponse:
-    result = await db.execute(
+    result = await session.execute(
         select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
     )
-    goal = result.scalar_one_or_none()
+    goal = result.scalars().first()
     if not goal:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
-    get_supervisor().pause_goal(goal_id)
-    goal.status = GoalStatus.paused.value
-    await db.commit()
-    await db.refresh(goal)
-    return GoalResponse.model_validate(goal)
-
-
-async def resume_goal(
-    db: AsyncSession,
-    goal_id: uuid.UUID,
-    user_id: uuid.UUID,
-) -> GoalResponse:
-    result = await db.execute(
-        select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
-    )
-    goal = result.scalar_one_or_none()
-    if not goal:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
-    get_supervisor().resume_goal(goal_id)
-    goal.status = GoalStatus.running.value
-    await db.commit()
-    await db.refresh(goal)
+        raise HTTPException(status_code=404, detail="Goal not found.")
+    for k, v in payload.model_dump(exclude_unset=True).items():
+        setattr(goal, k, v)
+    await session.flush()
+    await session.refresh(goal)
     return GoalResponse.model_validate(goal)
 
 
 async def delete_goal(
-    db: AsyncSession,
-    goal_id: uuid.UUID,
-    user_id: uuid.UUID,
+    user_id: str,
+    goal_id: str,
+    session: AsyncSession,
 ) -> None:
-    result = await db.execute(
+    supervisor = get_supervisor()
+    supervisor.cancel(goal_id)
+
+    result = await session.execute(
         select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
     )
-    goal = result.scalar_one_or_none()
+    goal = result.scalars().first()
     if not goal:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
-    get_supervisor().cancel_goal(goal_id)
-    await db.delete(goal)
-    await db.commit()
+        raise HTTPException(status_code=404, detail="Goal not found.")
+    await session.delete(goal)
+
+
+async def start_execution(
+    user_id: str,
+    goal_id: str,
+    session: AsyncSession,
+) -> GoalResponse:
+    result = await session.execute(
+        select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
+    )
+    goal = result.scalars().first()
+    if not goal:
+        raise HTTPException(status_code=404, detail="Goal not found.")
+    if goal.status == GoalStatus.running.value:
+        raise HTTPException(status_code=409, detail="Goal is already running.")
+
+    executor = GoalExecutor(goal_id=goal_id, session=session)
+    supervisor = get_supervisor()
+    await supervisor.submit(goal_id, executor)
+    goal.status = GoalStatus.running.value
+    await session.flush()
+    await session.refresh(goal)
+    return GoalResponse.model_validate(goal)
 
 
 async def list_steps(
-    db: AsyncSession,
-    goal_id: uuid.UUID,
-    user_id: uuid.UUID,
-) -> list[GoalStepResponse]:
-    result = await db.execute(
+    user_id: str,
+    goal_id: str,
+    session: AsyncSession,
+) -> List[GoalStepResponse]:
+    # Verify ownership
+    result = await session.execute(
         select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
     )
-    if not result.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
-    steps_result = await db.execute(
+    if not result.scalars().first():
+        raise HTTPException(status_code=404, detail="Goal not found.")
+
+    steps_result = await session.execute(
         select(GoalStep)
         .where(GoalStep.goal_id == goal_id)
         .order_by(GoalStep.step_number)

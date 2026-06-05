@@ -1,82 +1,84 @@
-"""goals/supervisor.py — VSM Supervisor manages active GoalExecutor instances."""
+"""
+rigpa.domains.goals.supervisor — VSM supervisor for GoalExecutors.
+
+Manages the lifecycle of active GoalExecutor instances and tracks
+running goals via an asyncio.Queue.
+"""
 from __future__ import annotations
 
 import asyncio
-import logging
-import uuid
-from typing import Any
+from typing import Any, Dict, Optional
 
-from sqlalchemy.ext.asyncio import AsyncSession
+import structlog
 
-log = logging.getLogger(__name__)
+log = structlog.get_logger(__name__)
 
 
 class GoalSupervisor:
-    """Manages the lifecycle of running GoalExecutor tasks."""
+    """Singleton supervisor that tracks running GoalExecutor tasks."""
 
     def __init__(self) -> None:
-        self._executors: dict[uuid.UUID, Any] = {}
-        self._tasks: dict[uuid.UUID, asyncio.Task] = {}
-        self._queue: asyncio.Queue = asyncio.Queue()
+        self._queue: asyncio.Queue[Dict[str, Any]] = asyncio.Queue()
+        self._executors: Dict[str, Any] = {}  # goal_id -> GoalExecutor
+        self._tasks: Dict[str, asyncio.Task] = {}  # goal_id -> Task
 
-    async def start_goal(
+    async def submit(
         self,
-        goal: Any,
-        db: AsyncSession,
-        eeg_hub: Any | None = None,
-    ) -> None:
-        from rigpa.domains.goals.executor import GoalExecutor
-
-        executor = GoalExecutor(goal=goal, db=db, eeg_hub=eeg_hub)
-        self._executors[goal.id] = executor
-        task = asyncio.create_task(
-            self._run_with_supervision(goal.id, executor),
-            name=f"goal-{goal.id}",
-        )
-        self._tasks[goal.id] = task
-        await self._queue.put(goal.id)
-
-    async def _run_with_supervision(
-        self,
-        goal_id: uuid.UUID,
+        goal_id: str,
         executor: Any,
     ) -> None:
-        try:
-            await executor.execute()
-        except Exception as exc:
-            log.error("Goal %s failed with unhandled exception: %s", goal_id, exc)
-        finally:
-            self._executors.pop(goal_id, None)
-            self._tasks.pop(goal_id, None)
+        """Submit a goal for background execution."""
+        if goal_id in self._tasks and not self._tasks[goal_id].done():
+            log.warning("goal_already_running", goal_id=goal_id)
+            return
 
-    def pause_goal(self, goal_id: uuid.UUID) -> bool:
+        self._executors[goal_id] = executor
+        task = asyncio.create_task(executor.execute(), name=f"goal-{goal_id}")
+        self._tasks[goal_id] = task
+        await self._queue.put({"event": "submitted", "goal_id": goal_id})
+        log.info("goal_submitted", goal_id=goal_id)
+
+        task.add_done_callback(lambda t: self._on_done(goal_id, t))
+
+    def _on_done(self, goal_id: str, task: asyncio.Task) -> None:
+        if task.exception():
+            log.error("goal_task_exception", goal_id=goal_id, error=str(task.exception()))
+        self._executors.pop(goal_id, None)
+        self._tasks.pop(goal_id, None)
+
+    def pause(self, goal_id: str) -> bool:
         executor = self._executors.get(goal_id)
         if executor:
             executor.pause()
             return True
         return False
 
-    def resume_goal(self, goal_id: uuid.UUID) -> bool:
+    def resume(self, goal_id: str) -> bool:
         executor = self._executors.get(goal_id)
         if executor:
             executor.resume()
             return True
         return False
 
-    def cancel_goal(self, goal_id: uuid.UUID) -> bool:
+    def cancel(self, goal_id: str) -> bool:
         executor = self._executors.get(goal_id)
         if executor:
             executor.cancel()
         task = self._tasks.get(goal_id)
-        if task and not task.done():
+        if task:
             task.cancel()
-        return bool(executor or task)
+        return executor is not None
 
-    def is_running(self, goal_id: uuid.UUID) -> bool:
-        return goal_id in self._executors
+    def is_running(self, goal_id: str) -> bool:
+        task = self._tasks.get(goal_id)
+        return task is not None and not task.done()
+
+    def active_goal_ids(self) -> list[str]:
+        return [gid for gid, t in self._tasks.items() if not t.done()]
 
 
-_supervisor: GoalSupervisor | None = None
+# Module-level singleton
+_supervisor: Optional[GoalSupervisor] = None
 
 
 def get_supervisor() -> GoalSupervisor:
