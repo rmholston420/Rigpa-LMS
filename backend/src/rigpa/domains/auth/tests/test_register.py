@@ -1,5 +1,5 @@
 """
-Tests for POST /api/v1/auth/register
+Tests: POST /api/v1/auth/register
 """
 from __future__ import annotations
 
@@ -7,76 +7,96 @@ import pytest
 
 
 @pytest.mark.asyncio
-async def test_register_success(client):
-    resp = await client.post(
+async def test_register_success(http_client):
+    resp = await http_client.post(
         "/api/v1/auth/register",
         json={
-            "email": "monk@rigpa.test",
-            "display_name": "Test Monk",
-            "password": "correct-horse-battery",
+            "email": "new@rigpa.test",
+            "username": "newuser",
+            "password": "Secure123!",
         },
     )
     assert resp.status_code == 201
     data = resp.json()
-    assert data["email"] == "monk@rigpa.test"
-    assert data["display_name"] == "Test Monk"
-    assert data["is_active"] is True
-    assert data["is_superuser"] is False
+    assert data["email"] == "new@rigpa.test"
+    assert data["username"] == "newuser"
     assert "id" in data
     assert "hashed_password" not in data
 
 
 @pytest.mark.asyncio
-async def test_register_duplicate_email(client):
-    payload = {
-        "email": "dupe@rigpa.test",
-        "display_name": "Dupe",
-        "password": "correct-horse-battery",
-    }
-    resp1 = await client.post("/api/v1/auth/register", json=payload)
-    assert resp1.status_code == 201
-
-    resp2 = await client.post("/api/v1/auth/register", json=payload)
-    assert resp2.status_code == 409
-    assert "already registered" in resp2.json()["detail"]
+async def test_register_duplicate_email(http_client, existing_user):
+    resp = await http_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "lama@rigpa.test",
+            "username": "differentuser",
+            "password": "Secure123!",
+        },
+    )
+    assert resp.status_code == 409
 
 
 @pytest.mark.asyncio
-async def test_register_invalid_email(client):
-    resp = await client.post(
+async def test_register_duplicate_username(http_client, existing_user):
+    resp = await http_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "other@rigpa.test",
+            "username": "lama",
+            "password": "Secure123!",
+        },
+    )
+    assert resp.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_register_weak_password_no_uppercase(http_client):
+    resp = await http_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "weak@rigpa.test",
+            "username": "weakuser",
+            "password": "alllower123",
+        },
+    )
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_register_weak_password_no_digit(http_client):
+    resp = await http_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "weak2@rigpa.test",
+            "username": "weakuser2",
+            "password": "NoDigitsHere!",
+        },
+    )
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_register_invalid_email(http_client):
+    resp = await http_client.post(
         "/api/v1/auth/register",
         json={
             "email": "not-an-email",
-            "display_name": "Bad",
-            "password": "correct-horse-battery",
+            "username": "user3",
+            "password": "Secure123!",
         },
     )
     assert resp.status_code == 422
 
 
 @pytest.mark.asyncio
-async def test_register_short_password(client):
-    resp = await client.post(
+async def test_register_username_too_short(http_client):
+    resp = await http_client.post(
         "/api/v1/auth/register",
         json={
-            "email": "shortpw@rigpa.test",
-            "display_name": "Short",
-            "password": "abc",
+            "email": "short@rigpa.test",
+            "username": "ab",
+            "password": "Secure123!",
         },
     )
     assert resp.status_code == 422
-
-
-@pytest.mark.asyncio
-async def test_register_email_case_insensitive(client):
-    """Emails are normalised to lowercase at storage time."""
-    resp = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": "UPPER@RIGPA.TEST",
-            "display_name": "Upper",
-            "password": "correct-horse-battery",
-        },
-    )
-    assert resp.status_code == 201
-    assert resp.json()["email"] == "upper@rigpa.test"

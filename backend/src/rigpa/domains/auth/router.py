@@ -1,96 +1,124 @@
 """
 rigpa.domains.auth.router
 ──────────────────────────
-HTTP endpoints for the auth domain.
-
-Mounted at /api/v1/auth by the root v1 router.
+FastAPI router for auth endpoints (mounted at /api/v1/auth).
 """
 from __future__ import annotations
 
-import uuid
-
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rigpa.core.database import get_db
 from rigpa.core.security import get_current_user_id
 from rigpa.domains.auth.schemas import (
     MessageResponse,
-    TokenRequest,
+    PasswordChangeRequest,
+    PasswordResetConfirmSchema,
+    PasswordResetRequestSchema,
     TokenResponse,
-    UserCreate,
-    UserRead,
-    UserUpdate,
+    UserRegisterRequest,
+    UserResponse,
 )
-from rigpa.domains.auth.service import AuthService
+from rigpa.domains.auth.service import AuthError, AuthService
 
 router = APIRouter(tags=["auth"])
 
 
-def _svc(db: AsyncSession = Depends(get_db)) -> AuthService:
-    return AuthService(db)
+def _raise(exc: AuthError) -> None:
+    raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
 
-@router.post(
-    "/register",
-    response_model=UserRead,
-    status_code=status.HTTP_201_CREATED,
-    summary="Register a new user",
-)
+@router.post("/register", response_model=UserResponse, status_code=201)
 async def register(
-    payload: UserCreate,
-    svc: AuthService = Depends(_svc),
-) -> UserRead:
-    return await svc.register(payload)
+    body: UserRegisterRequest,
+    db: AsyncSession = Depends(get_db),
+) -> UserResponse:
+    """Create a new user account."""
+    try:
+        return await AuthService(db).register(body)
+    except AuthError as exc:
+        _raise(exc)
 
 
-@router.post(
-    "/token",
-    response_model=TokenResponse,
-    summary="Obtain a JWT access token",
-)
-async def login(
-    payload: TokenRequest,
-    svc: AuthService = Depends(_svc),
+@router.post("/token", response_model=TokenResponse)
+async def login_form(
+    form: OAuth2PasswordRequestForm = Depends(),
+    db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
-    return await svc.authenticate(payload.email, payload.password)
+    """OAuth2 password flow — used by the OpenAPI docs 'Authorize' button."""
+    try:
+        return await AuthService(db).login(
+            username_or_email=form.username, password=form.password
+        )
+    except AuthError as exc:
+        _raise(exc)
 
 
-@router.get(
-    "/me",
-    response_model=UserRead,
-    summary="Get the authenticated user's profile",
-)
-async def get_me(
+@router.post("/login", response_model=TokenResponse)
+async def login_json(
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    """JSON login endpoint for frontend clients."""
+    try:
+        from rigpa.domains.auth.schemas import UserLoginRequest  # noqa: PLC0415
+
+        req = UserLoginRequest(**body)
+        return await AuthService(db).login(
+            username_or_email=req.username_or_email, password=req.password
+        )
+    except AuthError as exc:
+        _raise(exc)
+
+
+@router.get("/me", response_model=UserResponse)
+async def me(
     user_id: str = Depends(get_current_user_id),
-    svc: AuthService = Depends(_svc),
-) -> UserRead:
-    user = await svc.require_by_id(uuid.UUID(user_id))
-    from rigpa.domains.auth.schemas import UserRead as UR  # noqa: PLC0415
-    return UR.model_validate(user)
+    db: AsyncSession = Depends(get_db),
+) -> UserResponse:
+    """Return the current authenticated user."""
+    try:
+        return await AuthService(db).get_me(user_id)
+    except AuthError as exc:
+        _raise(exc)
 
 
-@router.patch(
-    "/me",
-    response_model=UserRead,
-    summary="Update the authenticated user's profile",
-)
-async def update_me(
-    payload: UserUpdate,
+@router.post("/change-password", response_model=MessageResponse)
+async def change_password(
+    body: PasswordChangeRequest,
     user_id: str = Depends(get_current_user_id),
-    svc: AuthService = Depends(_svc),
-) -> UserRead:
-    return await svc.update(uuid.UUID(user_id), payload)
-
-
-@router.delete(
-    "/me",
-    response_model=MessageResponse,
-    summary="Deactivate the authenticated user's account",
-)
-async def deactivate_me(
-    user_id: str = Depends(get_current_user_id),
-    svc: AuthService = Depends(_svc),
+    db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:
-    await svc.deactivate(uuid.UUID(user_id))
-    return MessageResponse(message="Account deactivated")
+    """Change password for the authenticated user."""
+    try:
+        return await AuthService(db).change_password(
+            user_id=user_id,
+            current_password=body.current_password,
+            new_password=body.new_password,
+        )
+    except AuthError as exc:
+        _raise(exc)
+
+
+@router.post("/password-reset/request", response_model=MessageResponse)
+async def password_reset_request(
+    body: PasswordResetRequestSchema,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Request a password reset token (always returns 200)."""
+    return await AuthService(db).request_password_reset(body.email)
+
+
+@router.post("/password-reset/confirm", response_model=MessageResponse)
+async def password_reset_confirm(
+    body: PasswordResetConfirmSchema,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Confirm a password reset using the emailed token."""
+    try:
+        return await AuthService(db).confirm_password_reset(
+            token=body.token, new_password=body.new_password
+        )
+    except AuthError as exc:
+        _raise(exc)

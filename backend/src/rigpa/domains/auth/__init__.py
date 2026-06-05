@@ -1,1 +1,1 @@
-"""rigpa.domains.auth — auth domain public surface."""
+"""rigpa.domains.auth — Authentication and identity domain."""

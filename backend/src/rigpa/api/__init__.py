@@ -1,1 +1,1 @@
-"""rigpa.api"""
+"""rigpa.api — FastAPI routers."""

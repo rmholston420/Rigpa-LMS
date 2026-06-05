@@ -1,1 +1,1 @@
-"""rigpa.domains — bounded context packages."""
+"""rigpa.domains — Domain vertical slices."""

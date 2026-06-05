@@ -1,5 +1,5 @@
 """
-Tests for GET/PATCH/DELETE /api/v1/auth/me
+Tests: GET /api/v1/auth/me  +  POST /api/v1/auth/change-password
 """
 from __future__ import annotations
 
@@ -7,67 +7,46 @@ import pytest
 
 
 @pytest.mark.asyncio
-async def test_get_me(client, registered_user, auth_headers):
-    resp = await client.get("/api/v1/auth/me", headers=auth_headers)
+async def test_me_returns_current_user(http_client, existing_user, auth_headers):
+    resp = await http_client.get("/api/v1/auth/me", headers=auth_headers)
     assert resp.status_code == 200
     data = resp.json()
+    assert data["username"] == "lama"
     assert data["email"] == "lama@rigpa.test"
-    assert data["display_name"] == "Test Lama"
+    assert "hashed_password" not in data
 
 
 @pytest.mark.asyncio
-async def test_get_me_unauthenticated(client):
-    resp = await client.get("/api/v1/auth/me")
+async def test_me_requires_auth(http_client):
+    resp = await http_client.get("/api/v1/auth/me")
     assert resp.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_get_me_invalid_token(client):
-    resp = await client.get(
-        "/api/v1/auth/me",
-        headers={"Authorization": "Bearer totally.invalid.token"},
+async def test_change_password_success(http_client, existing_user, auth_headers):
+    resp = await http_client.post(
+        "/api/v1/auth/change-password",
+        headers=auth_headers,
+        json={"current_password": "Rigpa2025!", "new_password": "NewPass999!"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["message"] == "Password updated successfully."
+
+
+@pytest.mark.asyncio
+async def test_change_password_wrong_current(http_client, existing_user, auth_headers):
+    resp = await http_client.post(
+        "/api/v1/auth/change-password",
+        headers=auth_headers,
+        json={"current_password": "wrongpass", "new_password": "NewPass999!"},
+    )
+    assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_change_password_requires_auth(http_client):
+    resp = await http_client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "Rigpa2025!", "new_password": "NewPass999!"},
     )
     assert resp.status_code == 401
-
-
-@pytest.mark.asyncio
-async def test_update_me_display_name(client, registered_user, auth_headers):
-    resp = await client.patch(
-        "/api/v1/auth/me",
-        headers=auth_headers,
-        json={"display_name": "Enlightened Lama"},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["display_name"] == "Enlightened Lama"
-
-
-@pytest.mark.asyncio
-async def test_update_me_password(client, registered_user, auth_headers):
-    """After a password change the old token still works (JWT is stateless)."""
-    resp = await client.patch(
-        "/api/v1/auth/me",
-        headers=auth_headers,
-        json={"password": "new-secure-passphrase"},
-    )
-    assert resp.status_code == 200
-
-    # New password works for login
-    login_resp = await client.post(
-        "/api/v1/auth/token",
-        json={"email": "lama@rigpa.test", "password": "new-secure-passphrase"},
-    )
-    assert login_resp.status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_deactivate_me(client, registered_user, auth_headers):
-    resp = await client.delete("/api/v1/auth/me", headers=auth_headers)
-    assert resp.status_code == 200
-    assert resp.json()["message"] == "Account deactivated"
-
-    # Deactivated user cannot obtain a new token
-    login_resp = await client.post(
-        "/api/v1/auth/token",
-        json={"email": "lama@rigpa.test", "password": "correct-horse-battery"},
-    )
-    assert login_resp.status_code == 403

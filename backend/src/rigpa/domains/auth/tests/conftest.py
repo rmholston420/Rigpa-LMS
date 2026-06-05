@@ -1,31 +1,30 @@
 """
-rigpa.domains.auth.tests.conftest
-──────────────────────────────────
-Shared pytest fixtures for the auth domain.
-
-Database: sqlite+aiosqlite:///:memory:  (never touches PostgreSQL)
-All fixtures are async and session-scoped where safe.
+backend/src/rigpa/domains/auth/tests/conftest.py
+────────────────────────────────────────────────
+Shared async pytest fixtures for the auth domain.
+All tests run against SQLite in-memory via aiosqlite.
+No PostgreSQL, no real Redis, no real Ollama.
 """
 from __future__ import annotations
 
 import pytest
-import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from rigpa.db.base import Base
-from rigpa.domains.auth.models import User  # registers table in metadata
-from rigpa.main import create_app
+from rigpa.domains.auth.models import User  # ensure table is registered
+from rigpa.core.security import hash_password
 
 SQLITE_URL = "sqlite+aiosqlite:///:memory:"
 
 
-@pytest_asyncio.fixture(scope="function")
+@pytest.fixture(scope="function")
 async def db_engine():
-    """Fresh in-memory SQLite engine per test function."""
+    """Fresh SQLite in-memory engine per test function."""
     engine = create_async_engine(
         SQLITE_URL,
         connect_args={"check_same_thread": False},
+        echo=False,
     )
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -35,80 +34,84 @@ async def db_engine():
     await engine.dispose()
 
 
-@pytest_asyncio.fixture(scope="function")
-async def db_session(db_engine):
-    """AsyncSession bound to the in-memory engine."""
+@pytest.fixture(scope="function")
+async def db_session(db_engine) -> AsyncSession:
+    """Async session bound to the in-memory SQLite engine."""
     factory = async_sessionmaker(
         bind=db_engine,
         class_=AsyncSession,
         expire_on_commit=False,
         autoflush=False,
+        autocommit=False,
     )
     async with factory() as session:
         yield session
-        await session.rollback()
 
 
-@pytest_asyncio.fixture(scope="function")
-async def client(db_engine):
+@pytest.fixture(scope="function")
+async def http_client(db_engine):
     """
-    AsyncClient wired to the FastAPI app with the SQLite override.
-
-    The app's get_db dependency is overridden to use the test engine.
+    HTTPX AsyncClient wired to the FastAPI app with the SQLite DB overridden.
     """
-    from rigpa.core import database as db_module  # noqa: PLC0415
+    from rigpa.main import create_app  # noqa: PLC0415
+    from rigpa.core.database import get_db  # noqa: PLC0415
 
     app = create_app()
 
-    # Override the session factory on the module singleton
-    test_factory = async_sessionmaker(
+    factory = async_sessionmaker(
         bind=db_engine,
         class_=AsyncSession,
         expire_on_commit=False,
         autoflush=False,
+        autocommit=False,
     )
-    original_factory = db_module.AsyncSessionLocal
-    db_module.AsyncSessionLocal = test_factory
+
+    async def override_get_db():
+        async with factory() as session:
+            try:
+                yield session
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
+
+    # Wire in auth router for tests
+    from rigpa.domains.auth.router import router as auth_router  # noqa: PLC0415
+    app.include_router(auth_router, prefix="/api/v1/auth")
+
+    app.dependency_overrides[get_db] = override_get_db
 
     async with AsyncClient(
-        transport=ASGITransport(app=app),
-        base_url="http://test",
-    ) as ac:
-        yield ac
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        yield client
 
-    db_module.AsyncSessionLocal = original_factory
+    app.dependency_overrides.clear()
 
 
-@pytest_asyncio.fixture(scope="function")
-async def registered_user(client) -> dict:
-    """Register a test user and return the response JSON."""
-    resp = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": "lama@rigpa.test",
-            "display_name": "Test Lama",
-            "password": "correct-horse-battery",
-        },
+@pytest.fixture(scope="function")
+async def existing_user(db_session: AsyncSession) -> User:
+    """A pre-existing active user inserted directly into the DB."""
+    user = User(
+        email="lama@rigpa.test",
+        username="lama",
+        hashed_password=hash_password("Rigpa2025!"),
+        display_name="Test Lama",
+        is_active=True,
     )
-    assert resp.status_code == 201
-    return resp.json()
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
 
 
-@pytest_asyncio.fixture(scope="function")
-async def auth_token(client, registered_user) -> str:
-    """Obtain a valid JWT for the registered test user."""
-    resp = await client.post(
+@pytest.fixture(scope="function")
+async def auth_headers(http_client, existing_user) -> dict[str, str]:
+    """Bearer token headers for the existing_user fixture."""
+    resp = await http_client.post(
         "/api/v1/auth/token",
-        json={
-            "email": "lama@rigpa.test",
-            "password": "correct-horse-battery",
-        },
+        data={"username": "lama", "password": "Rigpa2025!"},
     )
     assert resp.status_code == 200
-    return resp.json()["access_token"]
-
-
-@pytest_asyncio.fixture(scope="function")
-async def auth_headers(auth_token) -> dict:
-    """Authorization header dict for authenticated requests."""
-    return {"Authorization": f"Bearer {auth_token}"}
+    token = resp.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}

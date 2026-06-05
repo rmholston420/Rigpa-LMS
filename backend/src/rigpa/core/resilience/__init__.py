@@ -1,7 +1,5 @@
 """
-rigpa.core.resilience
-──────────────────────
-Public surface of the resilience kernel.
+rigpa.core.resilience — Public surface of the resilience kernel.
 """
 from rigpa.core.resilience.bulkhead import Bulkhead, BulkheadFull
 from rigpa.core.resilience.circuit_breaker import CircuitBreaker, CircuitBreakerOpen, CircuitState
@@ -20,22 +18,8 @@ from rigpa.core.resilience.retry import Retry, RetryError
 from rigpa.core.resilience.timeout import Timeout
 
 __all__ = [
-    "resilient",
-    "CircuitBreakerConfig",
-    "RateLimitConfig",
-    "RetryConfig",
-    "TimeoutConfig",
-    "BulkheadConfig",
-    "DeadLetterConfig",
-    "CircuitBreaker",
-    "CircuitBreakerOpen",
-    "CircuitState",
-    "RateLimiter",
-    "RateLimitExceeded",
-    "Retry",
-    "RetryError",
-    "Timeout",
-    "Bulkhead",
-    "BulkheadFull",
-    "DeadLetterQueue",
+    "resilient", "CircuitBreakerConfig", "RateLimitConfig", "RetryConfig",
+    "TimeoutConfig", "BulkheadConfig", "DeadLetterConfig", "CircuitBreaker",
+    "CircuitBreakerOpen", "CircuitState", "RateLimiter", "RateLimitExceeded",
+    "Retry", "RetryError", "Timeout", "Bulkhead", "BulkheadFull", "DeadLetterQueue",
 ]

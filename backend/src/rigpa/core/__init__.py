@@ -1,1 +1,1 @@
-"""rigpa.core — shared kernel."""
+"""rigpa.core — Shared kernel: settings, db, security, events, resilience."""
