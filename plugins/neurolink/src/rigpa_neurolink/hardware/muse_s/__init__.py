@@ -1,0 +1,1 @@
+"""Muse S hardware adapter."""

@@ -1,1 +1,1 @@
-"""rigpa.domains.auth — Authentication and identity domain."""
+"""Auth domain: user identity, JWT, roles, RBAC."""

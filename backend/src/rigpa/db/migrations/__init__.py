@@ -1,1 +1,1 @@
-"""rigpa.db.migrations"""
+"""Alembic migration environment — do not import at runtime."""

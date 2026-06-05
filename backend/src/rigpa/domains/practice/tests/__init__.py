@@ -1,1 +1,0 @@
-"""rigpa.domains.practice.tests"""

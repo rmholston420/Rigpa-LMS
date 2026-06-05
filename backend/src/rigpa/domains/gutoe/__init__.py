@@ -1,1 +1,1 @@
-"""rigpa.domains.gutoe"""
+"""Gutoe domain: guided user tours and onboarding experience."""

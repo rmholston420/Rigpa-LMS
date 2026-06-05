@@ -1,1 +1,1 @@
-"""rigpa.domains.goals"""
+"""Goals domain: intention setting, milestone tracking, streaks."""

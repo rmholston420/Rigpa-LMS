@@ -1,2 +1,1 @@
-"""Rigpa v3 — contemplative AI backend."""
-__version__ = "3.0.0"
+"""Rigpa v3 — contemplative AI assistant platform."""

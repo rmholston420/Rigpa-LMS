@@ -1,1 +1,1 @@
-"""rigpa.domains — Domain vertical slices."""
+"""Domain packages — each domain owns its full vertical slice."""

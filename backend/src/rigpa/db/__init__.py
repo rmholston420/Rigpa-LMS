@@ -1,1 +1,1 @@
-"""rigpa.db — Database base and migrations."""
+"""Database layer — async engine factory, session maker, Base."""

@@ -1,174 +1,92 @@
-# Rigpa v3 — Architecture Overview
+# Rigpa-v3 Architecture
 
-> This document is the authoritative guide to the monorepo structure.
-> Read this before reading any code.
+## Overview
 
----
+Rigpa-v3 is a FastAPI-based monorepo implementing a contemplative AI assistant platform. It uses a **domain-sliced vertical architecture** across **8 build layers**, where each domain owns its full stack from the API route down to the database model.
 
-## The 8 Build Layers
+## Stack
 
-| Layer | Name | Key Deliverables |
-|-------|------|------------------|
-| 1 | Repository Scaffold & Tooling | Directory tree, pyproject.toml, Makefile, .env.template, .gitignore |
-| 2 | Core Infrastructure | Settings, DB engine, Redis, security, plugins, events, resilience, LLM client |
-| 3 | Auth Domain | User model, JWT endpoints, test fixtures (SQLite in-memory) |
-| 4 | Practice Domain | PracticeSession FSM, EEG gate stub, session endpoints |
-| 5 | Goals Domain | GoalExecution engine, step FSM, planner, WebSocket progress |
-| 6 | Memory & Gnosis | Qdrant vector store, Neo4j graph, SearXNG research pipeline |
-| 7 | Neurolink Plugin | EEG hardware adapters, MockAdapter, MCP server, LSL bridge |
-| 8 | Infra & Quadlet | Podman Quadlet units, postgres-init, compose.dev.yml, CI workflow |
+| Component | Technology |
+|-----------|------------|
+| Runtime | Python 3.12 |
+| API framework | FastAPI (async) |
+| ORM | SQLAlchemy 2 async |
+| Settings | pydantic-settings |
+| Package manager | uv |
+| Container runtime | Podman rootless (no Docker) |
+| Test DB | SQLite in-memory (aiosqlite) |
+| Production DB | PostgreSQL via asyncpg |
+| Plugin system | Python entry points (importlib.metadata) |
 
----
+## 8-Layer Build Sequence
 
-## Repository Layout
+| Layer | What it delivers |
+|-------|------------------|
+| **1 — Scaffold & Tooling** | Monorepo directory tree, `.gitignore`, `pyproject.toml` files, `Makefile`, `.env.template`, empty `__init__.py` stubs |
+| **2 — Core Primitives** | `rigpa.core.config` (pydantic-settings), `rigpa.core.db` (async engine factory), `rigpa.core.security` (JWT/passlib), `rigpa.core.logging` (structlog) |
+| **3 — Base Models & Repository** | SQLAlchemy `Base`, `TimestampMixin`, generic async `Repository[T]`, common Pydantic schemas |
+| **4 — Auth Domain** | User model, hashed-password auth, JWT issue/refresh, role enum, full test coverage |
+| **5 — Practice & Goals Domains** | Sessions, entries, goal tracking, streak logic — the core contemplative data model |
+| **6 — Memory, Gnosis & Agents Domains** | Vector memory (Qdrant), knowledge graph (Neo4j), agent orchestration, resilience wrappers (tenacity) |
+| **7 — Plugin & Neurolink Integration** | Entry-point plugin loader, `rigpa_neurolink` Muse S/Athena hardware abstraction, MockAdapter for test isolation, LSL bridge, EEG MCP server |
+| **8 — API, Infra & CI** | FastAPI app factory, all domain routers mounted at `/api/v1/`, Podman Quadlet units, GitHub Actions CI |
 
-```
-rigpa-v3/
-├── backend/                    # FastAPI application (the rigpa package)
-│   ├── src/
-│   │   └── rigpa/
-│   │       ├── core/           # Shared kernel — imported by all domains
-│   │       │   ├── auth/       # JWT/password helpers re-exported
-│   │       │   ├── resilience/ # Circuit breaker, retry, rate limiter, bulkhead, DLQ
-│   │       │   └── events/     # Async in-process event bus + type constants
-│   │       ├── domains/        # One directory per bounded context
-│   │       │   ├── auth/       # User model, register/login/me endpoints
-│   │       │   ├── practice/   # Practice sessions, arcs, EEG gate
-│   │       │   ├── goals/      # Goal execution engine, step FSM
-│   │       │   ├── memory/     # Qdrant vector store, episodic memory
-│   │       │   ├── gnosis/     # SearXNG research pipeline, knowledge graph
-│   │       │   ├── governance/ # Ethics layer, MAGI deliberation
-│   │       │   ├── agents/     # Agent orchestration, tool registry
-│   │       │   ├── magi/       # Three-pillar deliberation system
-│   │       │   ├── gutoe/      # Guide of the Open Eye subsystem
-│   │       │   ├── integrations/ # Third-party service adapters
-│   │       │   ├── dashboard/  # Real-time WebSocket dashboard
-│   │       │   └── admin/      # Superuser administration endpoints
-│   │       ├── plugins/        # Plugin registry (entry points)
-│   │       ├── api/
-│   │       │   └── v1/         # Versioned API router
-│   │       └── db/
-│   │           └── migrations/ # Alembic async migrations
-│   ├── tests/                  # Integration tests (SQLite in-memory)
-│   ├── pyproject.toml
-│   └── alembic.ini
-├── frontend/                   # SvelteKit (Layer 8)
-├── plugins/
-│   └── neurolink/              # Optional EEG plugin package
-│       └── src/
-│           └── rigpa_neurolink/
-│               ├── hardware/
-│               │   ├── muse_s/
-│               │   └── muse_athena/
-│               └── mcp_server/
-├── mcp_servers/
-│   └── eeg_mcp/                # MCP server for EEG data
-├── workers/                    # Background task workers
-├── infra/
-│   ├── quadlet/                # Podman Quadlet systemd unit files
-│   ├── searxng/                # SearXNG configuration
-│   └── postgres-init/          # PostgreSQL initialisation scripts
-├── scripts/                    # Developer automation scripts
-├── docs/                       # Architecture and API documentation
-└── .github/
-    └── workflows/              # CI/CD pipelines
-```
+## Domain-Sliced Layout
 
----
-
-## Architectural Principles
-
-### 1. Vertical Slices
-Every domain owns its complete stack: `models.py` → `repository.py` → `service.py` → `router.py` → `tests/`. No domain imports from another domain's internals. Cross-domain communication goes through the event bus.
-
-### 2. Core as Shared Kernel
-`rigpa.core` is the only shared library. It provides: settings singleton, database engine, Redis client, security utilities, resilience decorators, event bus, LLM client, and the plugin protocol. Domains import from `rigpa.core.*` only.
-
-### 3. Plugin Isolation
-The Neurolink EEG plugin is a separate Python package (`rigpa-neurolink`) installed via `uv pip install -e`. It registers itself via the `rigpa.plugins` entry point group. The core application never imports from `rigpa_neurolink` directly — it only calls the `RigpaPlugin` protocol methods.
-
-### 4. Settings Singleton
-All configuration comes from `rigpa.core.config.settings`. Never read `os.environ` directly in domain or API code. The settings object is an `lru_cache`-backed Pydantic-settings instance loaded once at process start.
-
-### 5. Test Database Isolation
-Tests use `sqlite+aiosqlite:///:memory:`. Each test function runs inside a transaction that is rolled back after the test. PostgreSQL is never required to run the test suite.
-
-### 6. Podman-Only Runtime
-All container operations use `podman` and `podman-compose`. There is no Docker dependency anywhere in the project. Production services run as rootless Podman containers managed by systemd Quadlet units.
-
----
-
-## Goal Execution Data Flow
+Every domain under `backend/src/rigpa/domains/{name}/` owns:
 
 ```
-POST /api/v1/goals/{id}/execute
-        │
-        ▼
-  GoalRouter (auth guard)
-        │
-        ▼
-  GoalService.execute()
-        │
-        ├─► GoalRepository (load goal + steps)
-        │
-        ▼
-  GoalExecutor.run()
-        │
-        ├─► StepFSM (PENDING → RUNNING → DONE|FAILED)
-        │
-        ├─► AgentAdapter (LLM tool calls via Ollama)
-        │
-        └─► EventBus.publish(GOAL_STEP_COMPLETED)
-                  │
-                  ▼
-          WebSocket broadcast → Dashboard
+{domain}/
+├── __init__.py
+├── models.py       # SQLAlchemy ORM models
+├── schemas.py      # Pydantic request/response schemas
+├── repository.py   # Async repository (extends core BaseRepository)
+├── service.py      # Business logic, no direct DB access
+├── router.py       # FastAPI APIRouter, mounted by the app factory
+└── tests/
+    ├── __init__.py
+    ├── test_models.py
+    ├── test_service.py
+    └── test_router.py
 ```
 
----
+No domain imports from another domain's internals. Cross-domain communication goes through service interfaces or events (`rigpa.core.events`).
 
-## EEG Gate Check Data Flow
+## Domains
 
+| Domain | Responsibility |
+|--------|----------------|
+| `auth` | User identity, JWT, roles, RBAC |
+| `practice` | Meditation sessions, timer, entries |
+| `goals` | Intention setting, milestone tracking, streaks |
+| `memory` | Long-term semantic memory (Qdrant vectors) |
+| `gnosis` | Knowledge graph of concepts and insights (Neo4j) |
+| `governance` | System-wide policies, feature flags, rate limits |
+| `agents` | AI agent definitions, tool registries, run history |
+| `magi` | Multi-agent governance intelligence (meta-reasoning) |
+| `gutoe` | Guided user tours and onboarding experience |
+| `integrations` | External service webhooks (calendar, health APIs) |
+| `dashboard` | Aggregated user analytics and progress views |
+| `admin` | Platform administration, user management |
+
+## Plugin System
+
+Plugins are discovered at startup via Python entry points declared in their own `pyproject.toml`:
+
+```toml
+[project.entry-points."rigpa.plugins"]
+neurolink = "rigpa_neurolink:NeuroLinkPlugin"
 ```
-EEGPump (LSL inlet, 256 Hz)
-        │
-        ▼
-  HardwareAdapter (MuseS | MuseAthena | MockAdapter)
-        │
-        ▼
-  EEGHub.process_sample()
-        │
-        ├─► BandpowerExtractor (delta/theta/alpha/beta/gamma)
-        │
-        └─► FocusClassifier → EEG_STATE_CHANGED event
-                  │
-                  ▼
-          GoalExecutor (gate check before each step)
-```
 
----
+The `rigpa.plugins` loader calls `importlib.metadata.entry_points(group="rigpa.plugins")` and initialises each plugin only when its feature flag is enabled in settings. Hardware access is always behind a `RIGPA_PLUGIN_NEUROLINK_HARDWARE=false` guard so tests never touch real devices.
 
-## Security Model
+## Configuration
 
-- **JWT**: HS256 by default. Migrate to RS256 for multi-service deployments by swapping `JWT_ALGORITHM` in `.env`.
-- **Port binding**: All services bind to `127.0.0.1` only. Reverse proxy (Caddy/nginx) terminates TLS.
-- **CORS**: Configurable via `RIGPA_CORS_ORIGINS`. Never `*` in production.
-- **Secrets**: All secrets in `.env` (gitignored). `.env.template` is the only committed env file.
+All configuration comes from `rigpa.core.config.settings` — a `pydantic-settings` `BaseSettings` instance that reads from environment variables and `.env`. No module-level `os.getenv()` calls. The `.env.template` in the repo root is the canonical reference for all environment variables.
 
----
+## Conventions
 
-## Adding a New Domain
-
-1. Create `backend/src/rigpa/domains/{name}/` with `__init__.py`
-2. Create `models.py`, `repository.py`, `service.py`, `router.py`, `schemas.py`
-3. Create `tests/__init__.py` and `tests/test_{name}.py`
-4. Register domain models in `rigpa/db/migrations/env.py`
-5. Mount the router in `rigpa/api/v1/router.py`
-6. Add event type constants to `rigpa/core/events/types.py`
-
-## Adding a New Plugin
-
-1. Create a new package under `plugins/` with its own `pyproject.toml`
-2. Implement the `RigpaPlugin` protocol (`name`, `startup`, `shutdown`, `health_check`)
-3. Register the entry point: `[project.entry-points."rigpa.plugins"] name = "package:ClassName"`
-
-See `docs/PLUGIN_API.md` for the full plugin development guide.
+- All async code uses `async/await` — no `run_until_complete`, no sync blocking in async context
+- No glob imports or auto-discovery — every import is explicit
+- `MockAdapter` replaces all hardware in tests; never instantiate real hardware classes in test code
+- Migrations live in `backend/src/rigpa/db/migrations/` (Alembic); never use `Base.metadata.create_all` in production

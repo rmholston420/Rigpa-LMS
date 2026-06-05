@@ -1,1 +1,1 @@
-"""rigpa.domains.integrations"""
+"""Integrations domain: external service webhooks (calendar, health APIs)."""

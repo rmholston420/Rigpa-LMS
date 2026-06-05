@@ -1,1 +1,1 @@
-"""rigpa.api.v1 — API version 1 routers."""
+"""API v1 — all domain routers mounted here."""

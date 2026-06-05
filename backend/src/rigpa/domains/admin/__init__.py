@@ -1,1 +1,1 @@
-"""rigpa.domains.admin"""
+"""Admin domain: platform administration, user management."""

@@ -1,1 +1,1 @@
-"""rigpa.plugins — Built-in plugin stubs (external plugins via entry points)."""
+"""Plugin loader — discovers plugins via importlib.metadata entry points."""
