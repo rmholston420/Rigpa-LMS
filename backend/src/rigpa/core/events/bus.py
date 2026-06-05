@@ -3,11 +3,14 @@ rigpa.core.events.bus — Lightweight async in-process event bus.
 
 Handlers are coroutines. Exceptions in handlers are logged and swallowed
 so that one broken handler cannot crash the publisher.
+
+Note: structlog treats ``event`` as its first positional argument (the
+message string). Never pass ``event=`` as a keyword argument to any
+structlog logger call — use ``evt=`` or another name instead.
 """
 
 from __future__ import annotations
 
-import logging
 from collections import defaultdict
 from typing import Any, Awaitable, Callable
 
@@ -32,7 +35,7 @@ class EventBus:
         is the caller's responsibility).
         """
         self._handlers[event_type].append(handler)
-        log.debug("event_subscribed", event=event_type, handler=handler.__qualname__)
+        log.debug("event_subscribed", evt=event_type, handler=handler.__qualname__)
 
     def unsubscribe(self, event_type: str, handler: EventHandler) -> None:
         """
@@ -60,14 +63,14 @@ class EventBus:
             payload:    Arbitrary data passed to handlers.
         """
         handlers = list(self._handlers.get(event_type, []))
-        log.debug("event_publishing", event=event_type, handlers=len(handlers))
+        log.debug("event_publishing", evt=event_type, handler_count=len(handlers))
         for handler in handlers:
             try:
                 await handler(event_type, payload)
             except Exception as exc:
                 log.error(
                     "event_handler_error",
-                    event=event_type,
+                    evt=event_type,
                     handler=getattr(handler, "__qualname__", repr(handler)),
                     error=str(exc),
                 )
