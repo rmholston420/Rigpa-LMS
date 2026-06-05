@@ -1,6 +1,6 @@
 """
 rigpa.core.config
-—————————————————
+──────────────────
 Pydantic-settings singleton. Every value in the application comes from here.
 Never read os.environ directly in domain or API code.
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,14 +21,14 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # ── Application ───────────────────────────────────────────────
+    # ── Application ──────────────────────────────────────────────────────────
     rigpa_env: Literal["development", "staging", "production"] = "development"
     secret_key: str = "CHANGEME_run_configure_sh"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
     rigpa_cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
-    # ── Databases ──────────────────────────────────────────────────
+    # ── Databases ─────────────────────────────────────────────────────────────
     database_url: str = (
         "postgresql+asyncpg://rigpa:rigpa@127.0.0.1:5432/rigpa?ssl=disable"
     )
@@ -37,18 +38,18 @@ class Settings(BaseSettings):
     neo4j_password: str = "CHANGEME"
     redis_url: str = "redis://127.0.0.1:6379"
 
-    # ── LLM ───────────────────────────────────────────────────────────
+    # ── LLM ──────────────────────────────────────────────────────────────────
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_default_model: str = "llama3.2:3b"
     ollama_gpu: int = 0
 
-    # ── Neurolink plugin ───────────────────────────────────────────────
+    # ── Neurolink plugin ─────────────────────────────────────────────────────
     rigpa_plugin_neurolink_enabled: bool = False
     rigpa_plugin_neurolink_hardware: bool = False
     rigpa_plugin_neurolink_device: str = "muse_s"
     rigpa_plugin_neurolink_connection: str = "ble"
 
-    # ── Derived helpers ─────────────────────────────────────────────────
+    # ── Derived helpers ───────────────────────────────────────────────────────
 
     @property
     def cors_origins_list(self) -> list[str]:

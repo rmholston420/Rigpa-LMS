@@ -1,8 +1,7 @@
 """
 rigpa.core.resilience
-—————————————————————
+──────────────────────
 Public surface of the resilience kernel.
-Import the @resilient decorator and config dataclasses from here.
 """
 from rigpa.core.resilience.bulkhead import Bulkhead, BulkheadFull
 from rigpa.core.resilience.circuit_breaker import CircuitBreaker, CircuitBreakerOpen, CircuitState

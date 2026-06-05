@@ -1,6 +1,6 @@
 """
 rigpa.core.logging
-———————————————————
+───────────────────
 Structured JSON logging via structlog.
 """
 from __future__ import annotations

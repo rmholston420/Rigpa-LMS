@@ -1,8 +1,9 @@
 """
 rigpa.core.plugins
-———————————————————
+───────────────────
 Plugin loader using Python entry points (importlib.metadata).
-Entry point group: rigpa.plugins
+
+Plugin entry point group: ``rigpa.plugins``
 """
 from __future__ import annotations
 
@@ -28,8 +29,6 @@ class RigpaPlugin(Protocol):
 
 
 class PluginRegistry:
-    """Holds all loaded plugin instances."""
-
     def __init__(self) -> None:
         self._plugins: dict[str, RigpaPlugin] = {}
 

@@ -1,7 +1,7 @@
 """
 rigpa.core.security
-————————————————————
-JWT creation/verification, password hashing, current-user dependency.
+────────────────────
+JWT creation/verification, password hashing, and the current-user dependency.
 """
 from __future__ import annotations
 

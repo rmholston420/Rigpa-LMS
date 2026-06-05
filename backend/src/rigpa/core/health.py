@@ -1,7 +1,7 @@
 """
 rigpa.core.health
-——————————————————
-Health check router: /health and /healthz
+──────────────────
+Health check router: /health (detailed) and /healthz (liveness probe).
 """
 from __future__ import annotations
 

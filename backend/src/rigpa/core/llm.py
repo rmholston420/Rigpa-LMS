@@ -1,7 +1,7 @@
 """
 rigpa.core.llm
-——————————————
-Async Ollama HTTP client: generate, chat, stream, model management, health.
+──────────────
+Async Ollama HTTP client: generate(), chat(), stream, model management, health.
 """
 from __future__ import annotations
 

@@ -1,8 +1,7 @@
 """
 rigpa.core.database
-————————————————————
+────────────────────
 Async SQLAlchemy engine, session factory, and FastAPI dependency.
-Tests override DATABASE_URL with sqlite+aiosqlite:///:memory:
 """
 from __future__ import annotations
 
@@ -72,9 +71,8 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 async def check_db_health() -> bool:
     try:
-        import sqlalchemy  # noqa: PLC0415
         async with AsyncSessionLocal() as session:
-            await session.execute(sqlalchemy.text("SELECT 1"))
+            await session.execute(__import__("sqlalchemy").text("SELECT 1"))
         return True
     except Exception as exc:
         log.error("db_health_check_failed", error=str(exc))
@@ -82,8 +80,9 @@ async def check_db_health() -> bool:
 
 
 async def create_all_tables() -> None:
-    """Create all tables from metadata. Tests only; prod uses Alembic."""
+    """Create all tables from metadata. Used in tests; prod uses Alembic."""
     from rigpa.db.base import Base  # noqa: PLC0415
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
@@ -91,6 +90,7 @@ async def create_all_tables() -> None:
 async def drop_all_tables() -> None:
     """Drop all tables. Tests only."""
     from rigpa.db.base import Base  # noqa: PLC0415
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 
@@ -99,6 +99,7 @@ async def drop_all_tables() -> None:
 async def override_db_url(url: str):
     """Context manager for tests that need a different database URL."""
     import rigpa.core.database as _db_module  # noqa: PLC0415
+
     old_engine = _db_module.engine
     old_factory = _db_module.AsyncSessionLocal
     new_engine = _make_engine(url)

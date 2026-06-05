@@ -1,6 +1,6 @@
 """
 rigpa.main
-———————————
+───────────
 FastAPI application factory and lifespan.
 """
 from __future__ import annotations

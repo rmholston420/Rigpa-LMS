@@ -1,6 +1,6 @@
 """
 rigpa.core.redis
-—————————————————
+─────────────────
 Async Redis client (redis-py with hiredis accelerator).
 """
 from __future__ import annotations
