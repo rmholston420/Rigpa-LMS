@@ -1,0 +1,17 @@
+[Unit]
+Description=Rigpa Qdrant Vector Store
+After=network-online.target
+
+[Container]
+Image=docker.io/qdrant/qdrant:latest
+ContainerName=rigpa-qdrant
+Network=rigpa.network
+Volume=rigpa-qdrant.volume:/qdrant/storage
+PublishPort=127.0.0.1:6333:6333
+PublishPort=127.0.0.1:6334:6334
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target default.target

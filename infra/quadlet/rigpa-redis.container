@@ -1,0 +1,17 @@
+[Unit]
+Description=Rigpa Redis
+After=network-online.target
+
+[Container]
+Image=docker.io/library/redis:7-alpine
+ContainerName=rigpa-redis
+Network=rigpa.network
+Exec=redis-server --save 60 1 --loglevel warning
+Volume=rigpa-redis.volume:/data
+PublishPort=127.0.0.1:6379:6379
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target default.target

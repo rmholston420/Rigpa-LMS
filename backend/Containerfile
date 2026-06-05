@@ -1,0 +1,31 @@
+# Containerfile — OCI image for rigpa-backend.
+# Build:  podman build -t rigpa-backend:latest backend/
+# Run:    podman run --env-file .env -p 8000:8000 rigpa-backend:latest
+
+FROM python:3.12-slim AS base
+
+# Install system deps needed by asyncpg, bleak, pylsl
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq-dev \
+    gcc \
+    curl \
+    bluez \
+    bluetooth \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install uv (fast Python package manager)
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+ENV PATH="/root/.cargo/bin:$PATH"
+
+WORKDIR /app
+
+# Copy dependency manifest first for layer-cache efficiency
+COPY pyproject.toml uv.lock* ./
+RUN uv sync --no-dev
+
+# Copy application source
+COPY src/ ./src/
+
+EXPOSE 8000
+
+CMD ["uv", "run", "uvicorn", "rigpa.main:app", "--host", "0.0.0.0", "--port", "8000"]

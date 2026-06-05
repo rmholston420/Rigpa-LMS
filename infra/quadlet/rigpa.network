@@ -1,0 +1,4 @@
+[Network]
+NetworkName=rigpa
+Subnet=172.24.0.0/16
+Gateway=172.24.0.1

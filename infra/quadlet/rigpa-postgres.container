@@ -1,0 +1,19 @@
+[Unit]
+Description=Rigpa PostgreSQL
+After=network-online.target
+
+[Container]
+Image=docker.io/library/postgres:16-alpine
+ContainerName=rigpa-postgres
+Network=rigpa.network
+Environment=POSTGRES_USER=rigpa
+EnvironmentFile=%h/rigpa-v3/.env
+Volume=rigpa-postgres.volume:/var/lib/postgresql/data
+PublishPort=127.0.0.1:5432:5432
+HealthCmd=CMD-SHELL pg_isready -U rigpa
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target default.target

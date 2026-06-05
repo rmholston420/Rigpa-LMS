@@ -1,0 +1,21 @@
+[Unit]
+Description=Rigpa Neo4j Graph Database
+After=network-online.target
+
+[Container]
+Image=docker.io/library/neo4j:5
+ContainerName=rigpa-neo4j
+Network=rigpa.network
+EnvironmentFile=%h/rigpa-v3/.env
+Environment=NEO4J_PLUGINS=["apoc"]
+Environment=NEO4J_dbms_memory_heap_initial__size=512m
+Environment=NEO4J_dbms_memory_heap_max__size=1g
+Volume=rigpa-neo4j.volume:/data
+PublishPort=127.0.0.1:7687:7687
+PublishPort=127.0.0.1:7474:7474
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target default.target

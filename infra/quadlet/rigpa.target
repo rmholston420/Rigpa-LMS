@@ -1,0 +1,11 @@
+[Unit]
+Description=Rigpa Application Stack
+After=network-online.target
+Requires=rigpa-postgres.service
+Requires=rigpa-redis.service
+Requires=rigpa-qdrant.service
+Requires=rigpa-neo4j.service
+Requires=rigpa-backend.service
+
+[Install]
+WantedBy=default.target
