@@ -1,1 +1,99 @@
-"""\nrigpa.core.database — Async SQLAlchemy engine, session factory, and\nFastAPI dependency injection.\n\nSQLite (aiosqlite) is used for tests; PostgreSQL (asyncpg) for production.\nThe driver is inferred from the DATABASE_URL scheme automatically.\n"""\n\nfrom __future__ import annotations\n\nfrom collections.abc import AsyncGenerator\n\nimport structlog\nfrom sqlalchemy import text\nfrom sqlalchemy.ext.asyncio import (\n    AsyncEngine,\n    AsyncSession,\n    async_sessionmaker,\n    create_async_engine,\n)\n\nfrom rigpa.core.config import settings\n\nlog = structlog.get_logger(__name__)\n\n\ndef _build_engine() -> AsyncEngine:\n    url = settings.database_url\n    is_sqlite = url.startswith("sqlite")\n\n    connect_args: dict = {}\n    if is_sqlite:\n        connect_args["check_same_thread"] = False\n\n    return create_async_engine(\n        url,\n        echo=not settings.is_production,\n        pool_size=1 if is_sqlite else 10,\n        max_overflow=0 if is_sqlite else 20,\n        connect_args=connect_args,\n        pool_pre_ping=True,\n    )\n\n\nengine: AsyncEngine = _build_engine()\n\nAsyncSessionLocal: async_sessionmaker[AsyncSession] = async_sessionmaker(\n    bind=engine,\n    class_=AsyncSession,\n    expire_on_commit=False,\n    autoflush=False,\n)\n\n\nasync def get_session() -> AsyncGenerator[AsyncSession, None]:\n    """\n    FastAPI dependency that yields a transactional AsyncSession.\n\n    Usage:\n        async def my_route(session: AsyncSession = Depends(get_session)):\n            ...\n    """\n    async with AsyncSessionLocal() as session:\n        try:\n            yield session\n            await session.commit()\n        except Exception:\n            await session.rollback()\n            raise\n\n\nasync def check_db_health() -> bool:\n    """Return True if the database is reachable, False otherwise."""\n    try:\n        async with engine.connect() as conn:\n            await conn.execute(text("SELECT 1"))\n        return True\n    except Exception as exc:  # noqa: BLE001\n        log.warning("database_health_check_failed", error=str(exc))\n        return False\n\n\nasync def close_engine() -> None:\n    """Dispose the engine connection pool. Call this in lifespan shutdown."""\n    await engine.dispose()\n
+"""
+rigpa.core.database — Async SQLAlchemy engine and session factory.
+
+Provides:
+    - ``engine``        async engine singleton
+    - ``AsyncSessionLocal`` sessionmaker
+    - ``get_session()`` FastAPI dependency (yields an AsyncSession)
+    - ``check_db_health()`` liveness probe used by /health
+    - ``close_engine()`` called on app shutdown
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+
+import structlog
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from rigpa.core.config import settings
+
+log = structlog.get_logger(__name__)
+
+# ---------------------------------------------------------------------------
+# Engine — created once per process
+# ---------------------------------------------------------------------------
+
+_engine_kwargs: dict = {
+    "echo": not settings.is_production,
+}
+
+# SQLite doesn't support pool_size / max_overflow; PostgreSQL does
+if not settings.database_url.startswith("sqlite"):
+    _engine_kwargs["pool_size"] = 10
+    _engine_kwargs["max_overflow"] = 20
+
+engine = create_async_engine(
+    settings.database_url,
+    **_engine_kwargs,
+)
+
+AsyncSessionLocal: async_sessionmaker[AsyncSession] = async_sessionmaker(
+    bind=engine,
+    expire_on_commit=False,
+    autocommit=False,
+    autoflush=False,
+)
+
+
+# ---------------------------------------------------------------------------
+# FastAPI dependency
+# ---------------------------------------------------------------------------
+
+async def get_session() -> AsyncGenerator[AsyncSession, None]:
+    """
+    Yield a single AsyncSession per request, then close it.
+
+    Usage::
+
+        @router.get("/things")
+        async def list_things(session: AsyncSession = Depends(get_session)):
+            ...
+    """
+    async with AsyncSessionLocal() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+
+
+# ---------------------------------------------------------------------------
+# Health probe
+# ---------------------------------------------------------------------------
+
+async def check_db_health() -> bool:
+    """Return True if the database is reachable, False otherwise."""
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        return True
+    except Exception as exc:
+        log.error("db_health_check_failed", error=str(exc))
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Shutdown
+# ---------------------------------------------------------------------------
+
+async def close_engine() -> None:
+    """Dispose the engine connection pool on shutdown."""
+    await engine.dispose()
+    log.info("db_engine_closed")

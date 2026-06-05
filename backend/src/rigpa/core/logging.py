@@ -1,1 +1,48 @@
-"""\nrigpa.core.logging — Structured logging via structlog.\n\nCall configure_logging() exactly once at application startup (inside the\nlifespan context manager in main.py) before any other module emits logs.\n"""\n\nfrom __future__ import annotations\n\nimport logging\n\nimport structlog\n\n\ndef configure_logging(json_logs: bool = True) -> None:\n    """\n    Configure structlog for the whole process.\n\n    Args:\n        json_logs: True (default/production) -> JSON lines to stdout.\n                   False (development terminal) -> coloured ConsoleRenderer.\n    """\n    shared_processors: list[structlog.types.Processor] = [\n        structlog.contextvars.merge_contextvars,\n        structlog.processors.add_log_level,\n        structlog.processors.TimeStamper(fmt="iso"),\n    ]\n\n    final_processor: structlog.types.Processor = (\n        structlog.processors.JSONRenderer()\n        if json_logs\n        else structlog.dev.ConsoleRenderer()\n    )\n\n    structlog.configure(\n        processors=shared_processors + [final_processor],\n        wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),\n        context_class=dict,\n        logger_factory=structlog.PrintLoggerFactory(),\n        cache_logger_on_first_use=True,\n    )\n
+"""
+rigpa.core.logging — Structured JSON logging via structlog.
+
+Call ``configure_logging()`` once at application startup (inside
+``lifespan``) before any other module emits log records.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import structlog
+
+
+def configure_logging(json_logs: bool = True) -> None:
+    """
+    Configure structlog for the application.
+
+    Args:
+        json_logs: Emit JSON (production). When False, use the
+                   human-readable ConsoleRenderer (development).
+    """
+    shared_processors: list[structlog.types.Processor] = [
+        structlog.contextvars.merge_contextvars,
+        structlog.processors.add_log_level,
+        structlog.processors.TimeStamper(fmt="iso"),
+    ]
+
+    if json_logs:
+        renderer: structlog.types.Processor = structlog.processors.JSONRenderer()
+    else:
+        renderer = structlog.dev.ConsoleRenderer()
+
+    structlog.configure(
+        processors=[
+            *shared_processors,
+            renderer,
+        ],
+        wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),
+        context_class=dict,
+        logger_factory=structlog.PrintLoggerFactory(),
+    )
+
+    # Also configure stdlib logging so third-party libraries respect the level
+    logging.basicConfig(
+        format="%(message)s",
+        level=logging.INFO,
+    )

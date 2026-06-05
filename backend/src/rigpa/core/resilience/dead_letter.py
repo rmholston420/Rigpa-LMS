@@ -1,1 +1,81 @@
-"""\nrigpa.core.resilience.dead_letter — Dead-letter queue backed by Redis.\n"""\n\nfrom __future__ import annotations\n\nimport json\nimport time\nimport traceback\nfrom typing import Any, Awaitable, Callable\n\nimport structlog\n\nfrom rigpa.core.redis import get_redis\n\nlog = structlog.get_logger(__name__)\n\nDEFAULT_QUEUE = "rigpa:dlq:default"\n\n\nasync def send_to_dlq(\n    queue_name: str,\n    fn_name: str,\n    args: tuple[Any, ...],\n    kwargs: dict[str, Any],\n    exc: Exception,\n) -> None:\n    """Push a failure record to the named Redis dead-letter list."""\n    record = {\n        "fn": fn_name,\n        "args": repr(args),\n        "kwargs": repr(kwargs),\n        "error": str(exc),\n        "traceback": traceback.format_exc(),\n        "ts": time.time(),\n    }\n    try:\n        r = get_redis()\n        await r.rpush(queue_name, json.dumps(record))\n        log.warning("dead_letter_enqueued", queue=queue_name, fn=fn_name, error=str(exc))\n    except Exception as redis_exc:  # noqa: BLE001\n        log.error("dead_letter_enqueue_failed", error=str(redis_exc))\n\n\nasync def call_with_dlq(\n    fn: Callable[..., Awaitable[Any]],\n    *args: Any,\n    queue_name: str = DEFAULT_QUEUE,\n    **kwargs: Any,\n) -> Any:\n    """Execute *fn*; on exception write to the dead-letter queue and re-raise."""\n    try:\n        return await fn(*args, **kwargs)\n    except Exception as exc:\n        await send_to_dlq(\n            queue_name,\n            getattr(fn, \"__name__\", repr(fn)),\n            args,\n            kwargs,\n            exc,\n        )\n        raise\n
+"""
+rigpa.core.resilience.dead_letter — Redis-backed dead-letter queue.
+
+When a call fails after all retries are exhausted, the DeadLetterQueue
+writes a JSON record to a Redis list so the failure can be inspected,
+replayed, or alerted on later.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any, Awaitable, Callable
+
+import structlog
+
+from rigpa.core.redis import get_redis
+
+log = structlog.get_logger(__name__)
+
+
+class DeadLetterQueue:
+    """
+    Write failed call metadata to a Redis list.
+
+    Args:
+        queue_name: Redis key for the list (e.g. ``"dlq:payments"``).
+        max_length: Maximum number of entries kept in the list (FIFO trim).
+    """
+
+    def __init__(self, queue_name: str = "dlq:default", max_length: int = 1000) -> None:
+        self.queue_name = queue_name
+        self.max_length = max_length
+
+    async def write(
+        self,
+        fn_name: str,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        exc: Exception,
+    ) -> None:
+        """Write a dead-letter entry to Redis."""
+        entry = {
+            "ts": time.time(),
+            "fn": fn_name,
+            "args": repr(args),
+            "kwargs": repr(kwargs),
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+        }
+        try:
+            r = get_redis()
+            await r.rpush(self.queue_name, json.dumps(entry))
+            await r.ltrim(self.queue_name, -self.max_length, -1)
+            log.warning(
+                "dead_letter_written",
+                queue=self.queue_name,
+                fn=fn_name,
+                error=str(exc),
+            )
+        except Exception as redis_exc:
+            log.error(
+                "dead_letter_write_failed",
+                queue=self.queue_name,
+                error=str(redis_exc),
+            )
+
+    async def call(
+        self,
+        fn: Callable[..., Awaitable[Any]],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """
+        Execute ``fn``; on failure write to DLQ and re-raise.
+        """
+        try:
+            return await fn(*args, **kwargs)
+        except Exception as exc:
+            await self.write(fn.__name__, args, kwargs, exc)
+            raise

@@ -1,1 +1,69 @@
-"""\nrigpa.core.resilience.rate_limiter — Sliding-window async rate limiter.\n"""\n\nfrom __future__ import annotations\n\nimport asyncio\nimport time\nfrom collections import deque\n\nimport structlog\n\nlog = structlog.get_logger(__name__)\n\n\nclass RateLimitExceeded(Exception):\n    """Raised when the rate limit is exceeded."""\n\n\nclass RateLimiter:\n    """\n    Sliding-window rate limiter.\n\n    Args:\n        calls: Maximum number of calls allowed in *period* seconds.\n        period: Length of the sliding window in seconds.\n        name: Label for log messages.\n    """\n\n    def __init__(\n        self,\n        calls: int = 100,\n        period: float = 60.0,\n        name: str = "default",\n    ) -> None:\n        self.calls = calls\n        self.period = period\n        self.name = name\n        self._timestamps: deque[float] = deque()\n        self._lock = asyncio.Lock()\n\n    async def acquire(self) -> None:\n        async with self._lock:\n            now = time.monotonic()\n            while self._timestamps and now - self._timestamps[0] >= self.period:\n                self._timestamps.popleft()\n            if len(self._timestamps) >= self.calls:\n                log.warning("rate_limit_exceeded", name=self.name)\n                raise RateLimitExceeded(\n                    f"Rate limit '{self.name}': {self.calls} calls / {self.period}s exceeded"\n                )\n            self._timestamps.append(now)\n\n    async def __aenter__(self) -> \"RateLimiter\":\n        await self.acquire()\n        return self\n\n    async def __aexit__(self, *_: object) -> None:\n        pass\n
+"""
+rigpa.core.resilience.rate_limiter — Async sliding-window rate limiter.
+
+Keeps a deque of call timestamps and rejects calls that would exceed
+the configured ``calls`` limit within the rolling ``period`` window.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections import deque
+from typing import Any, Awaitable, Callable
+
+import structlog
+
+log = structlog.get_logger(__name__)
+
+
+class RateLimitExceeded(Exception):
+    """Raised when the rate limit is exceeded."""
+
+    def __init__(self, calls: int, period: float) -> None:
+        super().__init__(f"Rate limit exceeded: {calls} calls per {period}s")
+
+
+class RateLimiter:
+    """
+    Async sliding-window rate limiter.
+
+    Args:
+        calls:  Maximum number of calls allowed within ``period``.
+        period: Window size in seconds.
+    """
+
+    def __init__(self, calls: int = 100, period: float = 60.0) -> None:
+        self.calls = calls
+        self.period = period
+        self._timestamps: deque[float] = deque()
+        self._lock = asyncio.Lock()
+
+    async def acquire(self) -> None:
+        """
+        Acquire a rate-limit slot.
+
+        Raises:
+            RateLimitExceeded: If the limit has been reached.
+        """
+        async with self._lock:
+            now = time.monotonic()
+            cutoff = now - self.period
+            # Evict stale timestamps outside the window
+            while self._timestamps and self._timestamps[0] <= cutoff:
+                self._timestamps.popleft()
+
+            if len(self._timestamps) >= self.calls:
+                raise RateLimitExceeded(self.calls, self.period)
+
+            self._timestamps.append(now)
+
+    async def call(
+        self,
+        fn: Callable[..., Awaitable[Any]],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """Acquire a slot then execute ``fn``."""
+        await self.acquire()
+        return await fn(*args, **kwargs)

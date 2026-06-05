@@ -1,1 +1,63 @@
-"""\nrigpa.core.auth.middleware — Starlette middleware for JWT gate-keeping.\n\nPublic paths bypass token validation. All other paths require a valid\nBearer token in the Authorization header.\n"""\n\nfrom __future__ import annotations\n\nimport structlog\nfrom fastapi import Request, Response\nfrom fastapi.responses import JSONResponse\nfrom jose import JWTError\nfrom starlette.middleware.base import BaseHTTPMiddleware\n\nfrom rigpa.core.auth.jwt import decode_token\n\nlog = structlog.get_logger(__name__)\n\nPUBLIC_PATHS: frozenset[str] = frozenset(\n    {"/health", "/healthz", "/docs", "/redoc", "/openapi.json"}\n)\n\n\nclass JWTMiddleware(BaseHTTPMiddleware):\n    """\n    Validates the Bearer token on every non-public request.\n\n    On success, sets ``request.state.user`` to the decoded JWT payload so\n    downstream dependencies can read it without re-decoding.\n    """\n\n    async def dispatch(self, request: Request, call_next) -> Response:  # type: ignore[override]\n        path = request.url.path\n\n        # Pass-through: public endpoints and all auth routes\n        if path in PUBLIC_PATHS or path.startswith("/api/v1/auth/"):\n            return await call_next(request)\n\n        auth_header = request.headers.get("Authorization", "")\n        if not auth_header.startswith("Bearer "):\n            return JSONResponse(\n                status_code=401,\n                content={"detail": "Missing Bearer token"},\n            )\n\n        token = auth_header.removeprefix("Bearer ")\n        try:\n            payload = decode_token(token)\n            request.state.user = payload\n        except JWTError as exc:\n            log.warning("jwt_validation_failed", error=str(exc), path=path)\n            return JSONResponse(\n                status_code=401,\n                content={"detail": "Invalid or expired token"},\n            )\n\n        return await call_next(request)\n
+"""
+rigpa.core.auth.middleware — Starlette JWT authentication middleware.
+
+All routes are protected by default. Add a path to ``PUBLIC_PATHS``
+or prefix it with ``/api/v1/auth/`` to bypass token validation.
+"""
+
+from __future__ import annotations
+
+import structlog
+from fastapi import Request, Response
+from fastapi.responses import JSONResponse
+from jose import JWTError
+from starlette.middleware.base import BaseHTTPMiddleware
+
+from rigpa.core.auth.jwt import decode_token
+
+log = structlog.get_logger(__name__)
+
+# Paths that never require a token
+PUBLIC_PATHS: frozenset[str] = frozenset({
+    "/health",
+    "/healthz",
+    "/docs",
+    "/redoc",
+    "/openapi.json",
+})
+
+
+class JWTMiddleware(BaseHTTPMiddleware):
+    """
+    Validate the ``Authorization: Bearer <token>`` header on every
+    non-public request. On success, stores the decoded payload at
+    ``request.state.user``.
+    """
+
+    async def dispatch(self, request: Request, call_next) -> Response:  # type: ignore[override]
+        path = request.url.path
+
+        # Allow public paths and the entire auth namespace through without a token
+        if path in PUBLIC_PATHS or path.startswith("/api/v1/auth/"):
+            return await call_next(request)
+
+        auth_header = request.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer "):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Missing Bearer token"},
+            )
+
+        token = auth_header.removeprefix("Bearer ")
+        try:
+            payload = decode_token(token)
+            request.state.user = payload
+            log.debug("jwt_authenticated", sub=payload.get("sub"))
+        except JWTError as exc:
+            log.warning("jwt_invalid", error=str(exc), path=path)
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Invalid or expired token"},
+            )
+
+        return await call_next(request)

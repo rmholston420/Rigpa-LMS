@@ -1,1 +1,85 @@
-"""\nrigpa.core.resilience.retry — Configurable async retry with tenacity.\n"""\n\nfrom __future__ import annotations\n\nfrom typing import Any, Awaitable, Callable, Type\n\nimport structlog\nfrom tenacity import (\n    AsyncRetrying,\n    retry_if_exception_type,\n    stop_after_attempt,\n    wait_exponential,\n    wait_fixed,\n)\n\nlog = structlog.get_logger(__name__)\n\n\nasync def retry_async(\n    fn: Callable[..., Awaitable[Any]],\n    *args: Any,\n    max_attempts: int = 3,\n    backoff: str = "exponential",\n    wait_min: float = 1.0,\n    wait_max: float = 30.0,\n    retry_on: tuple[Type[Exception], ...] = (Exception,),\n    **kwargs: Any,\n) -> Any:\n    """\n    Execute *fn* with configurable retry logic.\n\n    Args:\n        fn: Async callable to retry.\n        max_attempts: Maximum total call attempts (including first).\n        backoff: One of \"exponential\", \"linear\" (fixed), \"fixed\".\n        wait_min: Minimum wait seconds (exponential/linear).\n        wait_max: Maximum wait seconds (exponential).\n        retry_on: Exception types that trigger a retry.\n    """\n    if backoff == "exponential":\n        wait = wait_exponential(multiplier=1, min=wait_min, max=wait_max)\n    elif backoff in ("linear", "fixed"):\n        wait = wait_fixed(wait_min)\n    else:\n        raise ValueError(f"Unknown backoff strategy: {backoff!r}")\n\n    attempt_number = 0\n    async for attempt in AsyncRetrying(\n        stop=stop_after_attempt(max_attempts),\n        wait=wait,\n        retry=retry_if_exception_type(retry_on),\n        reraise=True,\n    ):\n        with attempt:\n            attempt_number += 1\n            if attempt_number > 1:\n                log.info(\n                    "retry_attempt",\n                    fn=getattr(fn, \"__name__\", repr(fn)),\n                    attempt=attempt_number,\n                    max_attempts=max_attempts,\n                )\n            return await fn(*args, **kwargs)\n
+"""
+rigpa.core.resilience.retry — Tenacity-backed async retry primitive.
+
+Supports three backoff strategies:
+    ``"exponential"``  Wait doubles with each attempt (jittered).
+    ``"linear"``       Wait increases linearly.
+    ``"fixed"``        Constant wait between attempts.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Awaitable, Callable, Literal
+
+import structlog
+from tenacity import (
+    AsyncRetrying,
+    RetryError,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+    wait_fixed,
+    wait_random_exponential,
+)
+
+log = structlog.get_logger(__name__)
+
+BackoffStrategy = Literal["exponential", "linear", "fixed"]
+
+
+class Retry:
+    """
+    Configurable async retry with pluggable backoff.
+
+    Args:
+        max_attempts: Total attempts before giving up (includes first try).
+        backoff:      One of ``"exponential"``, ``"linear"``, ``"fixed"``.
+        wait_min:     Minimum wait between retries (seconds).
+        wait_max:     Maximum wait between retries (seconds).
+        retry_on:     Exception types that trigger a retry. Defaults to
+                      all ``Exception`` subclasses.
+    """
+
+    def __init__(
+        self,
+        max_attempts: int = 3,
+        backoff: BackoffStrategy = "exponential",
+        wait_min: float = 1.0,
+        wait_max: float = 30.0,
+        retry_on: tuple[type[Exception], ...] = (Exception,),
+    ) -> None:
+        self.max_attempts = max_attempts
+        self.backoff = backoff
+        self.wait_min = wait_min
+        self.wait_max = wait_max
+        self.retry_on = retry_on
+
+    def _build_wait(self):
+        if self.backoff == "exponential":
+            return wait_random_exponential(min=self.wait_min, max=self.wait_max)
+        if self.backoff == "linear":
+            # Tenacity doesn't have a built-in linear wait; simulate with fixed
+            return wait_fixed(self.wait_min)
+        # fixed
+        return wait_fixed(self.wait_min)
+
+    async def call(
+        self,
+        fn: Callable[..., Awaitable[Any]],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """Execute ``fn`` with retry logic applied."""
+        attempt = 0
+        async for attempt_ctx in AsyncRetrying(
+            stop=stop_after_attempt(self.max_attempts),
+            wait=self._build_wait(),
+            retry=retry_if_exception_type(self.retry_on),
+            reraise=True,
+        ):
+            with attempt_ctx:
+                attempt += 1
+                if attempt > 1:
+                    log.warning("retry_attempt", attempt=attempt, max=self.max_attempts)
+                result = await fn(*args, **kwargs)
+        return result  # type: ignore[return-value]

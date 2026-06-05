@@ -1,1 +1,74 @@
-"""\nrigpa.core.events.types — Event type string constants.\nNaming convention: <DOMAIN>_<VERB_PAST_TENSE>\n"""\n\nfrom __future__ import annotations\n\n# Auth\nUSER_REGISTERED = "auth.user_registered"\nUSER_LOGIN_SUCCEEDED = "auth.user_login_succeeded"\nUSER_LOGIN_FAILED = "auth.user_login_failed"\nUSER_PASSWORD_CHANGED = "auth.user_password_changed"\nUSER_DELETED = "auth.user_deleted"\n\n# Goals\nGOAL_CREATED = "goals.goal_created"\nGOAL_STARTED = "goals.goal_started"\nGOAL_COMPLETED = "goals.goal_completed"\nGOAL_ABANDONED = "goals.goal_abandoned"\nGOAL_PROGRESS_UPDATED = "goals.goal_progress_updated"\n\n# Practice\nSESSION_STARTED = "practice.session_started"\nSESSION_ENDED = "practice.session_ended"\nSESSION_PAUSED = "practice.session_paused"\nSESSION_RESUMED = "practice.session_resumed"\nPRACTICE_NOTE_ADDED = "practice.note_added"\n\n# Memory\nMEMORY_STORED = "memory.memory_stored"\nMEMORY_RETRIEVED = "memory.memory_retrieved"\nMEMORY_DELETED = "memory.memory_deleted"\nMEMORY_CONSOLIDATED = "memory.memory_consolidated"\n\n# Gnosis\nINSIGHT_GENERATED = "gnosis.insight_generated"\nINSIGHT_ACCEPTED = "gnosis.insight_accepted"\nINSIGHT_REJECTED = "gnosis.insight_rejected"\n\n# Agents\nAGENT_RUN_STARTED = "agents.run_started"\nAGENT_RUN_COMPLETED = "agents.run_completed"\nAGENT_RUN_FAILED = "agents.run_failed"\nAGENT_TOOL_CALLED = "agents.tool_called"\n\n# Magi\nMAGI_PROMPT_SENT = "magi.prompt_sent"\nMAGI_RESPONSE_RECEIVED = "magi.response_received"\nMAGI_STREAM_STARTED = "magi.stream_started"\nMAGI_STREAM_ENDED = "magi.stream_ended"\n\n# Neurolink / EEG\nEEG_DEVICE_CONNECTED = "neurolink.device_connected"\nEEG_DEVICE_DISCONNECTED = "neurolink.device_disconnected"\nEEG_STATE_CHANGED = "neurolink.eeg_state_changed"\nEEG_BAND_UPDATED = "neurolink.band_updated"\nEEG_ARTIFACT_DETECTED = "neurolink.artifact_detected"\n\n# Governance\nAUDIT_EVENT_LOGGED = "governance.audit_event_logged"\nPOLICY_UPDATED = "governance.policy_updated"\n\n# Integrations\nINTEGRATION_CONNECTED = "integrations.connected"\nINTEGRATION_DISCONNECTED = "integrations.disconnected"\nINTEGRATION_SYNC_COMPLETED = "integrations.sync_completed"\nINTEGRATION_SYNC_FAILED = "integrations.sync_failed"\n\n# Dashboard\nDASHBOARD_WIDGET_UPDATED = "dashboard.widget_updated"\n\n# System\nAPP_STARTED = "system.app_started"\nAPP_STOPPING = "system.app_stopping"\nPLUGIN_LOADED = "system.plugin_loaded"\nPLUGIN_UNLOADED = "system.plugin_unloaded"\nHEALTH_CHECK_FAILED = "system.health_check_failed"\n
+"""
+rigpa.core.events.types — Application-wide event type constants.
+
+All event type strings are collected here so that publishers and
+subscribers share a single source of truth. Import constants directly:
+
+    from rigpa.core.events.types import GOAL_STARTED, EEG_STATE_CHANGED
+"""
+
+from __future__ import annotations
+
+# ── Application lifecycle ───────────────────────────────────────────────────
+APP_STARTED = "app.started"
+APP_STOPPING = "app.stopping"
+
+# ── Authentication ──────────────────────────────────────────────────────────
+USER_REGISTERED = "auth.user_registered"
+USER_LOGGED_IN = "auth.user_logged_in"
+USER_LOGGED_OUT = "auth.user_logged_out"
+USER_PASSWORD_CHANGED = "auth.user_password_changed"
+
+# ── Goals domain ────────────────────────────────────────────────────────────
+GOAL_CREATED = "goals.created"
+GOAL_STARTED = "goals.started"
+GOAL_COMPLETED = "goals.completed"
+GOAL_ABANDONED = "goals.abandoned"
+GOAL_PROGRESS_UPDATED = "goals.progress_updated"
+
+# ── Practice domain ─────────────────────────────────────────────────────────
+PRACTICE_SESSION_STARTED = "practice.session_started"
+PRACTICE_SESSION_ENDED = "practice.session_ended"
+PRACTICE_SESSION_PAUSED = "practice.session_paused"
+PRACTICE_SESSION_RESUMED = "practice.session_resumed"
+PRACTICE_NOTE_CREATED = "practice.note_created"
+
+# ── Memory domain ────────────────────────────────────────────────────────────
+MEMORY_STORED = "memory.stored"
+MEMORY_RETRIEVED = "memory.retrieved"
+MEMORY_FORGOTTEN = "memory.forgotten"
+
+# ── Gnosis (insight) domain ──────────────────────────────────────────────────
+GNOSIS_INSIGHT_GENERATED = "gnosis.insight_generated"
+GNOSIS_PATTERN_DETECTED = "gnosis.pattern_detected"
+
+# ── Agent domain ─────────────────────────────────────────────────────────────
+AGENT_RUN_STARTED = "agent.run_started"
+AGENT_RUN_COMPLETED = "agent.run_completed"
+AGENT_RUN_FAILED = "agent.run_failed"
+AGENT_TOOL_CALLED = "agent.tool_called"
+AGENT_TOOL_RESULT = "agent.tool_result"
+
+# ── MAGI deliberation ────────────────────────────────────────────────────────
+MAGI_DELIBERATION_STARTED = "magi.deliberation_started"
+MAGI_DELIBERATION_COMPLETED = "magi.deliberation_completed"
+MAGI_CONSENSUS_REACHED = "magi.consensus_reached"
+MAGI_DISSENT_RECORDED = "magi.dissent_recorded"
+
+# ── EEG / Neurolink ──────────────────────────────────────────────────────────
+EEG_STREAM_STARTED = "eeg.stream_started"
+EEG_STREAM_STOPPED = "eeg.stream_stopped"
+EEG_STATE_CHANGED = "eeg.state_changed"
+EEG_BAND_POWER_UPDATE = "eeg.band_power_update"
+EEG_ARTIFACT_DETECTED = "eeg.artifact_detected"
+EEG_HEADBAND_CONNECTED = "eeg.headband_connected"
+EEG_HEADBAND_DISCONNECTED = "eeg.headband_disconnected"
+
+# ── Integrations ─────────────────────────────────────────────────────────────
+INTEGRATION_SYNC_STARTED = "integrations.sync_started"
+INTEGRATION_SYNC_COMPLETED = "integrations.sync_completed"
+INTEGRATION_SYNC_FAILED = "integrations.sync_failed"
+
+# ── Governance ───────────────────────────────────────────────────────────────
+GOVERNANCE_POLICY_UPDATED = "governance.policy_updated"
+GOVERNANCE_OVERRIDE_APPLIED = "governance.override_applied"

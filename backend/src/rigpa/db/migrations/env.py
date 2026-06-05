@@ -1,1 +1,96 @@
-"""\nAlembic environment — wires the async engine and metadata for migrations.\n\nDATABASE_URL is always taken from rigpa.core.config.settings.\n"""\n\nfrom __future__ import annotations\n\nimport asyncio\nfrom logging.config import fileConfig\n\nfrom alembic import context\nfrom sqlalchemy.ext.asyncio import create_async_engine\n\nfrom rigpa.core.config import settings\nfrom rigpa.db.base import Base\n\n# Domain model imports — uncomment as layers are built:\n# from rigpa.domains.auth.models import User          # noqa: F401\n# from rigpa.domains.goals.models import Goal         # noqa: F401\n# from rigpa.domains.practice.models import Session   # noqa: F401\n# from rigpa.domains.memory.models import Memory      # noqa: F401\n\nconfig = context.config\n\nif config.config_file_name is not None:\n    fileConfig(config.config_file_name)\n\nconfig.set_main_option("sqlalchemy.url", settings.database_url)\ntarget_metadata = Base.metadata\n\n\ndef run_migrations_offline() -> None:\n    url = config.get_main_option("sqlalchemy.url")\n    context.configure(\n        url=url,\n        target_metadata=target_metadata,\n        literal_binds=True,\n        dialect_opts={"paramstyle": "named"},\n        render_as_batch=True,\n    )\n    with context.begin_transaction():\n        context.run_migrations()\n\n\ndef do_run_migrations(connection) -> None:  # type: ignore[no-untyped-def]\n    context.configure(\n        connection=connection,\n        target_metadata=target_metadata,\n        render_as_batch=True,\n    )\n    with context.begin_transaction():\n        context.run_migrations()\n\n\nasync def run_async_migrations() -> None:\n    connectable = create_async_engine(settings.database_url, echo=False)\n    async with connectable.connect() as connection:\n        await connection.run_sync(do_run_migrations)\n    await connectable.dispose()\n\n\ndef run_migrations_online() -> None:\n    asyncio.run(run_async_migrations())\n\n\nif context.is_offline_mode():\n    run_migrations_offline()\nelse:\n    run_migrations_online()\n
+"""
+Alembic environment — async SQLAlchemy migrations.
+
+This file is executed by Alembic for both ``offline`` (SQL script generation)
+and ``online`` (live database) migration modes.
+
+Configuration:
+    - Database URL comes from ``rigpa.core.config.settings.database_url``
+    - ``target_metadata`` is set to ``Base.metadata`` so autogenerate works
+    - All domain models must be imported below so Alembic can see their tables
+"""
+
+from __future__ import annotations
+
+from logging.config import fileConfig
+
+from alembic import context
+from sqlalchemy import pool
+from sqlalchemy.ext.asyncio import async_engine_from_config
+
+from rigpa.core.config import settings
+from rigpa.db.base import Base
+
+# ── Import all domain models so Alembic autogenerate can detect them ─────────
+# Add one import per domain model file as layers are built, e.g.:
+# from rigpa.domains.auth.models import UserModel
+# from rigpa.domains.practice.models import SessionModel
+# (Leave empty stubs here until Layer 4 adds real models)
+
+# ── Alembic config object ─────────────────────────────────────────────────────
+config = context.config
+
+# Override sqlalchemy.url with the value from pydantic-settings
+config.set_main_option("sqlalchemy.url", settings.database_url)
+
+# Set up Python logging from alembic.ini if present
+if config.config_file_name is not None:
+    fileConfig(config.config_file_name)
+
+# Metadata for autogenerate
+target_metadata = Base.metadata
+
+
+# ── Offline mode (generates SQL script without connecting) ────────────────────
+
+def run_migrations_offline() -> None:
+    """
+    Run migrations in 'offline' mode.
+
+    This configures the context with just a URL and not an Engine;
+    calls to context.execute() emit the given string to the script output.
+    """
+    url = config.get_main_option("sqlalchemy.url")
+    context.configure(
+        url=url,
+        target_metadata=target_metadata,
+        literal_binds=True,
+        dialect_opts={"paramstyle": "named"},
+    )
+
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+# ── Online mode (connects to the database and applies migrations) ─────────────
+
+def do_run_migrations(connection) -> None:  # type: ignore[type-arg]
+    context.configure(connection=connection, target_metadata=target_metadata)
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+async def run_async_migrations() -> None:
+    """Create an async engine and run migrations inside a connection."""
+    connectable = async_engine_from_config(
+        config.get_section(config.config_ini_section, {}),
+        prefix="sqlalchemy.",
+        poolclass=pool.NullPool,
+    )
+
+    async with connectable.connect() as connection:
+        await connection.run_sync(do_run_migrations)
+
+    await connectable.dispose()
+
+
+def run_migrations_online() -> None:
+    """Run migrations in online mode using asyncio."""
+    import asyncio
+    asyncio.run(run_async_migrations())
+
+
+if context.is_offline_mode():
+    run_migrations_offline()
+else:
+    run_migrations_online()

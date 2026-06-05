@@ -1,1 +1,38 @@
-"""\nrigpa.core.neo4j — Async Neo4j driver singleton.\n"""\n\nfrom __future__ import annotations\n\nimport structlog\nfrom neo4j import AsyncDriver, AsyncGraphDatabase\n\nfrom rigpa.core.config import settings\n\nlog = structlog.get_logger(__name__)\n\n_driver: AsyncDriver | None = None\n\n\ndef get_neo4j_driver() -> AsyncDriver:\n    """Return the shared AsyncDriver, creating it on first call."""\n    global _driver\n    if _driver is None:\n        _driver = AsyncGraphDatabase.driver(\n            settings.neo4j_uri,\n            auth=("neo4j", settings.neo4j_password),\n        )\n    return _driver\n\n\nasync def close_neo4j_driver() -> None:\n    """Close the Neo4j driver. Call this in lifespan shutdown."""\n    global _driver\n    if _driver is not None:\n        await _driver.close()\n        _driver = None\n\n\nasync def check_neo4j_health() -> bool:\n    """Return True if Neo4j is reachable, False otherwise."""\n    try:\n        driver = get_neo4j_driver()\n        async with driver.session() as session:\n            await session.run("RETURN 1")\n        return True\n    except Exception as exc:  # noqa: BLE001\n        log.warning("neo4j_health_check_failed", error=str(exc))\n        return False\n
+"""
+rigpa.core.neo4j — Async Neo4j driver singleton.
+
+Provides:
+    - ``get_neo4j_driver()``   lazy singleton accessor
+    - ``close_neo4j_driver()`` called on app shutdown
+"""
+
+from __future__ import annotations
+
+import structlog
+from neo4j import AsyncDriver, AsyncGraphDatabase
+
+from rigpa.core.config import settings
+
+log = structlog.get_logger(__name__)
+
+_driver: AsyncDriver | None = None
+
+
+def get_neo4j_driver() -> AsyncDriver:
+    """Return the shared AsyncDriver, creating it on first call."""
+    global _driver
+    if _driver is None:
+        _driver = AsyncGraphDatabase.driver(
+            settings.neo4j_uri,
+            auth=("neo4j", settings.neo4j_password),
+        )
+    return _driver
+
+
+async def close_neo4j_driver() -> None:
+    """Close the Neo4j driver on shutdown."""
+    global _driver
+    if _driver is not None:
+        await _driver.close()
+        _driver = None
+        log.info("neo4j_driver_closed")

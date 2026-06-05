@@ -1,1 +1,35 @@
-"""\nrigpa.core.qdrant — Async Qdrant vector-store client singleton.\n"""\n\nfrom __future__ import annotations\n\nimport structlog\nfrom qdrant_client import AsyncQdrantClient\n\nfrom rigpa.core.config import settings\n\nlog = structlog.get_logger(__name__)\n\n_client: AsyncQdrantClient | None = None\n\n\ndef get_qdrant_client() -> AsyncQdrantClient:\n    """Return the shared AsyncQdrantClient, creating it on first call."""\n    global _client\n    if _client is None:\n        _client = AsyncQdrantClient(url=settings.qdrant_url)\n    return _client\n\n\nasync def close_qdrant_client() -> None:\n    """Close the Qdrant client. Call this in lifespan shutdown."""\n    global _client\n    if _client is not None:\n        await _client.close()\n        _client = None\n\n\nasync def check_qdrant_health() -> bool:\n    """Return True if Qdrant responds to a health probe, False otherwise."""\n    try:\n        client = get_qdrant_client()\n        return await client.health_check()\n    except Exception as exc:  # noqa: BLE001\n        log.warning("qdrant_health_check_failed", error=str(exc))\n        return False\n
+"""
+rigpa.core.qdrant — Async Qdrant client singleton.
+
+Provides:
+    - ``get_qdrant_client()``   lazy singleton accessor
+    - ``close_qdrant_client()`` called on app shutdown
+"""
+
+from __future__ import annotations
+
+import structlog
+from qdrant_client import AsyncQdrantClient
+
+from rigpa.core.config import settings
+
+log = structlog.get_logger(__name__)
+
+_client: AsyncQdrantClient | None = None
+
+
+def get_qdrant_client() -> AsyncQdrantClient:
+    """Return the shared AsyncQdrantClient, creating it on first call."""
+    global _client
+    if _client is None:
+        _client = AsyncQdrantClient(url=settings.qdrant_url)
+    return _client
+
+
+async def close_qdrant_client() -> None:
+    """Close the Qdrant client on shutdown."""
+    global _client
+    if _client is not None:
+        await _client.close()
+        _client = None
+        log.info("qdrant_client_closed")

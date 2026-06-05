@@ -1,1 +1,76 @@
-"""\nrigpa.core.health — /health and /healthz endpoints.\n\nGET /health  -> full JSON report with component statuses.\nGET /healthz -> lightweight k8s-style liveness probe (200 or 503).\n"""\n\nfrom __future__ import annotations\n\nimport asyncio\nfrom typing import Any\n\nimport structlog\nfrom fastapi import APIRouter, Request\nfrom fastapi.responses import JSONResponse\n\nfrom rigpa.core.database import check_db_health\nfrom rigpa.core.redis import check_redis_health\n\nlog = structlog.get_logger(__name__)\nrouter = APIRouter(tags=["health"])\n\n\nasync def _gather_health(request: Request) -> dict[str, Any]:\n    db_ok, redis_ok = await asyncio.gather(check_db_health(), check_redis_health())\n\n    components: dict[str, str] = {\n        "database": "ok" if db_ok else "degraded",\n        "redis": "ok" if redis_ok else "degraded",\n    }\n\n    plugin_registry = getattr(getattr(request, "app", None), "state", None)\n    registry = getattr(plugin_registry, "plugin_registry", {}) if plugin_registry else {}\n    for plugin_name, plugin in registry.items():\n        check_fn = getattr(plugin, "health_check", None)\n        if callable(check_fn):\n            try:\n                ok = await check_fn()\n                components[f"plugin:{plugin_name}"] = "ok" if ok else "degraded"\n            except Exception as exc:  # noqa: BLE001\n                log.warning("plugin_health_check_error", plugin=plugin_name, error=str(exc))\n                components[f"plugin:{plugin_name}"] = "error"\n\n    overall = "ok" if all(v == "ok" for v in components.values()) else "degraded"\n    return {"status": overall, "components": components}\n\n\n@router.get("/health")\nasync def health(request: Request) -> JSONResponse:\n    report = await _gather_health(request)\n    return JSONResponse(content=report, status_code=200 if report["status"] == "ok" else 503)\n\n\n@router.get("/healthz")\nasync def healthz(request: Request) -> JSONResponse:\n    report = await _gather_health(request)\n    if report["status"] == "ok":\n        return JSONResponse(content={"status": "ok"})\n    return JSONResponse(content={"status": "degraded"}, status_code=503)\n
+"""
+rigpa.core.health — /health and /healthz endpoints.
+
+The /health endpoint performs live dependency checks (DB, Redis, plugins).
+The /healthz endpoint is a lightweight Kubernetes-style liveness probe that
+returns immediately without touching any dependency.
+"""
+
+from __future__ import annotations
+
+import structlog
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+
+from rigpa.core.database import check_db_health
+from rigpa.core.redis import check_redis_health
+
+log = structlog.get_logger(__name__)
+
+router = APIRouter(tags=["health"])
+
+
+@router.get("/healthz", response_class=PlainTextResponse)
+async def liveness() -> str:
+    """
+    Lightweight liveness probe — no dependency checks.
+    Returns HTTP 200 with body ``ok`` when the process is alive.
+    """
+    return "ok"
+
+
+@router.get("/health")
+async def readiness(request: Request) -> JSONResponse:
+    """
+    Readiness probe — checks all critical dependencies.
+
+    Returns 200 if all checks pass, 503 if any check fails.
+    Body example::
+
+        {
+            "status": "ok",
+            "checks": {
+                "database": true,
+                "redis": true,
+                "plugins": {"neurolink": true}
+            }
+        }
+    """
+    db_ok = await check_db_health()
+    redis_ok = await check_redis_health()
+
+    # Collect plugin health from the registry (set during lifespan startup)
+    plugin_registry: dict = getattr(request.app.state, "plugin_registry", {})
+    plugin_checks: dict[str, bool] = {}
+    for name, plugin in plugin_registry.items():
+        try:
+            checker = getattr(plugin, "health_check", None)
+            plugin_checks[name] = await checker() if callable(checker) else True
+        except Exception as exc:
+            log.warning("plugin_health_check_failed", plugin=name, error=str(exc))
+            plugin_checks[name] = False
+
+    all_ok = db_ok and redis_ok and all(plugin_checks.values())
+
+    body = {
+        "status": "ok" if all_ok else "degraded",
+        "checks": {
+            "database": db_ok,
+            "redis": redis_ok,
+            "plugins": plugin_checks,
+        },
+    }
+
+    status_code = 200 if all_ok else 503
+    log.info("health_check", status=body["status"], checks=body["checks"])
+    return JSONResponse(content=body, status_code=status_code)

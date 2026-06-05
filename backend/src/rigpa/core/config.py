@@ -1,1 +1,78 @@
-"""\nrigpa.core.config — Application settings via pydantic-settings.\n\nAll modules MUST import from here. Never call os.getenv() directly.\n"""\n\nfrom __future__ import annotations\n\nfrom functools import lru_cache\n\nfrom pydantic_settings import BaseSettings, SettingsConfigDict\n\n\nclass Settings(BaseSettings):\n    model_config = SettingsConfigDict(\n        env_file=".env",\n        extra="ignore",\n        case_sensitive=False,\n    )\n\n    # Application\n    rigpa_env: str = "development"\n    secret_key: str = "dev-secret-change-me"\n    jwt_algorithm: str = "HS256"\n    access_token_expire_minutes: int = 60\n    rigpa_cors_origins: list[str] = ["http://localhost:5173"]\n\n    # Databases\n    database_url: str = "sqlite+aiosqlite:///./rigpa-dev.db"\n    qdrant_url: str = "http://127.0.0.1:6333"\n    neo4j_uri: str = "bolt://127.0.0.1:7687"\n    neo4j_password: str = "rigpa-dev"\n    redis_url: str = "redis://127.0.0.1:6379"\n\n    # LLM\n    ollama_base_url: str = "http://127.0.0.1:11434"\n    ollama_default_model: str = "llama3.2:3b"\n    ollama_gpu: bool = False\n\n    # Neurolink Plugin\n    rigpa_plugin_neurolink_enabled: bool = False\n    rigpa_plugin_neurolink_hardware: bool = False\n    rigpa_plugin_neurolink_device: str = "muse_s"\n    rigpa_plugin_neurolink_connection: str = "ble"\n\n    @property\n    def neurolink_enabled(self) -> bool:\n        return self.rigpa_plugin_neurolink_enabled\n\n    @property\n    def neurolink_hardware(self) -> bool:\n        return self.rigpa_plugin_neurolink_hardware\n\n    @property\n    def neurolink_device(self) -> str:\n        return self.rigpa_plugin_neurolink_device\n\n    @property\n    def neurolink_connection(self) -> str:\n        return self.rigpa_plugin_neurolink_connection\n\n    @property\n    def is_production(self) -> bool:\n        return self.rigpa_env == "production"\n\n\n@lru_cache\ndef get_settings() -> Settings:\n    """Return the singleton Settings instance (cached after first call)."""\n    return Settings()\n\n\nsettings = get_settings()\n
+"""
+rigpa.core.config — Pydantic-settings based configuration.
+
+All settings are read from environment variables (or .env file).
+Use ``get_settings()`` / ``settings`` everywhere — never read
+os.environ directly in application code.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # ── Application ────────────────────────────────────────────────────────
+    rigpa_env: str = "development"
+    secret_key: str = "dev-secret-change-me"
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 60
+    rigpa_cors_origins: list[str] = ["http://localhost:5173"]
+
+    # ── Databases ──────────────────────────────────────────────────────────
+    database_url: str = "sqlite+aiosqlite:///./rigpa-dev.db"
+    qdrant_url: str = "http://127.0.0.1:6333"
+    neo4j_uri: str = "bolt://127.0.0.1:7687"
+    neo4j_password: str = "rigpa-dev"
+    redis_url: str = "redis://127.0.0.1:6379"
+
+    # ── LLM / Ollama ───────────────────────────────────────────────────────
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_default_model: str = "llama3.2:3b"
+    ollama_gpu: bool = False
+
+    # ── Neurolink plugin ───────────────────────────────────────────────────
+    rigpa_plugin_neurolink_enabled: bool = False
+    rigpa_plugin_neurolink_hardware: bool = False
+    rigpa_plugin_neurolink_device: str = "muse_s"
+    rigpa_plugin_neurolink_connection: str = "ble"
+
+    # ── Convenience properties ─────────────────────────────────────────────
+
+    @property
+    def neurolink_enabled(self) -> bool:
+        return self.rigpa_plugin_neurolink_enabled
+
+    @property
+    def neurolink_hardware(self) -> bool:
+        return self.rigpa_plugin_neurolink_hardware
+
+    @property
+    def neurolink_device(self) -> str:
+        return self.rigpa_plugin_neurolink_device
+
+    @property
+    def neurolink_connection(self) -> str:
+        return self.rigpa_plugin_neurolink_connection
+
+    @property
+    def is_production(self) -> bool:
+        return self.rigpa_env == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return the singleton Settings instance (cached after first call)."""
+    return Settings()
+
+
+# Module-level singleton — import this everywhere
+settings = get_settings()

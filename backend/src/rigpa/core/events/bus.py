@@ -1,1 +1,92 @@
-"""\nrigpa.core.events.bus — Async in-process event bus.\n"""\n\nfrom __future__ import annotations\n\nimport asyncio\nimport logging\nfrom collections import defaultdict\nfrom typing import Any, Awaitable, Callable\n\nlog = logging.getLogger(__name__)\n\nEventHandler = Callable[[str, Any], Awaitable[None]]\n\n\nclass EventBus:\n    """In-process pub/sub event bus."""\n\n    def __init__(self) -> None:\n        self._handlers: dict[str, list[EventHandler]] = defaultdict(list)\n\n    def subscribe(self, event_type: str, handler: EventHandler) -> None:\n        self._handlers[event_type].append(handler)\n\n    def unsubscribe(self, event_type: str, handler: EventHandler) -> None:\n        handlers = self._handlers.get(event_type)\n        if handlers and handler in handlers:\n            handlers.remove(handler)\n\n    async def publish(self, event_type: str, payload: Any = None) -> None:\n        for handler in list(self._handlers.get(event_type, [])):\n            try:\n                await handler(event_type, payload)\n            except Exception as exc:  # noqa: BLE001\n                log.error("Event handler error for %s: %s", event_type, exc, exc_info=True)\n\n    async def publish_many(self, event_type: str, payload: Any = None) -> None:\n        handlers = list(self._handlers.get(event_type, []))\n        if not handlers:\n            return\n        results = await asyncio.gather(\n            *(h(event_type, payload) for h in handlers),\n            return_exceptions=True,\n        )\n        for r in results:\n            if isinstance(r, Exception):\n                log.error("Event handler error for %s: %s", event_type, r, exc_info=r)\n\n    def clear(self, event_type: str | None = None) -> None:\n        if event_type is None:\n            self._handlers.clear()\n        elif event_type in self._handlers:\n            del self._handlers[event_type]\n\n\n_bus: EventBus | None = None\n\n\ndef get_event_bus() -> EventBus:\n    global _bus\n    if _bus is None:\n        _bus = EventBus()\n    return _bus\n
+"""
+rigpa.core.events.bus — Lightweight async in-process event bus.
+
+Handlers are coroutines. Exceptions in handlers are logged and swallowed
+so that one broken handler cannot crash the publisher.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from typing import Any, Awaitable, Callable
+
+import structlog
+
+log = structlog.get_logger(__name__)
+
+EventHandler = Callable[[str, Any], Awaitable[None]]
+
+
+class EventBus:
+    """Simple async pub/sub event bus."""
+
+    def __init__(self) -> None:
+        self._handlers: dict[str, list[EventHandler]] = defaultdict(list)
+
+    def subscribe(self, event_type: str, handler: EventHandler) -> None:
+        """
+        Register ``handler`` for ``event_type``.
+
+        The same handler can be registered multiple times (idempotency
+        is the caller's responsibility).
+        """
+        self._handlers[event_type].append(handler)
+        log.debug("event_subscribed", event=event_type, handler=handler.__qualname__)
+
+    def unsubscribe(self, event_type: str, handler: EventHandler) -> None:
+        """
+        Remove ``handler`` from ``event_type`` subscriptions.
+
+        Silently ignores unknown event types or handlers.
+        """
+        if event_type in self._handlers:
+            try:
+                self._handlers[event_type].remove(handler)
+            except ValueError:
+                pass
+
+    async def publish(self, event_type: str, payload: Any = None) -> None:
+        """
+        Deliver ``payload`` to all handlers subscribed to ``event_type``.
+
+        Exceptions in individual handlers are caught, logged, and not
+        re-raised so that a single broken handler cannot abort delivery
+        to subsequent handlers.
+
+        Args:
+            event_type: String event identifier (use constants from
+                        ``rigpa.core.events.types``).
+            payload:    Arbitrary data passed to handlers.
+        """
+        handlers = list(self._handlers.get(event_type, []))
+        log.debug("event_publishing", event=event_type, handlers=len(handlers))
+        for handler in handlers:
+            try:
+                await handler(event_type, payload)
+            except Exception as exc:
+                log.error(
+                    "event_handler_error",
+                    event=event_type,
+                    handler=getattr(handler, "__qualname__", repr(handler)),
+                    error=str(exc),
+                )
+
+    def clear(self) -> None:
+        """Remove all subscriptions (useful in tests)."""
+        self._handlers.clear()
+
+
+# ---------------------------------------------------------------------------
+# Module-level singleton
+# ---------------------------------------------------------------------------
+
+_bus: EventBus | None = None
+
+
+def get_event_bus() -> EventBus:
+    """Return the shared EventBus, creating it on first call."""
+    global _bus
+    if _bus is None:
+        _bus = EventBus()
+    return _bus

@@ -1,1 +1,64 @@
-"""\nrigpa.db.base — SQLAlchemy declarative base and shared mixins.\n\nAll domain models must inherit from Base (and optionally TimestampMixin).\nImport Base into alembic/env.py and every model module.\n"""\n\nfrom __future__ import annotations\n\nimport uuid\n\nfrom sqlalchemy import DateTime, func\nfrom sqlalchemy import Uuid\nfrom sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column\n\n\nclass Base(DeclarativeBase):\n    """Shared SQLAlchemy declarative base for all domain models."""\n\n\nclass TimestampMixin:\n    """Adds created_at / updated_at columns."""\n\n    created_at: Mapped[DateTime] = mapped_column(\n        DateTime(timezone=True),\n        server_default=func.now(),\n        nullable=False,\n    )\n    updated_at: Mapped[DateTime] = mapped_column(\n        DateTime(timezone=True),\n        server_default=func.now(),\n        onupdate=func.now(),\n        nullable=False,\n    )\n\n\nclass UUIDMixin:\n    """Adds a UUID primary key column named *id*."""\n\n    id: Mapped[uuid.UUID] = mapped_column(\n        Uuid,\n        primary_key=True,\n        default=uuid.uuid4,\n    )\n
+"""
+rigpa.db.base — SQLAlchemy declarative base and shared mixins.
+
+All domain models should inherit from ``Base`` and optionally mix in
+``TimestampMixin`` for automatic ``created_at`` / ``updated_at`` tracking.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import Column, DateTime, String, func
+from sqlalchemy.orm import DeclarativeBase
+
+
+class Base(DeclarativeBase):
+    """
+    Shared declarative base for all SQLAlchemy models.
+
+    Import this in every domain ``models.py``::
+
+        from rigpa.db.base import Base
+
+        class UserModel(Base):
+            __tablename__ = "users"
+            ...
+    """
+
+
+class TimestampMixin:
+    """
+    Adds ``created_at`` and ``updated_at`` columns to any model.
+
+    ``server_default`` means the database sets the value on INSERT;
+    ``onupdate`` triggers an update on every UPDATE statement.
+    """
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class UUIDPrimaryKeyMixin:
+    """
+    Adds a UUID ``id`` primary key column.
+
+    Uses Python-side UUID generation so IDs are available before the
+    INSERT is flushed to the database.
+    """
+
+    id = Column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+        nullable=False,
+    )

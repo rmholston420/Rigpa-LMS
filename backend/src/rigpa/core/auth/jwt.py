@@ -1,1 +1,77 @@
-"""\nrigpa.core.auth.jwt — JWT creation and verification.\n\nUses python-jose with HS256 by default. All datetime operations use\ntimezone-aware UTC (datetime.now(timezone.utc)) — never utcnow().\n"""\n\nfrom __future__ import annotations\n\nfrom datetime import datetime, timedelta, timezone\nfrom typing import Any\n\nimport structlog\nfrom jose import JWTError, jwt\n\nfrom rigpa.core.config import settings\n\nlog = structlog.get_logger(__name__)\n\n\ndef create_access_token(\n    data: dict[str, Any],\n    expires_delta: timedelta | None = None,\n) -> str:\n    """\n    Encode a JWT access token.\n\n    Args:\n        data: Claims to embed (e.g. {\"sub\": user_id, \"roles\": [...]}).\n        expires_delta: Token lifetime. Defaults to settings.access_token_expire_minutes.\n\n    Returns:\n        Signed JWT string.\n    """\n    to_encode = data.copy()\n    expire = datetime.now(timezone.utc) + (\n        expires_delta\n        if expires_delta is not None\n        else timedelta(minutes=settings.access_token_expire_minutes)\n    )\n    to_encode["exp"] = expire\n    to_encode["iat"] = datetime.now(timezone.utc)\n    encoded = jwt.encode(\n        to_encode,\n        settings.secret_key,\n        algorithm=settings.jwt_algorithm,\n    )\n    return encoded\n\n\ndef decode_token(token: str) -> dict[str, Any]:\n    """\n    Decode and verify a JWT token.\n\n    Args:\n        token: Raw JWT string (without \"Bearer \" prefix).\n\n    Returns:\n        Decoded payload dict.\n\n    Raises:\n        jose.JWTError: If the token is invalid, expired, or tampered with.\n    """\n    payload: dict[str, Any] = jwt.decode(\n        token,\n        settings.secret_key,\n        algorithms=[settings.jwt_algorithm],\n    )\n    return payload\n
+"""
+rigpa.core.auth.jwt — JWT token creation and verification.
+
+All tokens are signed with HMAC-SHA256 (HS256) by default.
+The secret key and algorithm come from ``rigpa.core.config.settings``.
+
+Never use ``datetime.utcnow()`` — always use ``datetime.now(timezone.utc)``
+so tokens carry timezone-aware datetimes.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from jose import JWTError, jwt
+from jose.exceptions import ExpiredSignatureError
+
+from rigpa.core.config import settings
+
+__all__ = [
+    "create_access_token",
+    "decode_token",
+    "JWTError",
+    "ExpiredSignatureError",
+]
+
+
+def create_access_token(
+    data: dict[str, Any],
+    expires_delta: timedelta | None = None,
+) -> str:
+    """
+    Create a signed JWT access token.
+
+    Args:
+        data:          Claims to embed. ``sub`` should be the user identifier.
+        expires_delta: Override default expiry. Defaults to
+                       ``settings.access_token_expire_minutes``.
+
+    Returns:
+        Encoded JWT string.
+    """
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + (
+        expires_delta
+        if expires_delta is not None
+        else timedelta(minutes=settings.access_token_expire_minutes)
+    )
+    to_encode["exp"] = expire
+    to_encode["iat"] = datetime.now(timezone.utc)
+
+    return jwt.encode(
+        to_encode,
+        settings.secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+
+
+def decode_token(token: str) -> dict[str, Any]:
+    """
+    Decode and verify a JWT token.
+
+    Args:
+        token: The raw JWT string (without the ``Bearer `` prefix).
+
+    Returns:
+        Decoded claims dict.
+
+    Raises:
+        ``jose.JWTError`` (or subclass) if the token is invalid or expired.
+    """
+    return jwt.decode(
+        token,
+        settings.secret_key,
+        algorithms=[settings.jwt_algorithm],
+    )

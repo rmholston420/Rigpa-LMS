@@ -1,1 +1,145 @@
-"""\nrigpa.core.llm — Async Ollama client.\n\nWraps the Ollama HTTP API with generate() (single-turn) and chat()\n(multi-turn) methods. Uses httpx for async HTTP with configurable timeout.\n"""\n\nfrom __future__ import annotations\n\nfrom typing import Any\n\nimport httpx\nimport structlog\n\nfrom rigpa.core.config import settings\n\nlog = structlog.get_logger(__name__)\n\n_DEFAULT_TIMEOUT = 120.0\n\n\nclass OllamaClient:\n    """Async client for the Ollama local inference server."""\n\n    def __init__(\n        self,\n        base_url: str | None = None,\n        default_model: str | None = None,\n        timeout: float = _DEFAULT_TIMEOUT,\n    ) -> None:\n        self._base_url = (base_url or settings.ollama_base_url).rstrip("/")\n        self._default_model = default_model or settings.ollama_default_model\n        self._timeout = timeout\n        self._client = httpx.AsyncClient(\n            base_url=self._base_url,\n            timeout=httpx.Timeout(self._timeout),\n        )\n\n    async def generate(\n        self,\n        prompt: str,\n        model: str | None = None,\n        system: str | None = None,\n        options: dict[str, Any] | None = None,\n        stream: bool = False,\n    ) -> str:\n        """Single-turn text generation via POST /api/generate."""\n        payload: dict[str, Any] = {\n            "model": model or self._default_model,\n            "prompt": prompt,\n            "stream": stream,\n        }\n        if system:\n            payload["system"] = system\n        if options:\n            payload["options"] = options\n        log.debug("ollama_generate", model=payload["model"], prompt_len=len(prompt))\n        response = await self._client.post("/api/generate", json=payload)\n        response.raise_for_status()\n        return response.json().get("response", "")\n\n    async def chat(\n        self,\n        messages: list[dict[str, str]],\n        model: str | None = None,\n        options: dict[str, Any] | None = None,\n    ) -> str:\n        """Multi-turn conversation via POST /api/chat."""\n        payload: dict[str, Any] = {\n            "model": model or self._default_model,\n            "messages": messages,\n            "stream": False,\n        }\n        if options:\n            payload["options"] = options\n        log.debug("ollama_chat", model=payload["model"], turns=len(messages))\n        response = await self._client.post("/api/chat", json=payload)\n        response.raise_for_status()\n        return response.json().get("message", {}).get("content", "")\n\n    async def is_healthy(self) -> bool:\n        try:\n            resp = await self._client.get("/")\n            return resp.status_code == 200\n        except Exception as exc:  # noqa: BLE001\n            log.warning("ollama_health_check_failed", error=str(exc))\n            return False\n\n    async def aclose(self) -> None:\n        await self._client.aclose()\n\n\n_ollama: OllamaClient | None = None\n\n\ndef get_ollama_client() -> OllamaClient:\n    global _ollama\n    if _ollama is None:\n        _ollama = OllamaClient()\n    return _ollama\n\n\nasync def close_ollama_client() -> None:\n    global _ollama\n    if _ollama is not None:\n        await _ollama.aclose()\n        _ollama = None\n
+"""
+rigpa.core.llm — Async Ollama HTTP client.
+
+Provides:
+    - ``OllamaClient``         async HTTP wrapper around the Ollama REST API
+    - ``get_ollama_client()``  lazy singleton accessor
+    - ``close_ollama_client()`` called on app shutdown
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+import structlog
+
+from rigpa.core.config import settings
+
+log = structlog.get_logger(__name__)
+
+
+class OllamaClient:
+    """
+    Thin async wrapper around the Ollama HTTP API.
+
+    All methods raise ``httpx.HTTPStatusError`` on non-2xx responses.
+    """
+
+    def __init__(self, base_url: str, default_model: str) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._default_model = default_model
+        self._client: httpx.AsyncClient = httpx.AsyncClient(
+            base_url=self._base_url,
+            timeout=httpx.Timeout(120.0),
+        )
+
+    # ── Generation ─────────────────────────────────────────────────────────
+
+    async def generate(
+        self,
+        prompt: str,
+        model: str | None = None,
+        system: str | None = None,
+        stream: bool = False,
+        **options: Any,
+    ) -> dict[str, Any]:
+        """
+        Call ``POST /api/generate`` and return the full response dict.
+
+        Args:
+            prompt:  The user prompt.
+            model:   Override the default model.
+            system:  Optional system prompt prepended to the conversation.
+            stream:  When True, Ollama will stream tokens — not supported
+                     here (returns the final concatenated response).
+            **options: Extra Ollama options (temperature, top_p, etc.).
+        """
+        payload: dict[str, Any] = {
+            "model": model or self._default_model,
+            "prompt": prompt,
+            "stream": stream,
+        }
+        if system:
+            payload["system"] = system
+        if options:
+            payload["options"] = options
+
+        resp = await self._client.post("/api/generate", json=payload)
+        resp.raise_for_status()
+        return resp.json()
+
+    # ── Chat ───────────────────────────────────────────────────────────────
+
+    async def chat(
+        self,
+        messages: list[dict[str, str]],
+        model: str | None = None,
+        stream: bool = False,
+        **options: Any,
+    ) -> dict[str, Any]:
+        """
+        Call ``POST /api/chat`` for multi-turn conversation.
+
+        Args:
+            messages: List of ``{"role": "user"|"assistant"|"system",
+                                  "content": "..."}`` dicts.
+            model:    Override the default model.
+            stream:   Passed through to Ollama (not streamed in this client).
+            **options: Extra Ollama options.
+        """
+        payload: dict[str, Any] = {
+            "model": model or self._default_model,
+            "messages": messages,
+            "stream": stream,
+        }
+        if options:
+            payload["options"] = options
+
+        resp = await self._client.post("/api/chat", json=payload)
+        resp.raise_for_status()
+        return resp.json()
+
+    # ── Health ─────────────────────────────────────────────────────────────
+
+    async def is_healthy(self) -> bool:
+        """Return True if Ollama is reachable and returns a 200 on ``GET /``."""
+        try:
+            resp = await self._client.get("/")
+            return resp.status_code == 200
+        except Exception as exc:
+            log.warning("ollama_health_check_failed", error=str(exc))
+            return False
+
+    # ── Lifecycle ──────────────────────────────────────────────────────────
+
+    async def close(self) -> None:
+        """Close the underlying httpx client."""
+        await self._client.aclose()
+
+
+# ---------------------------------------------------------------------------
+# Singleton
+# ---------------------------------------------------------------------------
+
+_ollama_client: OllamaClient | None = None
+
+
+def get_ollama_client() -> OllamaClient:
+    """Return the shared OllamaClient, creating it on first call."""
+    global _ollama_client
+    if _ollama_client is None:
+        _ollama_client = OllamaClient(
+            base_url=settings.ollama_base_url,
+            default_model=settings.ollama_default_model,
+        )
+    return _ollama_client
+
+
+async def close_ollama_client() -> None:
+    """Close the Ollama client on shutdown."""
+    global _ollama_client
+    if _ollama_client is not None:
+        await _ollama_client.close()
+        _ollama_client = None
+        log.info("ollama_client_closed")
