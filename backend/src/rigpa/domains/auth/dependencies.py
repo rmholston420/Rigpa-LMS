@@ -1,0 +1,42 @@
+"""
+rigpa.domains.auth.dependencies
+────────────────────────────────
+Reusable FastAPI dependencies for auth checks.
+Import these into any domain router that needs authentication.
+"""
+from __future__ import annotations
+
+import uuid
+
+from fastapi import Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from rigpa.core.database import get_db
+from rigpa.core.security import get_current_user_id
+from rigpa.domains.auth.models import User
+from rigpa.domains.auth.service import AuthService
+
+
+async def get_current_user(
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Resolve the JWT subject to a live User ORM object."""
+    svc = AuthService(db)
+    user = await svc.get_by_id(uuid.UUID(user_id))
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found or deactivated",
+        )
+    return user
+
+
+async def require_superuser(current_user: User = Depends(get_current_user)) -> User:
+    """Raise 403 if the current user is not a superuser."""
+    if not current_user.is_superuser:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Superuser access required",
+        )
+    return current_user
