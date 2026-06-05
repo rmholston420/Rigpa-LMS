@@ -1,91 +1,100 @@
 # Rigpa v3 — Architecture Overview
 
-> This document is the first thing a new contributor reads.
-> It explains **what** the system is, **how** it is structured, and **why** each layer exists.
+> This document is the authoritative guide to the monorepo structure.
+> Read this before reading any code.
 
 ---
 
-## 8-Layer Build Plan
+## The 8 Build Layers
 
 | Layer | Name | Key Deliverables |
 |-------|------|------------------|
-| 1 | Repository Scaffold & Tooling | Monorepo tree, `.gitignore`, `pyproject.toml` (root + backend), `Makefile`, `.env.template`, `__init__.py` files |
-| 2 | Core Infrastructure | `config`, `logging`, `database`, `redis`, `security`, `plugins`, `health`, `llm`, `resilience/*`, `events/*`, `main.py` |
-| 3 | Auth Domain | `User` model, password hashing, JWT endpoints (`/token`, `/me`), SQLite test fixtures |
-| 4 | Practice Domain | `PracticeSession`, `PracticeArc` models, session lifecycle, EEG gate stubs |
-| 5 | Goals Domain | `Goal`, `GoalStep` models, executor, planner, WebSocket stream |
-| 6 | Memory & Gnosis | Qdrant vector store, Neo4j knowledge graph, SearXNG research pipeline |
-| 7 | Agents, MAGI, Governance | Tool-calling agent loop, MAGI 3-deliberation consensus, audit log |
-| 8 | Neurolink Plugin | EEG hardware adapters (Muse S / Muse Athena), MockAdapter, LSL stream, MCP server |
+| 1 | Repository Scaffold & Tooling | Directory tree, pyproject.toml, Makefile, .env.template, .gitignore |
+| 2 | Core Infrastructure | Settings, DB engine, Redis, security, plugins, events, resilience, LLM client |
+| 3 | Auth Domain | User model, JWT endpoints, test fixtures (SQLite in-memory) |
+| 4 | Practice Domain | PracticeSession FSM, EEG gate stub, session endpoints |
+| 5 | Goals Domain | GoalExecution engine, step FSM, planner, WebSocket progress |
+| 6 | Memory & Gnosis | Qdrant vector store, Neo4j graph, SearXNG research pipeline |
+| 7 | Neurolink Plugin | EEG hardware adapters, MockAdapter, MCP server, LSL bridge |
+| 8 | Infra & Quadlet | Podman Quadlet units, postgres-init, compose.dev.yml, CI workflow |
 
 ---
 
-## Directory Structure
+## Repository Layout
 
 ```
 rigpa-v3/
-├── backend/                        # Python FastAPI application
-│   └── src/
-│       └── rigpa/                  # Top-level Python package
-│           ├── core/               # Shared kernel — no domain logic
-│           │   ├── auth/           # JWT / password helpers (re-exports)
-│           │   ├── resilience/     # Circuit breaker, retry, rate limiter, bulkhead, DLQ
-│           │   └── events/         # In-process async event bus + type constants
-│           ├── domains/            # Domain-sliced vertical slices
-│           │   ├── auth/           # User registration, login, JWT
-│           │   ├── practice/       # Meditation session lifecycle
-│           │   ├── goals/          # Goal execution engine
-│           │   ├── memory/         # Vector + graph memory
-│           │   ├── gnosis/         # Research / knowledge synthesis
-│           │   ├── governance/     # Audit, consent, policy enforcement
-│           │   ├── agents/         # Tool-calling agent loop
-│           │   ├── magi/           # 3-deliberation consensus engine
-│           │   ├── gutoe/          # Guided Tour of Existence module
-│           │   ├── integrations/   # Third-party API connectors
-│           │   ├── dashboard/      # Aggregated metrics / WebSocket feeds
-│           │   └── admin/          # Superuser management endpoints
-│           ├── plugins/            # Plugin loader (entry points)
-│           ├── api/
-│           │   └── v1/             # Versioned REST router
-│           └── db/
-│               └── migrations/     # Alembic async migrations
-│                   └── versions/
-├── frontend/                       # SvelteKit or React (future)
+├── backend/                    # FastAPI application (the rigpa package)
+│   ├── src/
+│   │   └── rigpa/
+│   │       ├── core/           # Shared kernel — imported by all domains
+│   │       │   ├── auth/       # JWT/password helpers re-exported
+│   │       │   ├── resilience/ # Circuit breaker, retry, rate limiter, bulkhead, DLQ
+│   │       │   └── events/     # Async in-process event bus + type constants
+│   │       ├── domains/        # One directory per bounded context
+│   │       │   ├── auth/       # User model, register/login/me endpoints
+│   │       │   ├── practice/   # Practice sessions, arcs, EEG gate
+│   │       │   ├── goals/      # Goal execution engine, step FSM
+│   │       │   ├── memory/     # Qdrant vector store, episodic memory
+│   │       │   ├── gnosis/     # SearXNG research pipeline, knowledge graph
+│   │       │   ├── governance/ # Ethics layer, MAGI deliberation
+│   │       │   ├── agents/     # Agent orchestration, tool registry
+│   │       │   ├── magi/       # Three-pillar deliberation system
+│   │       │   ├── gutoe/      # Guide of the Open Eye subsystem
+│   │       │   ├── integrations/ # Third-party service adapters
+│   │       │   ├── dashboard/  # Real-time WebSocket dashboard
+│   │       │   └── admin/      # Superuser administration endpoints
+│   │       ├── plugins/        # Plugin registry (entry points)
+│   │       ├── api/
+│   │       │   └── v1/         # Versioned API router
+│   │       └── db/
+│   │           └── migrations/ # Alembic async migrations
+│   ├── tests/                  # Integration tests (SQLite in-memory)
+│   ├── pyproject.toml
+│   └── alembic.ini
+├── frontend/                   # SvelteKit (Layer 8)
 ├── plugins/
-│   └── neurolink/                  # Optional EEG hardware plugin
-│       └── src/rigpa_neurolink/
-│           ├── hardware/
-│           │   ├── muse_s/         # Muse S BLE adapter
-│           │   └── muse_athena/    # Muse Athena adapter
-│           └── mcp_server/         # MCP tool server for EEG tools
+│   └── neurolink/              # Optional EEG plugin package
+│       └── src/
+│           └── rigpa_neurolink/
+│               ├── hardware/
+│               │   ├── muse_s/
+│               │   └── muse_athena/
+│               └── mcp_server/
 ├── mcp_servers/
-│   └── eeg_mcp/                    # Standalone MCP server process
-├── workers/                        # Background Celery / ARQ workers
+│   └── eeg_mcp/                # MCP server for EEG data
+├── workers/                    # Background task workers
 ├── infra/
-│   ├── quadlet/                    # Podman Quadlet systemd unit files
-│   ├── searxng/                    # SearXNG config
-│   └── postgres-init/              # PostgreSQL init SQL
-├── scripts/                        # install.sh, configure.sh, seed.sh
-├── docs/                           # Architecture, ADRs, API reference
+│   ├── quadlet/                # Podman Quadlet systemd unit files
+│   ├── searxng/                # SearXNG configuration
+│   └── postgres-init/          # PostgreSQL initialisation scripts
+├── scripts/                    # Developer automation scripts
+├── docs/                       # Architecture and API documentation
 └── .github/
-    └── workflows/                  # CI/CD GitHub Actions
+    └── workflows/              # CI/CD pipelines
 ```
 
 ---
 
 ## Architectural Principles
 
-1. **Vertical domain slices.** Each domain (`auth`, `practice`, `goals`, …) owns its own models, schemas, service, router, and tests. No domain imports from another domain — only from `rigpa.core.*`.
+### 1. Vertical Slices
+Every domain owns its complete stack: `models.py` → `repository.py` → `service.py` → `router.py` → `tests/`. No domain imports from another domain's internals. Cross-domain communication goes through the event bus.
 
-2. **Core as shared kernel.** `rigpa.core` contains only infrastructure primitives: config, logging, database, redis, security, event bus, resilience, and LLM client. It has zero domain logic.
+### 2. Core as Shared Kernel
+`rigpa.core` is the only shared library. It provides: settings singleton, database engine, Redis client, security utilities, resilience decorators, event bus, LLM client, and the plugin protocol. Domains import from `rigpa.core.*` only.
 
-3. **Plugin isolation.** The Neurolink EEG plugin is a separate Python package installed as an entry point. The main application never imports from `rigpa_neurolink` directly — it discovers and loads plugins at runtime via `importlib.metadata`.
+### 3. Plugin Isolation
+The Neurolink EEG plugin is a separate Python package (`rigpa-neurolink`) installed via `uv pip install -e`. It registers itself via the `rigpa.plugins` entry point group. The core application never imports from `rigpa_neurolink` directly — it only calls the `RigpaPlugin` protocol methods.
 
-4. **Settings singleton.** All configuration comes from `rigpa.core.config.settings`. No domain or API module reads `os.environ` directly.
+### 4. Settings Singleton
+All configuration comes from `rigpa.core.config.settings`. Never read `os.environ` directly in domain or API code. The settings object is an `lru_cache`-backed Pydantic-settings instance loaded once at process start.
 
-5. **Test database isolation.** Tests use `sqlite+aiosqlite:///:memory:` via the `override_db_url()` context manager. PostgreSQL is never contacted during `pytest` runs. Hardware adapters are replaced by `MockAdapter` — real hardware is never contacted in tests.
+### 5. Test Database Isolation
+Tests use `sqlite+aiosqlite:///:memory:`. Each test function runs inside a transaction that is rolled back after the test. PostgreSQL is never required to run the test suite.
 
-6. **Podman-only runtime.** No Docker. Container orchestration uses Podman rootless + Quadlet systemd units. `systemctl --user start rigpa.target` is the production start command.
+### 6. Podman-Only Runtime
+All container operations use `podman` and `podman-compose`. There is no Docker dependency anywhere in the project. Production services run as rootless Podman containers managed by systemd Quadlet units.
 
 ---
 
@@ -95,24 +104,24 @@ rigpa-v3/
 POST /api/v1/goals/{id}/execute
         │
         ▼
-  GoalRouter (FastAPI)
-        │  depends_on: get_current_user_id, get_db
-        ▼
-  GoalService.execute(goal_id, user_id)
-        │  loads goal + steps from DB
-        ▼
-  GoalExecutor.run(goal)
-        │  dispatches each step to the correct adapter
-        ├─► LLMAdapter      (Ollama via resilient())
-        ├─► SearchAdapter   (SearXNG MCP)
-        ├─► MemoryAdapter   (Qdrant + Neo4j)
-        └─► AgentAdapter    (tool-calling loop)
+  GoalRouter (auth guard)
         │
         ▼
-  EventBus.publish(GOAL_STEP_COMPLETED, payload)
+  GoalService.execute()
         │
-        ├─► WebSocket hub  → browser real-time update
-        └─► MemoryService  → store step result in vector DB
+        ├─► GoalRepository (load goal + steps)
+        │
+        ▼
+  GoalExecutor.run()
+        │
+        ├─► StepFSM (PENDING → RUNNING → DONE|FAILED)
+        │
+        ├─► AgentAdapter (LLM tool calls via Ollama)
+        │
+        └─► EventBus.publish(GOAL_STEP_COMPLETED)
+                  │
+                  ▼
+          WebSocket broadcast → Dashboard
 ```
 
 ---
@@ -120,54 +129,46 @@ POST /api/v1/goals/{id}/execute
 ## EEG Gate Check Data Flow
 
 ```
-PracticeSession.start()
+EEGPump (LSL inlet, 256 Hz)
         │
         ▼
-  EEGGateService.check_readiness(user_id)
+  HardwareAdapter (MuseS | MuseAthena | MockAdapter)
         │
         ▼
-  PluginRegistry["neurolink"].get_hub()
+  EEGHub.process_sample()
         │
-        ▼
-  EEGHub.get_current_state()
-        │  reads from LSL stream (or MockAdapter in tests)
-        ▼
-  Returns: EEGState {focus, calm, quality}
+        ├─► BandpowerExtractor (delta/theta/alpha/beta/gamma)
         │
-        ├─ quality >= threshold → session PERMITTED
-        └─ quality < threshold  → session DEFERRED + event published
+        └─► FocusClassifier → EEG_STATE_CHANGED event
+                  │
+                  ▼
+          GoalExecutor (gate check before each step)
 ```
 
 ---
 
 ## Security Model
 
-- **JWT HS256** is the current algorithm. Migration path to RS256 is a settings-only change (`JWT_ALGORITHM=RS256`) when a key pair is provisioned.
-- **Port binding**: backend binds to `127.0.0.1:8000` only. Nginx or Caddy terminates TLS and proxies.
-- **CORS**: Origins are allowlisted via `RIGPA_CORS_ORIGINS`. Production must list only the frontend origin.
-- **Passwords**: bcrypt via passlib. No plaintext passwords are ever logged or stored.
-- **Secrets**: `.env` is gitignored. `.env.template` contains only `CHANGEME` placeholders.
+- **JWT**: HS256 by default. Migrate to RS256 for multi-service deployments by swapping `JWT_ALGORITHM` in `.env`.
+- **Port binding**: All services bind to `127.0.0.1` only. Reverse proxy (Caddy/nginx) terminates TLS.
+- **CORS**: Configurable via `RIGPA_CORS_ORIGINS`. Never `*` in production.
+- **Secrets**: All secrets in `.env` (gitignored). `.env.template` is the only committed env file.
 
 ---
 
 ## Adding a New Domain
 
-1. Create `backend/src/rigpa/domains/{name}/` with `__init__.py`.
-2. Add `models.py` (SQLAlchemy), `schemas.py` (Pydantic v2), `service.py`, `router.py`.
-3. Create `tests/` subdirectory with `conftest.py` using SQLite in-memory fixture.
-4. Register the router in `backend/src/rigpa/api/v1/router.py`.
-5. Import the model in `backend/src/rigpa/db/migrations/env.py` so Alembic can autogenerate.
-6. Run `make migrate` to generate and apply the migration.
-
----
+1. Create `backend/src/rigpa/domains/{name}/` with `__init__.py`
+2. Create `models.py`, `repository.py`, `service.py`, `router.py`, `schemas.py`
+3. Create `tests/__init__.py` and `tests/test_{name}.py`
+4. Register domain models in `rigpa/db/migrations/env.py`
+5. Mount the router in `rigpa/api/v1/router.py`
+6. Add event type constants to `rigpa/core/events/types.py`
 
 ## Adding a New Plugin
 
-1. Create a new package under `plugins/` with its own `pyproject.toml`.
-2. Implement the `RigpaPlugin` protocol (`name`, `startup`, `shutdown`, `health_check`).
-3. Register the entry point in the plugin's `pyproject.toml`:
-   ```toml
-   [project.entry-points."rigpa.plugins"]
-   myplugin = "rigpa_myplugin:MyPlugin"
-   ```
-4. See `docs/PLUGIN_API.md` for the full contract and test patterns.
+1. Create a new package under `plugins/` with its own `pyproject.toml`
+2. Implement the `RigpaPlugin` protocol (`name`, `startup`, `shutdown`, `health_check`)
+3. Register the entry point: `[project.entry-points."rigpa.plugins"] name = "package:ClassName"`
+
+See `docs/PLUGIN_API.md` for the full plugin development guide.

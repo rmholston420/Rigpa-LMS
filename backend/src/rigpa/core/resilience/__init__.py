@@ -1,8 +1,4 @@
-"""
-rigpa.core.resilience
-──────────────────────
-Public surface of the resilience kernel.
-"""
+"""rigpa.core.resilience — public surface of the resilience kernel."""
 from rigpa.core.resilience.bulkhead import Bulkhead, BulkheadFull
 from rigpa.core.resilience.circuit_breaker import CircuitBreaker, CircuitBreakerOpen, CircuitState
 from rigpa.core.resilience.dead_letter import DeadLetterQueue
