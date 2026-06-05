@@ -1,83 +1,36 @@
-"""
-rigpa.domains.auth.schemas
-───────────────────────────
-Pydantic v2 request/response schemas for the auth domain.
-"""
-from __future__ import annotations
-
+"""auth/schemas.py — Pydantic v2 request/response models for auth domain."""
+import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr
 
 
-# ── Request schemas ──────────────────────────────────────────────────────────
-
-class UserRegisterRequest(BaseModel):
+class UserCreate(BaseModel):
     email: EmailStr
-    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_\-]+$")
-    password: str = Field(min_length=8, max_length=128)
-    display_name: str | None = Field(default=None, max_length=128)
-
-    @field_validator("password")
-    @classmethod
-    def password_strength(cls, v: str) -> str:
-        if not any(c.isupper() for c in v):
-            raise ValueError("Password must contain at least one uppercase letter.")
-        if not any(c.isdigit() for c in v):
-            raise ValueError("Password must contain at least one digit.")
-        return v
-
-
-class UserLoginRequest(BaseModel):
-    username_or_email: str
+    username: str
     password: str
 
 
-class PasswordChangeRequest(BaseModel):
-    current_password: str
-    new_password: str = Field(min_length=8, max_length=128)
-
-    @field_validator("new_password")
-    @classmethod
-    def password_strength(cls, v: str) -> str:
-        if not any(c.isupper() for c in v):
-            raise ValueError("Password must contain at least one uppercase letter.")
-        if not any(c.isdigit() for c in v):
-            raise ValueError("Password must contain at least one digit.")
-        return v
-
-
-class PasswordResetRequestSchema(BaseModel):
-    email: EmailStr
-
-
-class PasswordResetConfirmSchema(BaseModel):
-    token: str
-    new_password: str = Field(min_length=8, max_length=128)
-
-
-# ── Response schemas ──────────────────────────────────────────────────────────
-
 class UserResponse(BaseModel):
-    model_config = {"from_attributes": True}
+    model_config = ConfigDict(from_attributes=True)
 
-    id: str
+    id: uuid.UUID
     email: str
     username: str
-    display_name: str | None
     is_active: bool
     is_superuser: bool
     created_at: datetime
-    updated_at: datetime
-    last_login_at: datetime | None
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
 
 
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
-    expires_in: int  # seconds
-    user: UserResponse
 
 
-class MessageResponse(BaseModel):
-    message: str
+class RefreshRequest(BaseModel):
+    token: str
