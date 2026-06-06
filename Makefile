@@ -9,12 +9,12 @@ install:
 # Standard dev: start Podman containers + uvicorn
 # Use this when v2 is NOT running (fresh machine or after docker stop)
 dev: db-up
-	cd backend && uv run uvicorn rigpa.main:app --reload --port 8000 --log-level debug
+	PYTHONPATH=backend/src uv run uvicorn rigpa.main:app --reload --reload-dir backend/src --port 8000 --log-level debug
 
 # dev-only: skip db-up entirely, just run uvicorn
 # Use this when services are already running (e.g. Rigpa-v2 Docker stack on same ports)
 dev-only:
-	cd backend && uv run uvicorn rigpa.main:app --reload --port 8000 --log-level debug
+	PYTHONPATH=backend/src uv run uvicorn rigpa.main:app --reload --reload-dir backend/src --port 8000 --log-level debug
 
 # dev-external: alias for dev-only (semantic clarity)
 # "external" = services managed outside this repo (v2 Docker stack, system services, etc.)
@@ -53,23 +53,23 @@ db-ps:
 	$(COMPOSE) -f compose.dev.yml ps
 
 migrate:
-	cd backend && uv run alembic upgrade head
+	PYTHONPATH=backend/src uv run alembic --config backend/alembic.ini upgrade head
 
 migrate-gen:
-	cd backend && uv run alembic revision --autogenerate -m "$(msg)"
+	PYTHONPATH=backend/src uv run alembic --config backend/alembic.ini revision --autogenerate -m "$(msg)"
 
 test:
-	cd backend && uv run pytest -x --cov=src --cov-report=term-missing
+	PYTHONPATH=backend/src uv run pytest backend/ -x --cov=backend/src --cov-report=term-missing
 
 test-neurolink:
 	cd plugins/neurolink && uv run pytest -x
 
 lint:
-	cd backend && uv run ruff check src/
-	cd backend && uv run mypy src/
+	PYTHONPATH=backend/src uv run ruff check backend/src/
+	PYTHONPATH=backend/src uv run mypy backend/src/
 
 format:
-	cd backend && uv run ruff format src/
+	PYTHONPATH=backend/src uv run ruff format backend/src/
 
 build:
 	podman build -t rigpa-backend:latest backend/
@@ -83,9 +83,9 @@ down:
 logs:
 	journalctl --user -u rigpa-backend -f
 
-# install-neurolink: install core rigpa package first, then the plugin.
-# The plugin imports rigpa.plugins.base at module load time so core must
-# be present in the venv before the plugin editable install runs.
+# install-neurolink: install both packages into the ROOT venv (~/.venv).
+# All make targets now run from repo root using the root venv so that
+# both rigpa core and rigpa-neurolink entry points are visible together.
 install-neurolink:
-	uv pip install -e backend/ --project backend
-	cd plugins/neurolink && uv pip install -e . --project ../../backend
+	uv pip install -e backend/
+	uv pip install -e plugins/neurolink/
