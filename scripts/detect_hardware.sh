@@ -4,8 +4,8 @@
 # Rigpa-v3 — Layer 6, Step 6.1
 #
 # Probes the local machine and emits a single JSON object to stdout.
-# Every field degrades gracefully to "unknown" when the required tool is
-# absent — the caller must never receive a non-zero exit code due to a
+# Every field degrades gracefully to "unknown" / 0 when the required tool
+# is absent — the caller must never receive a non-zero exit code due to a
 # missing optional tool.
 #
 # Usage:
@@ -19,9 +19,23 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 cmd_exists() { command -v "$1" &>/dev/null; }
 
-json_string() {
-  # Escape a value for embedding in a JSON string literal.
-  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+# Sanitise a string for safe embedding inside a JSON double-quoted value:
+#   1. Strip ANSI/VT escape sequences (e.g. colour codes from bluetoothctl)
+#   2. Strip carriage-returns, newlines, tabs
+#   3. Escape backslashes, then double-quotes
+clean() {
+  printf '%s' "$1" \
+    | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' \
+    | tr -d '\r\n\t' \
+    | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+# Ensure a value that will be used as a JSON *number* is a plain integer.
+# Returns 0 if the value is empty or non-numeric.
+safe_int() {
+  local v="$1"
+  v=$(printf '%s' "$v" | tr -d '\r\n\t ' | grep -o '^[0-9]*' || true)
+  printf '%s' "${v:-0}"
 }
 
 # ---------------------------------------------------------------------------
@@ -35,90 +49,84 @@ compute_capability="unknown"
 if cmd_exists nvidia-smi; then
   gpu_vendor="nvidia"
   gpu_model=$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null \
-    | head -n1 \
-    | tr -d '\r' \
-    || echo "unknown")
+    | head -n1 | tr -d '\r\n' || echo "unknown")
   cuda_driver=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader \
-    2>/dev/null \
-    | head -n1 \
-    | tr -d '\r' \
-    || echo "unknown")
-  # compute capability (major.minor) — requires nvidia-smi ≥ 520
+    2>/dev/null | head -n1 | tr -d '\r\n' || echo "unknown")
   compute_capability=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader \
-    2>/dev/null \
-    | head -n1 \
-    | tr -d '\r' \
-    || echo "unknown")
+    2>/dev/null | head -n1 | tr -d '\r\n' || echo "unknown")
 elif cmd_exists rocm-smi; then
   gpu_vendor="amd"
   gpu_model=$(rocm-smi --showproductname 2>/dev/null \
-    | grep -i 'GPU\[' \
-    | head -n1 \
-    | sed 's/.*: //' \
-    | tr -d '\r' \
-    || echo "unknown")
+    | grep -i 'GPU\[' | head -n1 \
+    | sed 's/.*: //' | tr -d '\r\n' || echo "unknown")
 fi
 
 # ---------------------------------------------------------------------------
-# Bluetooth / BlueZ detection (critical for Athena BLE 5.3 check)
+# Bluetooth / BlueZ detection
 # ---------------------------------------------------------------------------
 bluetooth_adapter="none"
 bluez_version="unknown"
 
 if cmd_exists hciconfig; then
-  bluetooth_adapter=$(hciconfig 2>/dev/null \
-    | grep -i 'BD Address' \
-    | head -n1 \
-    | awk '{print $3}' \
-    || echo "none")
-  [ -z "$bluetooth_adapter" ] && bluetooth_adapter="none"
+  _bt=$(hciconfig 2>/dev/null \
+    | grep -i 'BD Address' | head -n1 \
+    | awk '{print $3}' | tr -d '\r\n' || true)
+  [ -n "$_bt" ] && bluetooth_adapter="$_bt"
 fi
 
 if cmd_exists bluetoothctl; then
-  # Try to get first adapter name from bluetoothctl list
-  bt_name=$(bluetoothctl list 2>/dev/null \
+  # --no-color suppresses ANSI codes; filter out [NEW]/[CHG] event lines
+  # that bluetoothctl emits on some systems before the Controller list
+  _bt_name=$(bluetoothctl --no-color list 2>/dev/null \
+    | grep -v '^\[' \
+    | grep -i 'Controller' \
     | head -n1 \
-    | sed 's/Controller [0-9A-F:]* //' \
-    | tr -d '\r' \
-    || echo "")
-  [ -n "$bt_name" ] && bluetooth_adapter="$bt_name"
+    | sed 's/Controller[[:space:]][0-9A-Fa-f:]*[[:space:]]*//' \
+    | tr -d '\r\n' \
+    || true)
+  if [ -n "$_bt_name" ]; then
+    bluetooth_adapter="$_bt_name"
+  elif [ "$bluetooth_adapter" = "none" ] && cmd_exists hciconfig; then
+    # Fall back: if any hci device exists at all, mark adapter as present
+    _hci=$(hciconfig 2>/dev/null | grep '^hci' | head -n1 | cut -d: -f1 || true)
+    [ -n "$_hci" ] && bluetooth_adapter="$_hci"
+  fi
 fi
 
 if cmd_exists bluetoothd; then
   bluez_version=$(bluetoothd --version 2>/dev/null \
-    | tr -d '\r' \
-    || echo "unknown")
+    | tr -d '\r\n' || echo "unknown")
 fi
 
 # ---------------------------------------------------------------------------
 # RAM (GB, integer floor)
 # ---------------------------------------------------------------------------
-ram_gb="unknown"
+ram_gb=0
 if [ -f /proc/meminfo ]; then
-  ram_kb=$(grep -i '^MemTotal:' /proc/meminfo | awk '{print $2}' || echo "0")
-  ram_gb=$(( ram_kb / 1024 / 1024 ))
+  _ram_kb=$(grep -i '^MemTotal:' /proc/meminfo | awk '{print $2}' || echo "0")
+  _ram_kb=$(safe_int "$_ram_kb")
+  ram_gb=$(( _ram_kb / 1024 / 1024 ))
 fi
 
 # ---------------------------------------------------------------------------
 # CPU cores
 # ---------------------------------------------------------------------------
-cpu_cores="unknown"
+cpu_cores=0
 if cmd_exists nproc; then
-  cpu_cores=$(nproc --all 2>/dev/null || echo "unknown")
+  cpu_cores=$(safe_int "$(nproc --all 2>/dev/null || echo 0)")
 elif [ -f /proc/cpuinfo ]; then
-  cpu_cores=$(grep -c '^processor' /proc/cpuinfo || echo "unknown")
+  cpu_cores=$(grep -c '^processor' /proc/cpuinfo || echo 0)
 fi
 
 # ---------------------------------------------------------------------------
 # Free disk space (GB, integer floor, on the filesystem hosting $HOME)
 # ---------------------------------------------------------------------------
-disk_free_gb="unknown"
+disk_free_gb=0
 if cmd_exists df; then
-  disk_free_kb=$(df --block-size=1K "$HOME" 2>/dev/null \
-    | tail -n1 \
-    | awk '{print $4}' \
-    || echo "0")
-  disk_free_gb=$(( disk_free_kb / 1024 / 1024 ))
+  _dk=$(df --block-size=1K "$HOME" 2>/dev/null \
+    | tail -n1 | awk '{print $4}' || echo "0")
+  _dk=$(safe_int "$_dk")
+  disk_free_gb=$(( _dk / 1024 / 1024 ))
 fi
 
 # ---------------------------------------------------------------------------
@@ -127,25 +135,23 @@ fi
 podman_version="unknown"
 if cmd_exists podman; then
   podman_version=$(podman --version 2>/dev/null \
-    | awk '{print $NF}' \
-    | tr -d '\r' \
-    || echo "unknown")
+    | awk '{print $NF}' | tr -d '\r\n' || echo "unknown")
 fi
 
 # ---------------------------------------------------------------------------
-# Emit JSON
+# Emit JSON  (all string values pass through clean())
 # ---------------------------------------------------------------------------
 cat <<EOF
 {
-  "gpu_vendor": "$(json_string "$gpu_vendor")",
-  "gpu_model": "$(json_string "$gpu_model")",
-  "cuda_driver": "$(json_string "$cuda_driver")",
-  "compute_capability": "$(json_string "$compute_capability")",
-  "bluetooth_adapter": "$(json_string "$bluetooth_adapter")",
-  "bluez_version": "$(json_string "$bluez_version")",
+  "gpu_vendor": "$(clean "$gpu_vendor")",
+  "gpu_model": "$(clean "$gpu_model")",
+  "cuda_driver": "$(clean "$cuda_driver")",
+  "compute_capability": "$(clean "$compute_capability")",
+  "bluetooth_adapter": "$(clean "$bluetooth_adapter")",
+  "bluez_version": "$(clean "$bluez_version")",
   "ram_gb": $ram_gb,
   "cpu_cores": $cpu_cores,
   "disk_free_gb": $disk_free_gb,
-  "podman_version": "$(json_string "$podman_version")"
+  "podman_version": "$(clean "$podman_version")"
 }
 EOF
