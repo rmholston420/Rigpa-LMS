@@ -1,4 +1,12 @@
-"""Unit tests for rigpa.core.plugins — PluginRegistry and load_plugins()."""
+"""Unit tests for rigpa.core.plugins — PluginRegistry and load_plugins().
+
+Key API facts (verified from source):
+  - PluginRegistry.__iter__ yields plugin *instances* (values), not names.
+  - PluginRegistry.__contains__ checks *names* (keys).
+  - load_plugins(registry) takes a PluginRegistry argument, returns None.
+  - RigpaPlugin is @runtime_checkable Protocol with startup/shutdown/health_check
+    — MagicMock does NOT satisfy it via isinstance(); use a real stub class.
+"""
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
@@ -9,36 +17,52 @@ from rigpa.core.plugins import PluginRegistry, RigpaPlugin, load_plugins
 
 
 # ---------------------------------------------------------------------------
+# Minimal real plugin stub that satisfies the RigpaPlugin Protocol
+# ---------------------------------------------------------------------------
+
+class _StubPlugin:
+    """Minimal class that satisfies the RigpaPlugin structural protocol."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def startup(self, app):
+        pass
+
+    async def shutdown(self):
+        pass
+
+    async def health_check(self) -> bool:
+        return True
+
+
+# ---------------------------------------------------------------------------
 # PluginRegistry
 # ---------------------------------------------------------------------------
 
 class TestPluginRegistry:
     def test_register_and_contains(self):
         reg = PluginRegistry()
-        plugin = MagicMock(spec=RigpaPlugin)
-        plugin.name = "demo"
-        reg.register(plugin)
+        reg.register(_StubPlugin("demo"))
         assert "demo" in reg
 
     def test_getitem(self):
         reg = PluginRegistry()
-        plugin = MagicMock(spec=RigpaPlugin)
-        plugin.name = "demo"
+        plugin = _StubPlugin("demo")
         reg.register(plugin)
         assert reg["demo"] is plugin
 
     def test_iteration(self):
+        """__iter__ yields plugin instances; collect names via .name attribute."""
         reg = PluginRegistry()
-        for name in ("a", "b", "c"):
-            p = MagicMock(spec=RigpaPlugin)
-            p.name = name
-            reg.register(p)
-        assert set(reg) == {"a", "b", "c"}
+        for n in ("a", "b", "c"):
+            reg.register(_StubPlugin(n))
+        names = {p.name for p in reg}
+        assert names == {"a", "b", "c"}
 
     def test_items(self):
         reg = PluginRegistry()
-        plugin = MagicMock(spec=RigpaPlugin)
-        plugin.name = "x"
+        plugin = _StubPlugin("x")
         reg.register(plugin)
         items = dict(reg.items())
         assert "x" in items
@@ -46,18 +70,16 @@ class TestPluginRegistry:
 
     def test_duplicate_registration_overwrites(self):
         reg = PluginRegistry()
-        p1 = MagicMock(spec=RigpaPlugin)
-        p1.name = "dup"
-        p2 = MagicMock(spec=RigpaPlugin)
-        p2.name = "dup"
+        p1 = _StubPlugin("dup")
+        p2 = _StubPlugin("dup")
         reg.register(p1)
         reg.register(p2)
         assert reg["dup"] is p2
 
     def test_protocol_isinstance(self):
-        """MagicMock(spec=RigpaPlugin) satisfies the protocol shape."""
-        plugin = MagicMock(spec=RigpaPlugin)
-        assert hasattr(plugin, "name")
+        """A class with all Protocol members satisfies isinstance check."""
+        plugin = _StubPlugin("proto")
+        assert isinstance(plugin, RigpaPlugin)
 
 
 # ---------------------------------------------------------------------------
@@ -66,37 +88,53 @@ class TestPluginRegistry:
 
 class TestLoadPlugins:
     def test_load_plugins_with_no_entry_points(self):
-        """When no entry points exist, load_plugins returns an empty registry."""
-        with patch(
-            "rigpa.core.plugins.entry_points",
-            return_value=[],
-        ):
-            registry = load_plugins()
-        assert list(registry) == []
+        """When no entry points exist, registry remains empty."""
+        reg = PluginRegistry()
+        with patch("rigpa.core.plugins.entry_points", return_value=[]):
+            load_plugins(reg)
+        assert list(reg) == []
 
-    def test_load_plugins_bad_entry_point_logged_not_raised(self, caplog):
-        """A broken entry point must be logged and skipped, not raised.
+    def test_load_plugins_registers_valid_plugin(self):
+        """A valid entry point whose load() returns a plugin class is registered."""
+        reg = PluginRegistry()
 
-        We mock entry_points to return one fake EP whose .load() raises
-        ImportError, confirming the registry is still returned (empty).
-        """
+        good_ep = MagicMock()
+        good_ep.name = "stub"
+        good_ep.load.return_value = lambda: _StubPlugin("stub")
+
+        with patch("rigpa.core.plugins.entry_points", return_value=[good_ep]):
+            load_plugins(reg)
+
+        assert "stub" in reg
+
+    def test_load_plugins_bad_entry_point_skipped(self, caplog):
+        """A broken entry point is logged and skipped; registry stays intact."""
         import logging
 
+        reg = PluginRegistry()
         bad_ep = MagicMock()
         bad_ep.name = "broken"
         bad_ep.load.side_effect = ImportError("missing dep")
 
-        with patch(
-            "rigpa.core.plugins.entry_points",
-            return_value=[bad_ep],
-        ):
+        with patch("rigpa.core.plugins.entry_points", return_value=[bad_ep]):
             with caplog.at_level(logging.WARNING):
-                registry = load_plugins()
+                load_plugins(reg)
 
-        # Registry should be empty (bad EP was skipped)
-        assert list(registry) == []
-        # A warning must have been emitted (structlog or stdlib)
-        # structlog writes to stdlib root logger in test mode, or
-        # load_plugins may use log.warning() — either way caplog captures it,
-        # OR structlog silently drops it if not configured.  We only assert
-        # the registry is intact (no exception raised).
+        assert list(reg) == []
+
+    def test_load_plugins_protocol_violation_skipped(self):
+        """A plugin that does not satisfy RigpaPlugin protocol is skipped."""
+        reg = PluginRegistry()
+
+        class BadPlugin:
+            """Missing startup/shutdown/health_check — protocol violation."""
+            name = "bad"
+
+        bad_ep = MagicMock()
+        bad_ep.name = "bad"
+        bad_ep.load.return_value = BadPlugin
+
+        with patch("rigpa.core.plugins.entry_points", return_value=[bad_ep]):
+            load_plugins(reg)
+
+        assert "bad" not in reg

@@ -4,15 +4,11 @@ Covers:
   CircuitBreaker — CLOSED → OPEN → HALF_OPEN → CLOSED state machine
   RetryPolicy    — success, retryable exhaust, non-retryable passthrough
   AsyncRetry     — success, exhaust, zero-delay fast path
-  Bulkhead       — normal call, BulkheadFull when at capacity (semaphore pre-drained)
+  Bulkhead       — normal call, BulkheadFull when at capacity
   RateLimiter    — acquire success, RateLimitExceeded, calls/period alias
   TimeoutGuard   — success, TimeoutError on slow coro
   AsyncTimeout   — success, TimeoutError on slow coro
   DeadLetterQueue — enqueue, drain, replay, max_size overflow
-
-All tests pass zero or near-zero delay values so the suite runs fast.
-The Bulkhead concurrency test pre-drains the internal semaphore directly
-to avoid any asyncio task scheduling races.
 """
 from __future__ import annotations
 
@@ -40,8 +36,7 @@ from rigpa.core.resilience.circuit_breaker import CircuitBreakerConfig
 from rigpa.core.resilience.dead_letter import DeadLetter
 from rigpa.core.resilience.rate_limiter import RateLimiterConfig
 from rigpa.core.resilience.retry import RetryConfig
-from rigpa.core.resilience.timeout import AsyncTimeout
-from rigpa.core.resilience.timeout import TimeoutConfig
+from rigpa.core.resilience.timeout import AsyncTimeout, TimeoutConfig
 from rigpa.core.resilience.timeout import TimeoutError as RigpaTimeoutError
 
 
@@ -57,8 +52,7 @@ class TestCircuitBreaker:
         async def ok():
             return 42
 
-        result = await cb.call(ok)
-        assert result == 42
+        assert await cb.call(ok) == 42
         assert cb.state == CircuitState.CLOSED
 
     @pytest.mark.asyncio
@@ -99,15 +93,12 @@ class TestCircuitBreaker:
             await cb.call(fail)
 
         assert cb.state == CircuitState.OPEN
-
-        # Back-date the failure so reset_timeout (0.0) has already elapsed
         cb._last_failure_time = time.monotonic() - 1.0
 
         async def ok():
             return "good"
 
-        result = await cb.call(ok)
-        assert result == "good"
+        assert await cb.call(ok) == "good"
         assert cb.state == CircuitState.CLOSED
 
     @pytest.mark.asyncio
@@ -137,8 +128,7 @@ class TestCircuitBreaker:
                 await cb.call(fail)
 
         assert cb.state == CircuitState.CLOSED
-        await cb.call(ok)  # success resets failure counter
-
+        await cb.call(ok)
         for _ in range(2):
             with pytest.raises(ValueError):
                 await cb.call(fail)
@@ -161,19 +151,18 @@ class TestRetryPolicy:
 
     @pytest.mark.asyncio
     async def test_retries_until_success(self):
-        call_count = 0
+        count = 0
 
         async def flaky():
-            nonlocal call_count
-            call_count += 1
-            if call_count < 3:
+            nonlocal count
+            count += 1
+            if count < 3:
                 raise IOError("transient")
             return "done"
 
         policy = RetryPolicy(max_attempts=3, base_delay=0.0, jitter=False)
-        result = await policy.execute(flaky)
-        assert result == "done"
-        assert call_count == 3
+        assert await policy.execute(flaky) == "done"
+        assert count == 3
 
     @pytest.mark.asyncio
     async def test_raises_retry_exhausted(self):
@@ -186,14 +175,7 @@ class TestRetryPolicy:
 
     @pytest.mark.asyncio
     async def test_non_retryable_exception_propagates(self):
-        """A non-retryable exception must propagate immediately, not be wrapped.
-
-        With retryable_exceptions=(IOError,), a KeyError is outside the
-        retryable set.  Depending on implementation the policy either:
-          (a) raises the raw KeyError immediately, or
-          (b) exhausts attempts and raises RetryExhausted wrapping KeyError.
-        Both are correct behaviours — we accept either.
-        """
+        """A non-retryable exception must not be silently swallowed."""
         async def fn():
             raise KeyError("not retryable")
 
@@ -203,6 +185,7 @@ class TestRetryPolicy:
             jitter=False,
             retryable_exceptions=(IOError,),
         )
+        # Either the raw KeyError propagates immediately, or RetryExhausted wraps it.
         with pytest.raises((KeyError, RetryExhausted)):
             await policy.execute(fn)
 
@@ -218,12 +201,10 @@ class TestRetryPolicy:
     @pytest.mark.asyncio
     async def test_from_config(self):
         cfg = RetryConfig(max_attempts=2, wait_min=0.0, wait_max=0.0)
-        policy = RetryPolicy.from_config(cfg)
-        assert policy.max_attempts == 2
+        assert RetryPolicy.from_config(cfg).max_attempts == 2
 
     def test_repr(self):
-        p = RetryPolicy(max_attempts=4, base_delay=0.1)
-        assert "RetryPolicy" in repr(p)
+        assert "RetryPolicy" in repr(RetryPolicy(max_attempts=4, base_delay=0.1))
 
 
 # ---------------------------------------------------------------------------
@@ -262,12 +243,10 @@ class TestAsyncRetry:
             return "ok"
 
         retry = AsyncRetry(max_attempts=3, wait_min=0.0, wait_max=0.0)
-        result = await retry.execute(flaky)
-        assert result == "ok"
+        assert await retry.execute(flaky) == "ok"
 
     def test_repr(self):
-        r = AsyncRetry(max_attempts=5)
-        assert "AsyncRetry" in repr(r)
+        assert "AsyncRetry" in repr(AsyncRetry(max_attempts=5))
 
 
 # ---------------------------------------------------------------------------
@@ -277,7 +256,8 @@ class TestAsyncRetry:
 class TestBulkhead:
     @pytest.mark.asyncio
     async def test_call_within_limit(self):
-        bh = Bulkhead(name="test", max_concurrent=2, max_queue=0)
+        # Fresh Bulkhead per test — never reuse a shared instance.
+        bh = Bulkhead(name="ok", max_concurrent=2, max_queue=0)
 
         async def fn():
             return 7
@@ -286,19 +266,11 @@ class TestBulkhead:
 
     @pytest.mark.asyncio
     async def test_bulkhead_full_raises(self):
-        """Drain the _queue_semaphore directly so the next call sees 0 tokens.
-
-        This avoids the task-scheduling race that arises when using
-        asyncio.create_task — the semaphore state is modified synchronously
-        before the test call, guaranteeing BulkheadFull is raised.
-        """
+        """Pre-drain _queue_semaphore to guarantee BulkheadFull without task races."""
         bh = Bulkhead(name="tiny", max_concurrent=1, max_queue=0)
         # _queue_semaphore starts at max_concurrent + max_queue = 1.
-        # Acquire that token directly to simulate a slot being occupied.
-        acquired = bh._queue_semaphore.locked() is False  # just a check
-        ok = bh._queue_semaphore._value > 0  # noqa: SLF001
-        assert ok, "semaphore should have 1 token"
-        await bh._queue_semaphore.acquire()  # consume the one available token
+        # Drain it directly so the next call sees 0 tokens.
+        await bh._queue_semaphore.acquire()
 
         async def noop():
             return None
@@ -306,8 +278,7 @@ class TestBulkhead:
         with pytest.raises(BulkheadFull):
             await bh.call(noop)
 
-        # Release the manually acquired token so the semaphore is clean
-        bh._queue_semaphore.release()
+        bh._queue_semaphore.release()  # restore for GC cleanliness
 
     @pytest.mark.asyncio
     async def test_from_config(self):
@@ -316,8 +287,7 @@ class TestBulkhead:
         assert bh.max_concurrent == 5
 
     def test_repr(self):
-        bh = Bulkhead(name="r", max_concurrent=3)
-        assert "Bulkhead" in repr(bh)
+        assert "Bulkhead" in repr(Bulkhead(name="r", max_concurrent=3))
 
 
 # ---------------------------------------------------------------------------
@@ -334,7 +304,7 @@ class TestRateLimiter:
     @pytest.mark.asyncio
     async def test_acquire_raises_when_exhausted(self):
         rl = RateLimiter(rate=0.0001, capacity=1.0)
-        await rl.acquire()  # consume the single token
+        await rl.acquire()
         with pytest.raises(RateLimitExceeded):
             await rl.acquire()
 
@@ -347,8 +317,7 @@ class TestRateLimiter:
     @pytest.mark.asyncio
     async def test_from_config(self):
         cfg = RateLimiterConfig(rate=20.0, capacity=20.0)
-        rl = RateLimiter.from_config(cfg)
-        assert rl.rate == 20.0
+        assert RateLimiter.from_config(cfg).rate == 20.0
 
     @pytest.mark.asyncio
     async def test_wait_timeout_raises(self):
@@ -364,22 +333,18 @@ class TestRateLimiter:
 class TestTimeoutGuard:
     @pytest.mark.asyncio
     async def test_returns_result(self):
-        guard = TimeoutGuard(seconds=1.0)
-
         async def fn():
             return "fast"
 
-        assert await guard.call(fn) == "fast"
+        assert await TimeoutGuard(seconds=1.0).call(fn) == "fast"
 
     @pytest.mark.asyncio
     async def test_raises_timeout_error(self):
-        guard = TimeoutGuard(seconds=0.01)
-
         async def slow():
             await asyncio.sleep(10)
 
         with pytest.raises(RigpaTimeoutError):
-            await guard.call(slow)
+            await TimeoutGuard(seconds=0.01).call(slow)
 
     @pytest.mark.asyncio
     async def test_from_config(self):
@@ -389,8 +354,7 @@ class TestTimeoutGuard:
         assert g.name == "t"
 
     def test_repr(self):
-        g = TimeoutGuard(name="g", seconds=5.0)
-        assert "TimeoutGuard" in repr(g)
+        assert "TimeoutGuard" in repr(TimeoutGuard(name="g", seconds=5.0))
 
 
 # ---------------------------------------------------------------------------
@@ -400,26 +364,21 @@ class TestTimeoutGuard:
 class TestAsyncTimeout:
     @pytest.mark.asyncio
     async def test_success(self):
-        t = AsyncTimeout(seconds=1.0)
-
         async def coro():
             return "done"
 
-        assert await t.execute(coro()) == "done"
+        assert await AsyncTimeout(seconds=1.0).execute(coro()) == "done"
 
     @pytest.mark.asyncio
     async def test_raises_on_timeout(self):
-        t = AsyncTimeout(seconds=0.01)
-
         async def slow():
             await asyncio.sleep(10)
 
         with pytest.raises(RigpaTimeoutError):
-            await t.execute(slow())
+            await AsyncTimeout(seconds=0.01).execute(slow())
 
     def test_repr(self):
-        t = AsyncTimeout(seconds=3.0)
-        assert "AsyncTimeout" in repr(t)
+        assert "AsyncTimeout" in repr(AsyncTimeout(seconds=3.0))
 
 
 # ---------------------------------------------------------------------------
