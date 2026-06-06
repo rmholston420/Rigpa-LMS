@@ -7,7 +7,7 @@ running goals via an asyncio.Queue.
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Coroutine, Dict, Optional
 
 import structlog
 
@@ -26,14 +26,23 @@ class GoalSupervisor:
         self,
         goal_id: str,
         executor: Any,
+        handler: Callable[..., Coroutine[Any, Any, Any]],
+        context: Any,
     ) -> None:
-        """Submit a goal for background execution."""
+        """Submit a goal for background execution.
+
+        *handler* and *context* are forwarded to ``executor.execute(handler, context)``
+        so the task created here carries all the information it needs.
+        """
         if goal_id in self._tasks and not self._tasks[goal_id].done():
             log.warning("goal_already_running", goal_id=goal_id)
             return
 
         self._executors[goal_id] = executor
-        task = asyncio.create_task(executor.execute(), name=f"goal-{goal_id}")
+        task = asyncio.create_task(
+            executor.execute(handler, context),
+            name=f"goal-{goal_id}",
+        )
         self._tasks[goal_id] = task
         await self._queue.put({"event": "submitted", "goal_id": goal_id})
         log.info("goal_submitted", goal_id=goal_id)
@@ -41,8 +50,9 @@ class GoalSupervisor:
         task.add_done_callback(lambda t: self._on_done(goal_id, t))
 
     def _on_done(self, goal_id: str, task: asyncio.Task) -> None:
-        if task.exception():
-            log.error("goal_task_exception", goal_id=goal_id, error=str(task.exception()))
+        exc = task.exception() if not task.cancelled() else None
+        if exc:
+            log.error("goal_task_exception", goal_id=goal_id, error=str(exc))
         self._executors.pop(goal_id, None)
         self._tasks.pop(goal_id, None)
 

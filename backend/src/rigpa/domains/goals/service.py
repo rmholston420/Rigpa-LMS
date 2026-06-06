@@ -7,14 +7,15 @@ row immediately.
 """
 from __future__ import annotations
 
+import uuid as _uuid
 from typing import List, Optional
 
 import structlog
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rigpa.domains.goals.executor import ExecutionContext, GoalExecutor, get_executor
+from rigpa.domains.goals.executor import ExecutionContext, get_executor
 from rigpa.domains.goals.models import Goal, GoalStep
 from rigpa.domains.goals.schemas import (
     GoalCreate,
@@ -123,23 +124,20 @@ async def start_execution(
     if goal.status == GoalStatus.running.value:
         raise HTTPException(status_code=409, detail="Goal is already running.")
 
-    # Build an execution context carrying the goal_id, then fire via the
-    # module-level singleton executor.  The old v2 pattern
-    # ``GoalExecutor(goal_id=..., session=...)`` is not the v3 API.
-    import uuid as _uuid
     ctx = ExecutionContext(
         goal_id=_uuid.UUID(goal_id),
         parameters={"user_id": user_id},
     )
 
-    async def _noop_handler(c: ExecutionContext) -> dict:  # type: ignore[return]
-        """Minimal handler: real work is dispatched by the LLM adapter layer."""
-        return {"goal_id": goal_id, "status": "dispatched"}
+    async def _dispatch_handler(c: ExecutionContext) -> dict:
+        """Minimal fire-and-forget handler; real LLM work lives in the adapter layer."""
+        return {"goal_id": str(c.goal_id), "status": "dispatched"}
 
     executor = get_executor()
-    # Fire-and-forget via supervisor; status is updated optimistically.
     supervisor = get_supervisor()
-    await supervisor.submit(goal_id, executor)
+    # Pass handler + context so supervisor.submit() can call
+    # executor.execute(handler, context) correctly.
+    await supervisor.submit(goal_id, executor, _dispatch_handler, ctx)
 
     goal.status = GoalStatus.running.value
     await session.flush()
@@ -191,7 +189,6 @@ async def list_steps(
     goal_id: str,
     session: AsyncSession,
 ) -> List[GoalStepResponse]:
-    # Verify ownership
     result = await session.execute(
         select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
     )
