@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rigpa.core.auth.dependencies import get_current_user
-from rigpa.core.db import get_session
+from rigpa.core.database import get_session
 from rigpa.domains.goals import service
 from rigpa.domains.goals.schemas import (
     GoalCreate,
