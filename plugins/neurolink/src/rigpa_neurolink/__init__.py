@@ -1,1 +1,4 @@
-"""Rigpa Neurolink plugin — Muse S / Muse Athena EEG hardware abstraction."""
+"""rigpa_neurolink — EEG neurolink plugin for Rigpa-v3."""
+from rigpa_neurolink.plugin import NeuroLinkPlugin
+
+__all__ = ["NeuroLinkPlugin"]
