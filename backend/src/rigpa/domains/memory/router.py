@@ -21,13 +21,13 @@ async def store_memory(
     return await service.store(UUID(user_id), payload)
 
 
-@router.get("/query", response_model=list[schemas.MemoryResponse])
+@router.post("/query", response_model=schemas.MemoryQueryResponse)
 async def query_memories(
-    q: str,
-    limit: int = 10,
+    payload: schemas.MemoryQueryRequest,
     user_id: str = Depends(get_current_user_id),
-) -> list[schemas.MemoryResponse]:
-    return await service.query(UUID(user_id), q, limit)
+) -> schemas.MemoryQueryResponse:
+    results = await service.query(UUID(user_id), payload.query, payload.limit)
+    return schemas.MemoryQueryResponse(results=results)
 
 
 @router.post("/link", status_code=204)

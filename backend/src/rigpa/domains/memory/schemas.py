@@ -3,19 +3,34 @@ rigpa.domains.memory.schemas — Pydantic v2 models for memory domain.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import BaseModel
 
 
-class MemoryStoreRequest(BaseModel):
+# ---------------------------------------------------------------------------
+# Store
+# ---------------------------------------------------------------------------
+
+class MemoryCreate(BaseModel):
     content: str
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: dict[str, Any] | None = None
 
 
-class MemoryStoreResponse(BaseModel):
+class MemoryResponse(BaseModel):
     memory_id: str
+    content: str | None = None
+    metadata: dict[str, Any] | None = None
 
+
+# Aliases for backwards compat with service layer
+MemoryStoreRequest = MemoryCreate
+MemoryStoreResponse = MemoryResponse
+
+
+# ---------------------------------------------------------------------------
+# Query
+# ---------------------------------------------------------------------------
 
 class MemoryQueryRequest(BaseModel):
     query: str
@@ -23,15 +38,31 @@ class MemoryQueryRequest(BaseModel):
 
 
 class MemoryQueryResponse(BaseModel):
-    results: List[Dict[str, Any]]
+    results: list[dict[str, Any]]
 
 
-class MemoryLinkRequest(BaseModel):
+# ---------------------------------------------------------------------------
+# Link
+# ---------------------------------------------------------------------------
+
+class MemoryLink(BaseModel):
     source_id: str
     target_id: str
     relationship: str = "RELATED_TO"
 
 
-class MemoryGraphResponse(BaseModel):
-    nodes: List[Dict[str, Any]]
-    relationships: List[Dict[str, Any]]
+# Alias
+MemoryLinkRequest = MemoryLink
+
+
+# ---------------------------------------------------------------------------
+# Graph
+# ---------------------------------------------------------------------------
+
+class MemoryGraph(BaseModel):
+    nodes: list[dict[str, Any]]
+    relationships: list[dict[str, Any]]
+
+
+# Alias
+MemoryGraphResponse = MemoryGraph
