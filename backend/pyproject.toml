@@ -39,11 +39,6 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/rigpa"]
 
-[tool.uv]
-# Use Python 3.13 on Ubuntu 25.10 questing (ships 3.13, not 3.12).
-# uv will auto-download 3.12 if 3.13 is unavailable, or use whichever is present.
-python = ">=3.12"
-
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
