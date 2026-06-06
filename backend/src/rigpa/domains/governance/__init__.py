@@ -1,1 +1,1 @@
-"""Governance domain: system-wide policies, feature flags, rate limits."""
+"""rigpa.domains.governance — VSM & permissions bounded context."""

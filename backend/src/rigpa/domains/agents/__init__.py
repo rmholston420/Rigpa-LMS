@@ -1,1 +1,1 @@
-"""Agents domain: AI agent definitions, tool registries, run history."""
+"""rigpa.domains.agents — agent registry bounded context."""

@@ -1,1 +1,1 @@
-"""Magi domain: multi-agent governance intelligence (meta-reasoning)."""
+"""rigpa.domains.magi — Multi-Agent Deliberation (MAGI council) bounded context."""
