@@ -24,6 +24,12 @@ class RateLimitExceeded(Exception):
         super().__init__(f"Rate limit exceeded: {calls} calls per {period}s")
 
 
+# Error-suffixed alias so both names work:
+#   from rigpa.core.resilience.rate_limiter import RateLimitExceeded
+#   from rigpa.core.resilience.rate_limiter import RateLimitExceededError
+RateLimitExceededError = RateLimitExceeded
+
+
 class RateLimiter:
     """
     Async sliding-window rate limiter.

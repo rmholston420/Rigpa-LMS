@@ -36,6 +36,12 @@ class CircuitBreakerOpen(Exception):
         super().__init__(f"Circuit '{name}' is OPEN. Retry after {retry_after:.1f}s.")
 
 
+# Error-suffixed alias so both names work:
+#   from rigpa.core.resilience.circuit_breaker import CircuitBreakerOpen
+#   from rigpa.core.resilience.circuit_breaker import CircuitBreakerOpenError
+CircuitBreakerOpenError = CircuitBreakerOpen
+
+
 class CircuitBreaker:
     """
     Async circuit breaker.
