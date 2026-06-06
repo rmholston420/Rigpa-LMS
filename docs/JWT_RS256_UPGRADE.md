@@ -1,88 +1,76 @@
 # JWT RS256 Upgrade Guide
 
-Rigpa ships with **HS256** (HMAC-SHA256) as the default JWT algorithm.  
-HS256 uses a single shared secret — acceptable for single-machine deployments.
+> **Status:** Production readiness documentation for multi-machine Rigpa-v3 deployments.
+> Default dev configuration uses HS256 with a symmetric secret. Upgrade to RS256 before any
+> multi-node or public-facing deployment.
 
-For **production multi-machine deployments** (e.g., separate API servers and
-background workers), upgrade to **RS256** (RSA-SHA256). RS256 uses an asymmetric
-keypair: the private key signs tokens on the issuing machine only; the public key
-verifies tokens on any consuming machine without ever exposing the signing secret.
+## Why RS256 over HS256
 
----
+| | HS256 | RS256 |
+|---|---|---|  
+| Key type | Symmetric (shared secret) | Asymmetric (RSA keypair) |
+| Verification | Every machine needs the secret | Only public key needed to verify |
+| Issuance | Any machine with the secret can issue tokens | Only the machine with the private key can issue |
+| Risk if key leaks | Full compromise on all machines | Only issuer compromised |
+| Production suitability | Single-machine / dev only | Required for multi-machine / public |
 
-## Generate the RSA Keypair
-
-Run these commands **once** on the issuing machine (e.g., the auth service host):
+## Generating the RSA Keypair
 
 ```bash
-# Generate a 4096-bit RSA private key
+# Generate 4096-bit RSA private key
 openssl genrsa -out private.pem 4096
 
-# Derive the public key
+# Extract the public key
 openssl rsa -in private.pem -pubout -out public.pem
 ```
 
-> Both files are listed in `.gitignore` (`*.pem`) — never commit them.
+Store `private.pem` **only on the issuing machine** (the Rigpa backend that signs tokens).
+Distribute `public.pem` to all consuming machines (API gateways, worker nodes, etc.).
 
----
+## Configuring Rigpa-v3
 
-## Configure Rigpa
-
-In your `.env` file on the **issuing machine**:
-
-```env
-JWT_ALGORITHM=RS256
-# Paste the full PEM including header/footer, using \n for newlines:
-SECRET_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
-```
-
-On each **consuming machine** (workers, read-only services):
-
-```env
-JWT_ALGORITHM=RS256
-SECRET_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
-```
-
-> `rigpa.core.auth.jwt` uses `settings.secret_key` as the signing/verifying
-> key. The `python-jose` library automatically detects RSA PEM format.
-
----
-
-## Key Security Rules
-
-| Rule | Rationale |
-|---|---|
-| Store `private.pem` **only** on the issuing machine | Exposure of the private key allows arbitrary token forgery |
-| Distribute `public.pem` freely to consuming services | Public key cannot be used to forge tokens |
-| Never commit either PEM file to git | Add `*.pem` to `.gitignore` (already done in Layer 8) |
-| Rotate keys annually or after suspected compromise | Standard PKI hygiene |
-| Use 4096-bit keys | 2048-bit is the minimum; 4096 provides long-term headroom |
-
----
-
-## Rotation Procedure
-
-1. Generate a new keypair (`private2.pem` / `public2.pem`).
-2. Deploy `public2.pem` to all consuming machines.
-3. Update `private.pem` on the issuing machine and restart it.
-4. Old tokens (signed with the previous key) will begin rejecting immediately —
-   plan a brief maintenance window or implement a key-ID (`kid`) header for
-   zero-downtime rotation.
-
----
-
-## Verify the Configuration
+In `.env` on the **issuing machine**:
 
 ```bash
-# Confirm the active algorithm at runtime
-uv run python -c "from rigpa.core.config import settings; print(settings.jwt_algorithm)"
-
-# Test encode/decode round-trip
-uv run python - <<'EOF'
-from rigpa.core.auth.jwt import create_access_token, decode_access_token
-token = create_access_token("test-user")
-payload = decode_access_token(token)
-assert payload["sub"] == "test-user"
-print("JWT round-trip OK:", payload)
-EOF
+JWT_ALGORITHM=RS256
+JWT_PRIVATE_KEY_PATH=/run/secrets/rigpa_jwt_private.pem
+JWT_PUBLIC_KEY_PATH=/run/secrets/rigpa_jwt_public.pem
+# Remove JWT_SECRET_KEY when using RS256
 ```
+
+On **verifying-only machines** (no token issuance):
+
+```bash
+JWT_ALGORITHM=RS256
+JWT_PUBLIC_KEY_PATH=/run/secrets/rigpa_jwt_public.pem
+# Never set JWT_PRIVATE_KEY_PATH on verifier-only nodes
+```
+
+## Podman Secrets Integration
+
+```bash
+# Create Podman secret for the private key (issuer machine only)
+podman secret create rigpa_jwt_private private.pem
+
+# Reference in Quadlet .container file
+[Container]
+Secret=rigpa_jwt_private,type=mount,target=/run/secrets/rigpa_jwt_private.pem
+```
+
+## Key Rotation
+
+1. Generate a new keypair with a new `kid` (key ID).
+2. Deploy the new public key alongside the old one (support both `kid` values).
+3. Begin issuing tokens with the new private key.
+4. After all old tokens expire (or `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` passes), remove the old public key.
+5. Update `JWT_PRIVATE_KEY_PATH` to the new key.
+
+## Security Checklist
+
+- [ ] `private.pem` is **never committed to git** (`.gitignore` covers `*.pem`)
+- [ ] `private.pem` is **never in a container image layer**
+- [ ] `public.pem` is safe to distribute and store in version control if needed
+- [ ] Token expiry (`JWT_ACCESS_TOKEN_EXPIRE_MINUTES`) is set to `≤15` minutes in production
+- [ ] Refresh tokens use separate long-lived asymmetric keys
+- [ ] `JWT_ALGORITHM=RS256` is set in production `.env`
+- [ ] Dev `.env.template` uses `HS256` with a placeholder secret (never a real key)

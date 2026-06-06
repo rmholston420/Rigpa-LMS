@@ -1,50 +1,42 @@
-# Generated test/coverage artifacts
-backend/coverage*.json
-backend/coverage*.txt
-backend/test_run_output.txt
-backend/test_errors*.txt
-backend/test_errors_digest*.txt
-backend/*.patch
-
-# ── Layer 8: v2 dead-code patterns (never re-add) ───────────────────────────
-# v2 stub routers
-routers/priorityqueue.py
-routers/tektos_*.py
-
-# v2 tektos duplicates
-tektos/hook_engine.py
-tektos/tektos_simulation_router.py
-tektos/tektos_context_loader.py
-tektos/git_ops.py
-
-# v2 legacy docs
-BUGFIX_LOG.md
-Memories.md
-
-# Build artifacts
-backend/dist/
-backend/.venv/
-**/__pycache__/
-**/*.pyc
-*.egg-info/
-.eggs/
-
-# Runtime data
-.env
-*.env.local
-lsl_api.cfg.local
-
-# Podman/container volumes
-volumes/
-
-# Python packaging
-dist/
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
 build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+.venv/
+venv/
+env/
+.env.local
 
 # uv
+.uv/
 uv.lock
-!backend/uv.lock
-!plugins/neurolink/uv.lock
+
+# Coverage / test artifacts
+.coverage
+.coverage.*
+coverage*.json
+coverage*.txt
+coverage*.xml
+htmlcov/
+.pytest_cache/
+test_run_output.txt
+test_errors*.txt
+
+# Patch files
+*.patch
+rigpa-round2-partial.patch
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
 
 # IDE
 .idea/
@@ -56,10 +48,36 @@ uv.lock
 .DS_Store
 Thumbs.db
 
-# Pytest
-.pytest_cache/
-.coverage
-htmlcov/
-
-# RSA keys — never commit
+# Secrets / keys
 *.pem
+*.key
+*.p12
+*.pfx
+.env
+!.env.template
+
+# Dead v2 code patterns (prevent re-addition)
+routers/priorityqueue.py
+routers/tektos_*.py
+tektos/hook_engine.py
+tektos/tektos_simulation_router.py
+tektos/tektos_context_loader.py
+tektos/git_ops.py
+BUGFIX_LOG.md
+Memories.md
+
+# Container / podman
+.podman/
+*.container.override
+
+# Logs
+*.log
+logs/
+
+# Node (frontend)
+node_modules/
+.next/
+dist/
+
+# Alembic
+alembic/versions/__pycache__/

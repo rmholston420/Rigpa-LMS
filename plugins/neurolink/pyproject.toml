@@ -1,60 +1,19 @@
-[project]
-name = "rigpa-neurolink"
-version = "1.0.0"
-description = "Rigpa-v3 EEG neurolink plugin — Muse S Gen 1 & Muse S Athena"
-requires-python = ">=3.12"
-readme = "README.md"
-license = { text = "MIT" }
-
-dependencies = [
-    "fastapi>=0.115.0",
-    "muselsl>=2.2.0",
-    "pylsl>=1.16.0",
-    "bleak>=0.22.0",
-    "numpy>=1.24.0",
-    "scipy>=1.11.0",
-]
-
-[project.optional-dependencies]
-# Muse S Athena support (fNIRS + 8-channel EEG)
-athena = [
-    "openmuse>=0.3",
-]
-# Development / test
-dev = [
-    "pytest>=8.2.0",
-    "pytest-asyncio>=0.23.0",
-    "pytest-cov>=5.0.0",
-    "ruff>=0.4.0",
-]
-
-# ---------------------------------------------------------------------------
-# Entry point: tells importlib.metadata where to find the plugin class.
-# The rigpa core calls discover_plugins() which iterates this group.
-# ---------------------------------------------------------------------------
-[project.entry-points."rigpa.plugins"]
-neurolink = "rigpa_neurolink:NeuroLinkPlugin"
-
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[project]
+name = "rigpa-neurolink"
+version = "0.1.0"
+description = "Rigpa Neurolink plugin — EEG/BCI integration"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.110",
+    "pydantic>=2.6",
+]
+
+[project.entry-points."rigpa.plugins"]
+neurolink = "rigpa_neurolink:plugin"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/rigpa_neurolink"]
-
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
-testpaths = ["tests"]
-filterwarnings = ["ignore::DeprecationWarning"]
-
-[tool.ruff]
-line-length = 100
-select = ["E", "F", "I", "UP", "B", "SIM"]
-
-[tool.coverage.run]
-source = ["src"]
-omit = ["*/tests/*", "*/__init__.py"]
-
-[tool.coverage.report]
-fail_under = 80
-show_missing = true

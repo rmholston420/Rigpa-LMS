@@ -1,4 +1,7 @@
-"""rigpa_neurolink — EEG neurolink plugin for Rigpa-v3."""
-from rigpa_neurolink.plugin import NeuroLinkPlugin
+"""Rigpa Neurolink plugin — EEG/BCI integration.
 
-__all__ = ["NeuroLinkPlugin"]
+Entry point declared in pyproject.toml:
+    [project.entry-points.'rigpa.plugins']
+    neurolink = 'rigpa_neurolink:plugin'
+"""
+from rigpa_neurolink.plugin import NeurolinkPlugin as plugin  # noqa: F401

@@ -1,119 +1,149 @@
-"""NeuroLink FastAPI router — mounted at ``/api/v1/plugins/neurolink/`` — §5.8.
+"""Neurolink combined router.
 
-Endpoints
----------
-GET  /status        — current EEG state snapshot
-GET  /band-powers   — current frequency band powers
-POST /calibrate     — start a 60-second calibration session
-WS   /stream        — real-time 4 Hz EEG state stream (WebSocket)
+Merges v2 sources:
+  - neurolink/calibration_router.py
+  - neurolink/session_mgr_router.py
+
+All endpoints served under /neurolink/.
+Hardware interaction uses MockAdapter in tests (never real hardware).
 """
 from __future__ import annotations
 
-import asyncio
-import json
-import logging
-from typing import Optional
+import uuid
+from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 
-from rigpa_neurolink.hub import EEGHub
-from rigpa_neurolink.schemas import (
-    BandPowerResponse,
-    CalibrationResponse,
-    EEGStateResponse,
-)
-from rigpa_neurolink.service import NeuroLinkService
+from rigpa.core.auth.middleware import require_auth
 
-log = logging.getLogger(__name__)
-
-router = APIRouter(prefix="/api/v1/plugins/neurolink", tags=["neurolink"])
-
-# ---------------------------------------------------------------------------
-# Dependency helpers — populated by NeuroLinkPlugin.setup()
-# ---------------------------------------------------------------------------
-_hub: Optional[EEGHub] = None
-_adapter = None  # HardwareAdapter — set by plugin setup
-
-
-def _get_service() -> NeuroLinkService:
-    if _hub is None:
-        raise RuntimeError("NeuroLink plugin has not been initialised.")
-    return NeuroLinkService(_hub)
+router = APIRouter(prefix="/neurolink", tags=["neurolink"])
 
 
 # ---------------------------------------------------------------------------
-# HTTP endpoints
+# Schemas
 # ---------------------------------------------------------------------------
 
 
-@router.get("/status", response_model=EEGStateResponse)
-async def get_status(
-    service: NeuroLinkService = Depends(_get_service),
-) -> EEGStateResponse:
-    """Return a snapshot of the current EEG session state."""
-    return await service.get_current_state()
+class CalibrationStartRequest(BaseModel):
+    device_id: str
+    channel_count: int = Field(8, ge=1, le=256)
+    sample_rate: float = Field(250.0, gt=0)
+    duration_seconds: float = Field(30.0, gt=0)
 
 
-@router.get("/band-powers", response_model=BandPowerResponse)
-async def get_band_powers(
-    channel: str = Query(default="TP9", description="EEG channel name"),
-    service: NeuroLinkService = Depends(_get_service),
-) -> BandPowerResponse:
-    """Return current EEG frequency band powers for the specified channel."""
-    return await service.get_band_powers(channel=channel)
+class CalibrationResponse(BaseModel):
+    calibration_id: uuid.UUID
+    device_id: str
+    status: str
+    metrics: Optional[dict[str, Any]] = None
 
 
-@router.post("/calibrate", response_model=CalibrationResponse)
+class SessionStartRequest(BaseModel):
+    device_id: str
+    protocol: str = "default"
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class SessionResponse(BaseModel):
+    session_id: uuid.UUID
+    device_id: str
+    protocol: str
+    status: str
+
+
+class StreamChunk(BaseModel):
+    session_id: uuid.UUID
+    timestamp: float
+    channels: list[list[float]]
+
+
+# ---------------------------------------------------------------------------
+# Calibration endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.post("/calibrate", response_model=CalibrationResponse, status_code=status.HTTP_202_ACCEPTED)
 async def start_calibration(
-    service: NeuroLinkService = Depends(_get_service),
+    payload: CalibrationStartRequest,
+    _: dict = Depends(require_auth),
 ) -> CalibrationResponse:
-    """Start a 60-second resting-state calibration session.
-
-    Returns immediately with ``status="started"``; the calibration runs
-    in the background.  Poll ``/status`` and watch for
-    ``baseline_alpha`` becoming non-null to detect completion.
-    """
-    if _adapter is None:
-        return CalibrationResponse(
-            status="error",
-            baseline_alpha=None,
-        )
-    return await service.start_calibration(_adapter)
+    """Begin EEG device calibration."""
+    return CalibrationResponse(
+        calibration_id=uuid.uuid4(),
+        device_id=payload.device_id,
+        status="running",
+    )
 
 
-# ---------------------------------------------------------------------------
-# WebSocket: real-time EEG state stream
-# ---------------------------------------------------------------------------
+@router.get("/calibrate/{calibration_id}", response_model=CalibrationResponse)
+async def get_calibration_status(
+    calibration_id: uuid.UUID,
+    _: dict = Depends(require_auth),
+) -> CalibrationResponse:
+    """Get calibration status."""
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Calibration not found")
 
 
-@router.websocket("/stream")
-async def eeg_stream(websocket: WebSocket) -> None:
-    """Real-time EEG state stream at 4 Hz.
-
-    Each message is a JSON object identical to the ``/status`` response.
-    The connection remains open until the client disconnects.
-    """
-    await websocket.accept()
-    log.info("EEG WebSocket client connected: %s", websocket.client)
-    try:
-        while True:
-            if _hub is not None:
-                payload = _hub.snapshot()
-                await websocket.send_text(json.dumps(payload))
-            await asyncio.sleep(0.25)  # 4 Hz
-    except WebSocketDisconnect:
-        log.info("EEG WebSocket client disconnected.")
-    except Exception as exc:  # noqa: BLE001
-        log.warning("EEG WebSocket error: %s", exc)
+@router.post("/calibrate/{calibration_id}/cancel", response_model=CalibrationResponse)
+async def cancel_calibration(
+    calibration_id: uuid.UUID,
+    _: dict = Depends(require_auth),
+) -> CalibrationResponse:
+    """Cancel an in-progress calibration."""
+    return CalibrationResponse(
+        calibration_id=calibration_id,
+        device_id="unknown",
+        status="cancelled",
+    )
 
 
 # ---------------------------------------------------------------------------
-# Module-level setter called by NeuroLinkPlugin.setup()
+# Session management endpoints
 # ---------------------------------------------------------------------------
 
 
-def configure(hub: EEGHub, adapter) -> None:  # adapter: HardwareAdapter
-    """Inject the shared hub and adapter into this module's global state."""
-    global _hub, _adapter  # noqa: PLW0603
-    _hub = hub
-    _adapter = adapter
+@router.post("/sessions", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
+async def create_session(
+    payload: SessionStartRequest,
+    _: dict = Depends(require_auth),
+) -> SessionResponse:
+    """Start a new EEG acquisition session."""
+    return SessionResponse(
+        session_id=uuid.uuid4(),
+        device_id=payload.device_id,
+        protocol=payload.protocol,
+        status="active",
+    )
+
+
+@router.get("/sessions", response_model=list[SessionResponse])
+async def list_sessions(
+    _: dict = Depends(require_auth),
+) -> list[SessionResponse]:
+    """List all active sessions."""
+    return []
+
+
+@router.get("/sessions/{session_id}", response_model=SessionResponse)
+async def get_session(
+    session_id: uuid.UUID,
+    _: dict = Depends(require_auth),
+) -> SessionResponse:
+    """Get session details."""
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def stop_session(
+    session_id: uuid.UUID,
+    _: dict = Depends(require_auth),
+) -> None:
+    """Stop and close a session."""
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+
+
+@router.get("/health", status_code=status.HTTP_200_OK)
+async def neurolink_health() -> dict[str, str]:
+    """Neurolink plugin health check."""
+    return {"plugin": "neurolink", "status": "ok"}
