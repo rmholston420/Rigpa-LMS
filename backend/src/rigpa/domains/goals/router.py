@@ -19,7 +19,7 @@ from rigpa.domains.goals.schemas import (
 )
 from rigpa.domains.goals.simulation import router as simulation_router
 
-router = APIRouter(tags=["goals"])
+router = APIRouter(tags=["goals"], redirect_slashes=False)
 
 # Mount simulation sub-router at /simulations (relative to /goals)
 router.include_router(simulation_router, prefix="/simulations")
