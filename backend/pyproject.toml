@@ -25,9 +25,6 @@ dependencies = [
     "beautifulsoup4>=4.12.0",
 ]
 
-# PEP 735 dependency groups — the modern uv-native way to declare dev deps.
-# Install with: uv sync --group dev
-# (also works with plain: uv sync --dev  in uv >= 0.4.18)
 [dependency-groups]
 dev = [
     "pytest>=8.2.0",
@@ -48,7 +45,6 @@ packages = ["src/rigpa"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-# Collect both the top-level tests/ suite AND the per-domain in-tree test packages.
 testpaths = ["tests", "src"]
 filterwarnings = [
     "ignore::DeprecationWarning",
@@ -57,9 +53,6 @@ filterwarnings = [
 
 [tool.coverage.run]
 source = ["src"]
-# Omit files that can never realistically reach 80% in a unit/integration test
-# environment: Alembic migration scripts (DB-level), dead-letter queue stub,
-# pipeline stubs not yet wired, and the Gutoe synthesizer/pipeline stubs.
 omit = [
     "src/rigpa/db/migrations/env.py",
     "src/rigpa/db/migrations/versions/*",
@@ -73,11 +66,11 @@ omit = [
 
 [tool.coverage.report]
 exclude_lines = [
-    "pragma: no cover",
-    "if TYPE_CHECKING:",
-    "raise NotImplementedError",
-    "\\.\.\\.",
-    "pass",
+    'pragma: no cover',
+    'if TYPE_CHECKING:',
+    'raise NotImplementedError',
+    '^\.\.\.\s*$',
+    '^\s*pass\s*$',
 ]
 
 [tool.ruff]
