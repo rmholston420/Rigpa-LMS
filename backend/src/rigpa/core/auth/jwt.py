@@ -6,7 +6,6 @@ RS256  (production multi-machine): asymmetric — private.pem signs,
        public.pem verifies on consuming services.
 
 NEVER hand-roll JWT parsing.  All operations go through jose.jwt.
-See docs/JWT_RS256_UPGRADE.md for RS256 production setup.
 """
 from __future__ import annotations
 
@@ -33,12 +32,13 @@ class TokenExpiredError(TokenError):
 
 
 def _signing_key() -> str:
-    """Return the active signing/verifying key.
+    """Return the active signing key.
 
     For HS256  → secret_key string.
     For RS256  → private key PEM (sign) or public key PEM (verify).
-    The key content must be set in the .env SECRET_KEY variable.
-    See docs/JWT_RS256_UPGRADE.md for RS256 production setup.
+    The caller is responsible for passing the right key type.
+    In this module we always sign with secret_key, which must be set to
+    the PEM content when JWT_ALGORITHM=RS256.
     """
     return settings.secret_key
 

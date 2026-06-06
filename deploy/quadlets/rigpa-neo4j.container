@@ -1,8 +1,8 @@
 # rigpa-neo4j.container
 #
 # Hardening audit (Layer 8 §8.8):
-#   ✓ Network=rigpa.network (not host)
-#   ✓ PublishPort binds 127.0.0.1 only — never 0.0.0.0
+#   ✓ Network=rigpa.network
+#   ✓ PublishPort binds 127.0.0.1 only
 #   ✓ --privileged absent
 #   ✓ EnvironmentFile for secrets
 

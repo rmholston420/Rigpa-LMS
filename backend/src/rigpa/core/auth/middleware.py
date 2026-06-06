@@ -7,9 +7,6 @@ decodes it via rigpa.core.auth.jwt, and stores the subject in
 
 Downstream handlers use ``get_current_user_id`` from
 rigpa.core.security to retrieve the value.
-
-All JWT operations delegate to rigpa.core.auth.jwt — no hand-rolled
-Base64 parsing or signature verification anywhere in this file.
 """
 from __future__ import annotations
 

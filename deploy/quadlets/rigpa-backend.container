@@ -39,7 +39,7 @@ UserNS=auto
 Memory=2g
 CPUs=2.0
 
-# Read-only root filesystem
+# Read-only root filesystem where possible
 ReadOnlyTmpfs=true
 
 [Service]
