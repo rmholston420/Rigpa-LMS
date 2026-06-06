@@ -1,7 +1,8 @@
 """Unit tests for the plugin discovery and registry subsystem.
 
 Tests verify:
-- ``discover_plugins()`` returns a list (empty is fine when no entry points installed).
+- ``discover_plugins(registry)`` populates a PluginRegistry (empty is fine
+  when no entry points are installed in the test environment).
 - ``PluginRegistry`` correctly registers, retrieves, and rejects duplicates.
 """
 from __future__ import annotations
@@ -15,15 +16,21 @@ from rigpa.plugins.registry import PluginRegistry
 
 
 def test_discover_plugins_returns_list():
-    """discover_plugins() must always return a list, even if no plugins are installed."""
-    plugins = discover_plugins()
-    assert isinstance(plugins, list)
+    """discover_plugins(registry) must populate registry.all() with a list.
+
+    In the test environment no rigpa.plugins entry points are installed,
+    so the result will be an empty list — that is correct and expected.
+    """
+    registry = PluginRegistry()
+    discover_plugins(registry)
+    assert isinstance(registry.all(), list)
 
 
 def test_discover_plugins_elements_have_name():
-    """Every discovered plugin object must expose a 'name' attribute."""
-    plugins = discover_plugins()
-    for plugin in plugins:
+    """Every plugin registered by discover_plugins must expose a 'name' attribute."""
+    registry = PluginRegistry()
+    discover_plugins(registry)
+    for plugin in registry.all():
         assert hasattr(plugin, "name"), f"Plugin {plugin!r} missing 'name' attribute"
 
 
