@@ -16,6 +16,23 @@ def _base_url() -> str:
     return str(settings.searxng_base_url).rstrip("/")
 
 
+class SearXNGClient:
+    """Class interface for SearXNG search."""
+
+    async def search(
+        self,
+        query: str,
+        engines: list[str] | None = None,
+        num_results: int = 10,
+        language: str = "en",
+    ) -> SearchResponse:
+        return await search(query, engines=engines, num_results=num_results, language=language)
+
+
+# ---------------------------------------------------------------------------
+# Module-level implementation
+# ---------------------------------------------------------------------------
+
 async def search(
     query: str,
     engines: list[str] | None = None,
