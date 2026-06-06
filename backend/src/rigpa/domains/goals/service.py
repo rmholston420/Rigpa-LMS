@@ -3,12 +3,13 @@ rigpa.domains.goals.service — Goal CRUD and execution orchestration.
 """
 from __future__ import annotations
 
+import asyncio
 from typing import List, Optional
 
 import structlog
 from fastapi import HTTPException
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rigpa.domains.goals.executor import ExecutionContext, get_executor
 from rigpa.domains.goals.models import Goal, GoalStep
@@ -105,6 +106,54 @@ async def delete_goal(
     await session.commit()
 
 
+async def _run_and_persist(
+    goal_id: str,
+    ctx: ExecutionContext,
+    session_factory: async_sessionmaker,
+) -> None:
+    """Background task: run executor, write steps + final status to DB."""
+    executor = get_executor()
+    result = await executor.run(ctx)
+
+    async with session_factory() as bg_session:
+        db_result = await bg_session.execute(
+            select(Goal).where(Goal.id == goal_id)
+        )
+        goal = db_result.scalars().first()
+        if not goal:
+            log.warning("goal_missing_on_completion", goal_id=goal_id)
+            return
+
+        if result.success:
+            goal.status = GoalStatus.completed.value
+            goal.result_json = result.output
+            # Write a single completion step
+            step = GoalStep(
+                goal_id=goal_id,
+                step_number=1,
+                title="Execution complete",
+                description=str(result.output),
+                status="completed",
+            )
+            bg_session.add(step)
+            log.info("goal_completed", goal_id=goal_id)
+        else:
+            goal.status = GoalStatus.failed.value
+            goal.result_json = {"error": result.error}
+            step = GoalStep(
+                goal_id=goal_id,
+                step_number=1,
+                title="Execution failed",
+                description=str(result.error),
+                status="failed",
+            )
+            bg_session.add(step)
+            log.error("goal_failed", goal_id=goal_id, error=result.error)
+
+        await bg_session.flush()
+        await bg_session.commit()
+
+
 async def start_execution(
     user_id: str,
     goal_id: str,
@@ -124,9 +173,16 @@ async def start_execution(
         payload={"user_id": user_id, "goal_id": str(goal_id)},
     )
 
-    executor = get_executor()
+    # Get the session factory from the bound engine so the background
+    # task can open its own connection after the request completes.
+    from rigpa.core.database import get_session_factory
+    session_factory = get_session_factory()
+
     supervisor = get_supervisor()
-    await supervisor.submit(goal_id, executor, ctx)
+    await supervisor.submit(
+        goal_id,
+        _run_and_persist(goal_id, ctx, session_factory),
+    )
 
     goal.status = GoalStatus.running.value
     await session.flush()
