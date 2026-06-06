@@ -9,7 +9,9 @@ os.environ directly in application code.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Any
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,33 +22,53 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    # ── Application ────────────────────────────────────────────────────────
+    # ── Application ────────────────────────────────────────────────────────────
     rigpa_env: str = "development"
     secret_key: str = "dev-secret-change-me"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
     rigpa_cors_origins: list[str] = ["http://localhost:5173"]
 
-    # ── Databases ──────────────────────────────────────────────────────────
+    @field_validator("rigpa_cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, v: Any) -> list[str]:
+        """Accept JSON array OR comma-separated string.
+
+        .env can contain either:
+            RIGPA_CORS_ORIGINS=["http://localhost:5173","http://localhost:3000"]
+            RIGPA_CORS_ORIGINS=http://localhost:5173,http://localhost:3000
+        Both are normalised to list[str].
+        """
+        if isinstance(v, list):
+            return v
+        if isinstance(v, str):
+            v = v.strip()
+            if v.startswith("["):
+                import json
+                return json.loads(v)
+            # Comma-separated
+            return [origin.strip() for origin in v.split(",") if origin.strip()]
+        return v
+
+    # ── Databases ─────────────────────────────────────────────────────────────
     database_url: str = "sqlite+aiosqlite:///./rigpa-dev.db"
     qdrant_url: str = "http://127.0.0.1:6333"
     neo4j_uri: str = "bolt://127.0.0.1:7687"
     neo4j_password: str = "rigpa-dev"
     redis_url: str = "redis://127.0.0.1:6379"
 
-    # ── LLM / Ollama ───────────────────────────────────────────────────────
+    # ── LLM / Ollama ─────────────────────────────────────────────────────────
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_default_model: str = "llama3.2:3b"
     ollama_gpu: bool = False
 
-    # ── Neurolink plugin ───────────────────────────────────────────────────
+    # ── Neurolink plugin ──────────────────────────────────────────────────────
     rigpa_plugin_neurolink_enabled: bool = False
     rigpa_plugin_neurolink_hardware: bool = False
     rigpa_plugin_neurolink_device: str = "muse_s"
     rigpa_plugin_neurolink_connection: str = "ble"
 
-    # ── Convenience properties ─────────────────────────────────────────────
-
+    # ── Convenience properties ────────────────────────────────────────────────────
     @property
     def neurolink_enabled(self) -> bool:
         return self.rigpa_plugin_neurolink_enabled
