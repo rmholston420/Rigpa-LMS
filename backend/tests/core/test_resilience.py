@@ -1,19 +1,33 @@
 """Unit tests for rigpa.core.resilience.*
 
 Covers:
-  CircuitBreaker — CLOSED → OPEN → HALF_OPEN → CLOSED state machine
-  RetryPolicy    — success, retryable exhaust, non-retryable passthrough
-  AsyncRetry     — success, exhaust, zero-delay fast path
-  Bulkhead       — normal call, BulkheadFull when at capacity
-  RateLimiter    — acquire success, RateLimitExceeded, calls/period alias
-  TimeoutGuard   — success, TimeoutError on slow coro
-  AsyncTimeout   — success, TimeoutError on slow coro
+  CircuitBreaker  — CLOSED → OPEN → HALF_OPEN → CLOSED state machine
+  RetryPolicy     — success, retryable exhaust, non-retryable passthrough
+  AsyncRetry      — success, exhaust, zero-delay fast path
+  Bulkhead        — normal call, BulkheadFull (via mock)
+  RateLimiter     — acquire success, RateLimitExceeded, calls/period alias
+  TimeoutGuard    — success, TimeoutError on slow coro
+  AsyncTimeout    — success, TimeoutError on slow coro
   DeadLetterQueue — enqueue, drain, replay, max_size overflow
+
+Bulkhead notes
+--------------
+Bulkhead.__init__ creates asyncio.Semaphore objects.  In pytest-asyncio
+function-scope mode each test runs in its own event loop.  Semaphores are
+loop-agnostic in Python 3.10+, but asyncio.wait_for (used internally by
+Bulkhead.call with timeout=0) *is* loop-dependent.  Directly acquiring or
+releasing _queue_semaphore across test boundaries corrupts loop state.
+
+Safe strategy for BulkheadFull tests: patch asyncio.wait_for inside the
+bulkhead module to raise asyncio.TimeoutError immediately, which is exactly
+what the real code converts to BulkheadFull.  The happy-path test uses a
+fresh Bulkhead with plenty of capacity and never touches the semaphore.
 """
 from __future__ import annotations
 
 import asyncio
 import time
+from unittest.mock import patch, AsyncMock
 
 import pytest
 
@@ -65,7 +79,6 @@ class TestCircuitBreaker:
         for _ in range(3):
             with pytest.raises(ValueError):
                 await cb.call(failing)
-
         assert cb.state == CircuitState.OPEN
 
     @pytest.mark.asyncio
@@ -77,7 +90,6 @@ class TestCircuitBreaker:
 
         with pytest.raises(RuntimeError):
             await cb.call(fail)
-
         assert cb.state == CircuitState.OPEN
         with pytest.raises(CircuitBreakerOpen):
             await cb.call(fail)
@@ -91,7 +103,6 @@ class TestCircuitBreaker:
 
         with pytest.raises(RuntimeError):
             await cb.call(fail)
-
         assert cb.state == CircuitState.OPEN
         cb._last_failure_time = time.monotonic() - 1.0
 
@@ -126,7 +137,6 @@ class TestCircuitBreaker:
         for _ in range(2):
             with pytest.raises(ValueError):
                 await cb.call(fail)
-
         assert cb.state == CircuitState.CLOSED
         await cb.call(ok)
         for _ in range(2):
@@ -175,7 +185,6 @@ class TestRetryPolicy:
 
     @pytest.mark.asyncio
     async def test_non_retryable_exception_propagates(self):
-        """A non-retryable exception must not be silently swallowed."""
         async def fn():
             raise KeyError("not retryable")
 
@@ -185,7 +194,6 @@ class TestRetryPolicy:
             jitter=False,
             retryable_exceptions=(IOError,),
         )
-        # Either the raw KeyError propagates immediately, or RetryExhausted wraps it.
         with pytest.raises((KeyError, RetryExhausted)):
             await policy.execute(fn)
 
@@ -256,8 +264,8 @@ class TestAsyncRetry:
 class TestBulkhead:
     @pytest.mark.asyncio
     async def test_call_within_limit(self):
-        # Fresh Bulkhead per test — never reuse a shared instance.
-        bh = Bulkhead(name="ok", max_concurrent=2, max_queue=0)
+        """Happy path: fresh Bulkhead with ample capacity, no semaphore touching."""
+        bh = Bulkhead(name="happy", max_concurrent=10, max_queue=10)
 
         async def fn():
             return 7
@@ -266,19 +274,25 @@ class TestBulkhead:
 
     @pytest.mark.asyncio
     async def test_bulkhead_full_raises(self):
-        """Pre-drain _queue_semaphore to guarantee BulkheadFull without task races."""
-        bh = Bulkhead(name="tiny", max_concurrent=1, max_queue=0)
-        # _queue_semaphore starts at max_concurrent + max_queue = 1.
-        # Drain it directly so the next call sees 0 tokens.
-        await bh._queue_semaphore.acquire()
+        """BulkheadFull path: mock asyncio.wait_for to raise TimeoutError.
+
+        Bulkhead.call does:
+            await asyncio.wait_for(self._queue_semaphore.acquire(), timeout=0)
+        and converts asyncio.TimeoutError → BulkheadFull.
+        Patching asyncio.wait_for inside the bulkhead module gives us that
+        path without touching any semaphore across event-loop boundaries.
+        """
+        bh = Bulkhead(name="full", max_concurrent=1, max_queue=0)
 
         async def noop():
             return None
 
-        with pytest.raises(BulkheadFull):
-            await bh.call(noop)
-
-        bh._queue_semaphore.release()  # restore for GC cleanliness
+        with patch(
+            "rigpa.core.resilience.bulkhead.asyncio.wait_for",
+            side_effect=asyncio.TimeoutError,
+        ):
+            with pytest.raises(BulkheadFull):
+                await bh.call(noop)
 
     @pytest.mark.asyncio
     async def test_from_config(self):

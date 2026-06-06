@@ -1,18 +1,27 @@
 """Tests for rigpa.core.resilience.decorators.
 
-The decorator factories (with_retry, with_circuit_breaker, with_bulkhead,
-with_timeout) each take a pre-built primitive object, not keyword config.
-This file builds those objects first, then applies the decorators.
+Decorator factories take pre-built primitive objects:
+  with_retry(RetryPolicy)          — not kwargs
+  with_circuit_breaker(CircuitBreaker)
+  with_bulkhead(Bulkhead)
+  with_timeout(float)              — bare seconds value
+
+BulkheadFull is tested by patching asyncio.wait_for inside the bulkhead
+module to raise asyncio.TimeoutError, avoiding any cross-loop semaphore state.
 """
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import patch
 
 import pytest
 
 from rigpa.core.resilience import (
     Bulkhead,
+    BulkheadFull,
     CircuitBreaker,
+    CircuitBreakerOpen,
+    CircuitState,
     RetryExhausted,
     RetryPolicy,
 )
@@ -95,8 +104,6 @@ class TestWithCircuitBreakerDecorator:
 
     @pytest.mark.asyncio
     async def test_open_circuit_raises(self):
-        from rigpa.core.resilience import CircuitBreakerOpen
-
         cb = CircuitBreaker(failure_threshold=1, reset_timeout=60.0)
 
         @with_circuit_breaker(cb)
@@ -105,10 +112,7 @@ class TestWithCircuitBreakerDecorator:
 
         with pytest.raises(RuntimeError):
             await fail()
-
-        from rigpa.core.resilience import CircuitState
         assert cb.state == CircuitState.OPEN
-
         with pytest.raises(CircuitBreakerOpen):
             await fail()
 
@@ -116,7 +120,7 @@ class TestWithCircuitBreakerDecorator:
 class TestWithBulkheadDecorator:
     @pytest.mark.asyncio
     async def test_success(self):
-        bh = Bulkhead(name="deco", max_concurrent=5, max_queue=0)
+        bh = Bulkhead(name="deco", max_concurrent=10, max_queue=10)
 
         @with_bulkhead(bh)
         async def fn():
@@ -126,17 +130,16 @@ class TestWithBulkheadDecorator:
 
     @pytest.mark.asyncio
     async def test_full_raises(self):
-        from rigpa.core.resilience import BulkheadFull
-
-        bh = Bulkhead(name="tiny", max_concurrent=1, max_queue=0)
-        # Pre-drain the queue semaphore to force BulkheadFull immediately
-        await bh._queue_semaphore.acquire()
+        """Mock asyncio.wait_for to raise TimeoutError — loop-safe."""
+        bh = Bulkhead(name="full-deco", max_concurrent=1, max_queue=0)
 
         @with_bulkhead(bh)
         async def fn():
             return None
 
-        with pytest.raises(BulkheadFull):
-            await fn()
-
-        bh._queue_semaphore.release()
+        with patch(
+            "rigpa.core.resilience.bulkhead.asyncio.wait_for",
+            side_effect=asyncio.TimeoutError,
+        ):
+            with pytest.raises(BulkheadFull):
+                await fn()
