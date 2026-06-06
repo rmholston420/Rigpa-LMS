@@ -75,10 +75,9 @@ class HypothesisVerifier:
             f"reasoning (str), contradictions (list[str]), supporting_evidence (list[str])."
         )
         client = get_llm_client()
-        parsed: dict[str, Any]
         try:
             llm_output: str = await client.generate(prompt=prompt)
-            parsed = _extract_json(llm_output)
+            parsed: dict[str, Any] = _extract_json(llm_output)
             if not parsed:
                 raise ValueError("empty JSON")
         except Exception:

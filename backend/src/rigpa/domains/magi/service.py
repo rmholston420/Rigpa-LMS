@@ -119,9 +119,8 @@ class MAGIService:
         prompt = (
             f"{persona}\n\nContext: {context}\n\nQuestion: {question}\n\nYour evaluation:"
         )
-        agent_response: str
         try:
-            agent_response = await client.generate(
+            agent_response: str = await client.generate(
                 prompt=prompt, model=settings.ollama_default_model
             )
         except Exception as exc:
@@ -147,12 +146,11 @@ class MAGIService:
             f"3. Confidence level: high, medium, or low\n"
             f'Format as JSON: {{"synthesis": ..., "decision": ..., "confidence": ...}}'
         )
-        parsed: dict[str, Any]
         try:
             llm_output: str = await client.generate(
                 prompt=prompt, model=settings.ollama_default_model
             )
-            parsed = _extract_json(llm_output)
+            parsed: dict[str, Any] = _extract_json(llm_output)
             if not parsed:
                 raise ValueError("empty JSON")
         except Exception:
