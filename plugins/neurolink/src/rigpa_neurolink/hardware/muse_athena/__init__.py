@@ -1,1 +1,1 @@
-"""Muse Athena hardware adapter."""
+"""Muse S Athena hardware adapters."""
