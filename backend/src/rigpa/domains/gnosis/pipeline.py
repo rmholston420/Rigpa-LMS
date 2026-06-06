@@ -22,7 +22,6 @@ from rigpa.domains.gnosis.schemas import ResearchJob, ResearchStatus
 
 log = structlog.get_logger(__name__)
 
-# In-process job store (replace with Redis/DB for multi-worker)
 _jobs: Dict[str, ResearchJob] = {}
 
 
@@ -50,9 +49,9 @@ async def _decompose(question: str) -> List[str]:
         f"Break the following research question into 3-5 focused sub-questions.\n"
         f"Return ONLY a JSON array of strings.\nQuestion: {question}"
     )
-    raw: str = await client.generate(prompt=prompt, model=settings.ollama_default_model)
-    result = _extract_json_array(raw)
-    return result if result else [question]
+    llm_output: str = await client.generate(prompt=prompt, model=settings.ollama_default_model)
+    sub_qs = _extract_json_array(llm_output)
+    return sub_qs if sub_qs else [question]
 
 
 async def _search_one(sub_q: str) -> List[Dict[str, Any]]:
@@ -83,12 +82,11 @@ async def _synthesize(question: str, search_results: List[Dict[str, Any]]) -> st
         f"Given the following research snippets, write a comprehensive synthesis "
         f"answering: {question}\n\nSnippets:\n{snippets}"
     )
-    result: str = await client.generate(prompt=prompt, model=settings.ollama_default_model)
-    return result
+    synthesis_text: str = await client.generate(prompt=prompt, model=settings.ollama_default_model)
+    return synthesis_text
 
 
 async def _verify(synthesis: str, user_id: str) -> List[str]:
-    """Return list of verified claim strings (basic keyword check vs memory)."""
     from rigpa.domains.memory.service import MemoryService
     svc = MemoryService()
     memories = await svc.query_memories(user_id=user_id, query=synthesis[:200], limit=5)
@@ -110,23 +108,18 @@ async def run_research_pipeline(
     try:
         job.status = ResearchStatus.running
 
-        # Stage 1: Decompose
         sub_questions = await _decompose(question)
         job.sub_questions = sub_questions
 
-        # Stage 2: Search in parallel
         search_results_nested = await asyncio.gather(*[_search_one(q) for q in sub_questions])
         all_results = [r for sub in search_results_nested for r in sub]
 
-        # Stage 3: Synthesize
         synthesis = await _synthesize(question, all_results)
         job.synthesis = synthesis
 
-        # Stage 4: Verify
         verified = await _verify(synthesis, user_id)
         job.verified_claims = verified
 
-        # Stage 5: Store
         if store_to_memory:
             from rigpa.domains.memory.service import MemoryService
             svc = MemoryService()

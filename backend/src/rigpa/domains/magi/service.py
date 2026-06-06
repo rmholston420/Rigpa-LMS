@@ -1,10 +1,5 @@
 """
 rigpa.domains.magi.service — MAGIService: 3-agent council deliberation.
-
-The router instantiates with constructor injection:
-    svc = MAGIService(session)
-    await svc.deliberate_and_persist(question, context, user_id)
-    await svc.get_deliberation(deliberation_id)
 """
 from __future__ import annotations
 
@@ -44,7 +39,7 @@ AGENT_PERSONAS = {
 
 
 def _extract_json(raw: str) -> dict[str, Any]:
-    """Extract first JSON object from *raw* (a ``str``, not a dict)."""
+    """Extract first JSON object from *raw* (a plain ``str``)."""
     try:
         start = raw.index("{")
         end = raw.rindex("}") + 1
@@ -57,15 +52,12 @@ class MAGIService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    # ── Public router-facing methods ────────────────────────────────────────────────
-
     async def deliberate_and_persist(
         self,
         question: str,
         context: Dict[str, Any],
         user_id: uuid.UUID,
     ) -> MAGIDecisionResponse:
-        """Run the three-agent deliberation, persist to DB, return response."""
         results: list[AgentVote] = list(
             await asyncio.gather(
                 self._run_agent("Caspar", question, context),
@@ -95,7 +87,6 @@ class MAGIService:
         self,
         deliberation_id: uuid.UUID,
     ) -> MAGIDecisionResponse:
-        """Fetch a persisted deliberation by ID."""
         result = await self.session.execute(
             select(Deliberation).where(Deliberation.id == str(deliberation_id))
         )
@@ -107,8 +98,6 @@ class MAGIService:
             )
         return MAGIDecisionResponse.model_validate(delib)
 
-    # ── Legacy method (kept for backward compat) ────────────────────────────────────
-
     async def deliberate(
         self,
         question: str,
@@ -116,12 +105,9 @@ class MAGIService:
         user_id: str,
         session: AsyncSession | None = None,
     ) -> MAGIDecisionResponse:
-        """Legacy signature: passes session explicitly. Delegates to deliberate_and_persist."""
         return await self.deliberate_and_persist(
             question, context, uuid.UUID(user_id) if isinstance(user_id, str) else user_id
         )
-
-    # ── Private helpers ───────────────────────────────────────────────────────────────
 
     async def _run_agent(
         self, name: str, question: str, context: Dict[str, Any]
@@ -133,15 +119,15 @@ class MAGIService:
         prompt = (
             f"{persona}\n\nContext: {context}\n\nQuestion: {question}\n\nYour evaluation:"
         )
+        agent_response: str
         try:
-            # generate() returns str
-            response: str = await client.generate(
+            agent_response = await client.generate(
                 prompt=prompt, model=settings.ollama_default_model
             )
         except Exception as exc:
             log.warning("magi_agent_failed", agent=name, error=str(exc))
-            response = f"[{name} unavailable: {exc}]"
-        return AgentVote(agent=name, response=response)
+            agent_response = f"[{name} unavailable: {exc}]"
+        return AgentVote(agent=name, response=agent_response)
 
     async def _synthesize(
         self,
@@ -161,15 +147,16 @@ class MAGIService:
             f"3. Confidence level: high, medium, or low\n"
             f'Format as JSON: {{"synthesis": ..., "decision": ..., "confidence": ...}}'
         )
+        parsed: dict[str, Any]
         try:
-            raw: str = await client.generate(
+            llm_output: str = await client.generate(
                 prompt=prompt, model=settings.ollama_default_model
             )
-            data = _extract_json(raw)
-            if not data:
+            parsed = _extract_json(llm_output)
+            if not parsed:
                 raise ValueError("empty JSON")
         except Exception:
-            data = {
+            parsed = {
                 "synthesis": votes_text,
                 "decision": "No consensus",
                 "confidence": "low",
@@ -178,7 +165,7 @@ class MAGIService:
         return MAGIDecision(
             question=question,
             votes=votes,
-            synthesis=str(data.get("synthesis", "")),
-            decision=str(data.get("decision", "")),
-            confidence=str(data.get("confidence", "low")),
+            synthesis=str(parsed.get("synthesis", "")),
+            decision=str(parsed.get("decision", "")),
+            confidence=str(parsed.get("confidence", "low")),
         )

@@ -25,17 +25,22 @@ class VerificationResult:
 
 
 def _extract_json(raw: str) -> dict[str, Any]:
-    """Extract first JSON object from *raw* string.
-
-    Works on a plain ``str`` — avoids the mypy errors that arise from calling
-    ``.index()`` / ``.rindex()`` on ``dict``.
-    """
+    """Extract first JSON object from *raw* string."""
     try:
         start = raw.index("{")
         end = raw.rindex("}") + 1
         return json.loads(raw[start:end])  # type: ignore[no-any-return]
     except (ValueError, json.JSONDecodeError):
         return {}
+
+
+_FALLBACK_DATA: dict[str, Any] = {
+    "score": 0.5,
+    "is_falsified": False,
+    "reasoning": "Heuristic fallback — LLM unavailable.",
+    "contradictions": [],
+    "supporting_evidence": [],
+}
 
 
 class HypothesisVerifier:
@@ -70,31 +75,26 @@ class HypothesisVerifier:
             f"reasoning (str), contradictions (list[str]), supporting_evidence (list[str])."
         )
         client = get_llm_client()
+        parsed: dict[str, Any]
         try:
-            raw: str = await client.generate(prompt=prompt)
-            data = _extract_json(raw)
-            if not data:
+            llm_output: str = await client.generate(prompt=prompt)
+            parsed = _extract_json(llm_output)
+            if not parsed:
                 raise ValueError("empty JSON")
         except Exception:
-            data = {
-                "score": 0.5,
-                "is_falsified": False,
-                "reasoning": "Heuristic fallback — LLM unavailable.",
-                "contradictions": [],
-                "supporting_evidence": [],
-            }
+            parsed = dict(_FALLBACK_DATA)
 
         primary_axiom_id = axioms[0].id if axioms else "none"
         return VerificationResult(
             proposition=hypothesis,
             axiom_id=primary_axiom_id,
-            passed=not data.get("is_falsified", False),
-            score=float(data.get("score", 0.5)),
-            reason=data.get("reasoning", ""),
-            is_falsified=bool(data.get("is_falsified", False)),
-            reasoning=data.get("reasoning", ""),
-            contradictions=data.get("contradictions", []),
-            supporting_evidence=data.get("supporting_evidence", []),
+            passed=not parsed.get("is_falsified", False),
+            score=float(parsed.get("score", 0.5)),
+            reason=str(parsed.get("reasoning", "")),
+            is_falsified=bool(parsed.get("is_falsified", False)),
+            reasoning=str(parsed.get("reasoning", "")),
+            contradictions=parsed.get("contradictions", []),
+            supporting_evidence=parsed.get("supporting_evidence", []),
         )
 
 
