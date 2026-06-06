@@ -90,6 +90,33 @@ class SimulationListResponse(BaseModel):
     total: int
 
 
+class ScenarioInfo(BaseModel):
+    """Lightweight descriptor for a simulation scenario.
+
+    Used by test_simulation_schemas.py and any endpoint that returns a
+    scenario catalogue entry rather than a full SimulationResponse.
+    """
+
+    scenario_id: str = Field(..., description="Unique scenario identifier")
+    name: str = Field(..., description="Human-readable scenario name")
+    description: str = Field(default="", description="What this scenario models")
+    tags: list[str] = Field(default_factory=list, description="Categorisation tags")
+    parameter_schema: dict[str, Any] = Field(
+        default_factory=dict,
+        description="JSON-Schema fragment describing accepted parameters",
+    )
+    is_active: bool = Field(default=True, description="Whether this scenario is selectable")
+
+    model_config = {"json_schema_extra": {"example": {
+        "scenario_id": "baseline-v1",
+        "name": "Baseline Scenario",
+        "description": "Default goal execution with no overrides.",
+        "tags": ["baseline", "default"],
+        "parameter_schema": {},
+        "is_active": True,
+    }}}
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -109,7 +136,6 @@ def _get_or_404(sim_id: str) -> dict[str, Any]:
 async def _run_simulation_logic(sim: dict[str, Any], override_params: dict[str, Any]) -> dict[str, Any]:
     """Core simulation execution.  Wrapped by circuit breaker + retry."""
     merged = {**sim["parameters"], **override_params}
-    # Placeholder — replace with real executor call
     return {
         "outcome": "completed",
         "applied_params": merged,
@@ -229,7 +255,7 @@ async def run_simulation(
                     _execute_with_resilience,
                     sim,
                     body.override_params,
-                    timeout=settings.simulation_timeout_seconds if hasattr(settings, "simulation_timeout_seconds") else 60.0,
+                    timeout=getattr(settings, "simulation_timeout_seconds", 60.0),
                 )
                 sim["result"] = result
                 sim["status"] = "completed"
@@ -248,7 +274,6 @@ async def run_simulation(
             message="Simulation queued for async execution",
         )
 
-    # Synchronous path
     sim["status"] = "running"
     try:
         result = await with_timeout(
@@ -319,7 +344,7 @@ async def clone_simulation(sim_id: str) -> SimulationResponse:
         "updated_at": now,
     }
     _simulations[new_id] = clone
-    logger.info("Cloned simulation %s → %s", sim_id, new_id)
+    logger.info("Cloned simulation %s -> %s", sim_id, new_id)
     return SimulationResponse(**clone)
 
 

@@ -78,3 +78,37 @@ async def retry_async(
                 )
     assert last_exc is not None
     raise last_exc
+
+
+class AsyncRetry:
+    """Callable wrapper that applies retry logic to an async function.
+
+    Equivalent to ``retry_async`` but as a reusable object with a persistent
+    policy.  Useful when the same retry configuration is applied across
+    multiple call sites.
+
+    Example::
+
+        retrier = AsyncRetry(policy=RetryPolicy(max_attempts=5, base_delay=0.1))
+        result = await retrier(my_async_fn, arg1, kwarg=val)
+    """
+
+    def __init__(self, policy: RetryPolicy | None = None) -> None:
+        self.policy = policy or RetryPolicy()
+
+    async def __call__(
+        self,
+        func: Callable[..., Awaitable[Any]],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        return await retry_async(func, *args, policy=self.policy, **kwargs)
+
+    async def run(
+        self,
+        func: Callable[..., Awaitable[Any]],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """Alias for ``__call__`` — provided for explicit call-site clarity."""
+        return await self(func, *args, **kwargs)

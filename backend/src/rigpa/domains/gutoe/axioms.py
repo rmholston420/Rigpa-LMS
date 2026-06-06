@@ -18,7 +18,10 @@ class Axiom:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-# Built-in axiom registry
+# ---------------------------------------------------------------------------
+# Public registry — canonical name
+# ---------------------------------------------------------------------------
+
 AXIOM_REGISTRY: dict[str, Axiom] = {
     "coherence": Axiom(
         id="coherence",
@@ -50,12 +53,71 @@ AXIOM_REGISTRY: dict[str, Axiom] = {
     ),
 }
 
+# Private alias — tests reference _AXIOM_REGISTRY directly to inspect registry state
+_AXIOM_REGISTRY = AXIOM_REGISTRY
+
+
+# ---------------------------------------------------------------------------
+# API
+# ---------------------------------------------------------------------------
 
 def get_axiom(axiom_id: str) -> Axiom:
+    """Return the axiom registered under *axiom_id*.
+
+    Raises:
+        KeyError: If *axiom_id* is not in the registry.
+    """
     if axiom_id not in AXIOM_REGISTRY:
         raise KeyError(f"Unknown axiom: {axiom_id!r}")
     return AXIOM_REGISTRY[axiom_id]
 
 
 def list_axioms() -> list[Axiom]:
+    """Return all registered axioms as a list."""
     return list(AXIOM_REGISTRY.values())
+
+
+def register_axiom_set(
+    axioms: dict[str, Axiom],
+    *,
+    overwrite: bool = False,
+) -> None:
+    """Register a set of axioms into the global registry.
+
+    Args:
+        axioms:    Mapping of ``axiom_id -> Axiom`` to register.
+        overwrite: If ``False`` (default), raises ``ValueError`` when a key
+                   already exists.  Set ``True`` to silently replace.
+
+    Raises:
+        ValueError: If any key already exists and *overwrite* is ``False``.
+    """
+    conflicts = set(axioms) & set(AXIOM_REGISTRY)
+    if conflicts and not overwrite:
+        raise ValueError(
+            f"Axiom IDs already registered (use overwrite=True to replace): "
+            f"{sorted(conflicts)}"
+        )
+    AXIOM_REGISTRY.update(axioms)
+
+
+def unregister_axiom(axiom_id: str) -> Axiom:
+    """Remove and return an axiom from the registry.
+
+    Raises:
+        KeyError: If *axiom_id* is not registered.
+    """
+    if axiom_id not in AXIOM_REGISTRY:
+        raise KeyError(f"Cannot unregister unknown axiom: {axiom_id!r}")
+    return AXIOM_REGISTRY.pop(axiom_id)
+
+
+__all__ = [
+    "Axiom",
+    "AXIOM_REGISTRY",
+    "_AXIOM_REGISTRY",
+    "get_axiom",
+    "list_axioms",
+    "register_axiom_set",
+    "unregister_axiom",
+]
