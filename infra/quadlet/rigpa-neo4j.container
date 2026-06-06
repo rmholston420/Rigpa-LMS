@@ -13,7 +13,7 @@ PublishPort=127.0.0.1:7474:7474
 Environment=NEO4J_PLUGINS=["apoc"]
 Environment=NEO4J_dbms_memory_heap_initial__size=512m
 Environment=NEO4J_dbms_memory_heap_max__size=1g
-EnvironmentFile=%h/Rigpa-v3/.env
+Environment=NEO4J_server_config_strict__validation_enabled=false
 
 [Service]
 Restart=on-failure
