@@ -1,48 +1,61 @@
-"""GUTOE Axiom sets — migrated from v2 gutoe_axioms.py.
+"""GUTOE axioms — migrated from v2 gutoe_axioms.py.
 
-Axioms are named constraint/rule sets applied before pipeline processing.
+Defines the foundational axioms used by the GUTOE engine and verifiers.
 """
 from __future__ import annotations
 
-import logging
+from dataclasses import dataclass, field
 from typing import Any
 
-logger = logging.getLogger(__name__)
 
-# Registry of axiom sets: name -> list of rule callables
-_AXIOM_REGISTRY: dict[str, list] = {
-    "default": [],
-    "strict": [],
-    "permissive": [],
+@dataclass
+class Axiom:
+    id: str
+    name: str
+    statement: str
+    domain: str = "universal"
+    weight: float = 1.0
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+# Built-in axiom registry
+AXIOM_REGISTRY: dict[str, Axiom] = {
+    "coherence": Axiom(
+        id="coherence",
+        name="Principle of Coherence",
+        statement="All propositions within a domain must be mutually consistent.",
+        domain="logic",
+        weight=1.0,
+    ),
+    "parsimony": Axiom(
+        id="parsimony",
+        name="Principle of Parsimony",
+        statement="Among competing hypotheses, prefer the one with fewest assumptions.",
+        domain="epistemology",
+        weight=0.9,
+    ),
+    "emergence": Axiom(
+        id="emergence",
+        name="Principle of Emergence",
+        statement="Complex behaviour arises from simple rules applied recursively.",
+        domain="systems",
+        weight=0.85,
+    ),
+    "reflexivity": Axiom(
+        id="reflexivity",
+        name="Principle of Reflexivity",
+        statement="Any complete theory must account for its own genesis.",
+        domain="meta",
+        weight=0.8,
+    ),
 }
 
 
-def register_axiom_set(name: str, rules: list) -> None:
-    """Register a named axiom set. Rules are callables accepting data dict."""
-    _AXIOM_REGISTRY[name] = rules
-    logger.debug("Registered axiom set: %s (%d rules)", name, len(rules))
+def get_axiom(axiom_id: str) -> Axiom:
+    if axiom_id not in AXIOM_REGISTRY:
+        raise KeyError(f"Unknown axiom: {axiom_id!r}")
+    return AXIOM_REGISTRY[axiom_id]
 
 
-async def apply_axiom_set(
-    name: str, data: dict[str, Any]
-) -> dict[str, Any]:
-    """Apply the named axiom set to *data*, returning transformed data."""
-    rules = _AXIOM_REGISTRY.get(name)
-    if rules is None:
-        raise ValueError(f"Unknown axiom set: '{name}'. Registered: {list(_AXIOM_REGISTRY)}")
-
-    result = dict(data)
-    for rule in rules:
-        if callable(rule):
-            import asyncio
-            if asyncio.iscoroutinefunction(rule):
-                result = await rule(result)
-            else:
-                result = rule(result)
-    logger.debug("Applied axiom set '%s' to data (%d keys)", name, len(result))
-    return result
-
-
-def list_axiom_sets() -> list[str]:
-    """Return names of all registered axiom sets."""
-    return list(_AXIOM_REGISTRY.keys())
+def list_axioms() -> list[Axiom]:
+    return list(AXIOM_REGISTRY.values())

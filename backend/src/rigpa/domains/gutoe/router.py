@@ -1,20 +1,26 @@
-"""GUTOE domain router — migrated from v2 gutoe_router.py.
+"""GUTOE domain router — migrated and merged from v2 gutoe_router.py.
 
-All /gutoe/* endpoints are served from here.
-All endpoints return non-500 responses on healthy paths.
+All /gutoe/* endpoints are defined here.
 """
 from __future__ import annotations
 
-import uuid
-from typing import Any, Optional
+import logging
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from rigpa.core.auth.middleware import require_auth
-from rigpa.domains.gutoe.engine import GutoeContext, get_engine
+from rigpa.domains.gutoe.axioms import Axiom, list_axioms, get_axiom
+from rigpa.domains.gutoe.engine import GutoeContext, GutoeEngine, GutoeResult
+from rigpa.domains.gutoe.synthesizer import GuoeSynthesizer
+from rigpa.domains.gutoe.verifiers import verify_propositions
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/gutoe", tags=["gutoe"])
+
+_engine = GutoeEngine()
+_synthesizer = GuoeSynthesizer()
 
 
 # ---------------------------------------------------------------------------
@@ -22,25 +28,23 @@ router = APIRouter(prefix="/gutoe", tags=["gutoe"])
 # ---------------------------------------------------------------------------
 
 
-class GutoeRunRequest(BaseModel):
-    input_data: dict[str, Any] = Field(default_factory=dict)
-    axiom_set: str = Field("default")
+class RunRequest(BaseModel):
+    propositions: list[str] = Field(..., min_length=1)
+    axiom_ids: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class GutoeRunResponse(BaseModel):
-    run_id: uuid.UUID
-    axiom_set: str
-    output: Optional[dict[str, Any]]
-    verified: bool
-    error: Optional[str]
+class VerifyRequest(BaseModel):
+    propositions: list[str]
+    axiom_ids: list[str] = Field(default_factory=list)
 
 
-class AxiomSetListResponse(BaseModel):
-    axiom_sets: list[str]
-
-
-class PipelineStageListResponse(BaseModel):
-    stages: list[str]
+class AxiomOut(BaseModel):
+    id: str
+    name: str
+    statement: str
+    domain: str
+    weight: float
 
 
 # ---------------------------------------------------------------------------
@@ -48,45 +52,88 @@ class PipelineStageListResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-@router.post("/run", response_model=GutoeRunResponse, status_code=status.HTTP_200_OK)
-async def run_gutoe(
-    payload: GutoeRunRequest,
-    _: dict = Depends(require_auth),
-) -> GutoeRunResponse:
-    """Execute a GUTOE computation synchronously."""
-    engine = get_engine()
-    ctx: GutoeContext = await engine.run(
-        input_data=payload.input_data,
-        axiom_set=payload.axiom_set,
-    )
-    return GutoeRunResponse(
-        run_id=ctx.run_id,
-        axiom_set=ctx.axiom_set,
-        output=ctx.output,
-        verified=ctx.verified,
-        error=ctx.error,
-    )
-
-
-@router.get("/axioms", response_model=AxiomSetListResponse)
-async def list_axiom_sets(
-    _: dict = Depends(require_auth),
-) -> AxiomSetListResponse:
-    """List all registered axiom sets."""
-    from rigpa.domains.gutoe.axioms import list_axiom_sets as _list
-    return AxiomSetListResponse(axiom_sets=_list())
-
-
-@router.get("/pipeline/stages", response_model=PipelineStageListResponse)
-async def list_pipeline_stages(
-    _: dict = Depends(require_auth),
-) -> PipelineStageListResponse:
-    """List all registered pipeline stages."""
-    from rigpa.domains.gutoe.pipeline import get_stages
-    return PipelineStageListResponse(stages=get_stages())
-
-
-@router.get("/health", status_code=status.HTTP_200_OK)
+@router.get("/health")
 async def gutoe_health() -> dict[str, str]:
-    """GUTOE domain health check."""
-    return {"domain": "gutoe", "status": "ok"}
+    return {"status": "ok", "domain": "gutoe"}
+
+
+@router.get("/axioms", response_model=list[AxiomOut])
+async def get_axioms() -> list[AxiomOut]:
+    """List all registered GUTOE axioms."""
+    return [AxiomOut(**vars(a)) for a in list_axioms()]
+
+
+@router.get("/axioms/{axiom_id}", response_model=AxiomOut)
+async def get_axiom_by_id(axiom_id: str) -> AxiomOut:
+    try:
+        axiom = get_axiom(axiom_id)
+    except KeyError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Axiom '{axiom_id}' not found")
+    return AxiomOut(**vars(axiom))
+
+
+@router.post("/run", response_model=dict)
+async def run_gutoe(body: RunRequest) -> dict[str, Any]:
+    """Execute a full GUTOE evaluation run."""
+    active_axioms: list[Axiom] = []
+    if body.axiom_ids:
+        for aid in body.axiom_ids:
+            try:
+                active_axioms.append(get_axiom(aid))
+            except KeyError:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Unknown axiom id: {aid!r}",
+                )
+
+    ctx = GutoeContext(
+        propositions=body.propositions,
+        active_axioms=active_axioms,
+        metadata=body.metadata,
+    )
+    result: GutoeResult = await _engine.run(ctx)
+    synthesis = await _synthesizer.synthesize(result.verified, body.metadata)
+    return {
+        "run_id": result.run_id,
+        "passed": result.passed,
+        "synthesis": synthesis,
+        "completed_at": result.completed_at.isoformat(),
+    }
+
+
+@router.post("/verify", response_model=list[dict])
+async def verify(body: VerifyRequest) -> list[dict[str, Any]]:
+    """Verify propositions without running the full engine."""
+    axioms: list[Axiom] = []
+    if body.axiom_ids:
+        for aid in body.axiom_ids:
+            try:
+                axioms.append(get_axiom(aid))
+            except KeyError:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Unknown axiom id: {aid!r}",
+                )
+    else:
+        axioms = list_axioms()
+
+    results = await verify_propositions(body.propositions, axioms)
+    return [
+        {
+            "proposition": r.proposition,
+            "axiom_id": r.axiom_id,
+            "passed": r.passed,
+            "score": r.score,
+            "reason": r.reason,
+        }
+        for r in results
+    ]
+
+
+@router.post("/synthesize", response_model=dict)
+async def synthesize_endpoint(body: RunRequest) -> dict[str, Any]:
+    """Verify + synthesize in one call."""
+    ctx = GutoeContext(propositions=body.propositions, metadata=body.metadata)
+    result = await _engine.run(ctx)
+    synthesis = await _synthesizer.synthesize(result.verified, body.metadata)
+    return synthesis

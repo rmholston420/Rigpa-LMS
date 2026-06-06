@@ -1,83 +1,53 @@
-"""GUTOE Engine — migrated from v2 gutoe_engine.py.
+"""GUTOE engine — migrated from v2 gutoe_engine.py.
 
-The engine coordinates pipeline execution, verification,
-and synthesis of GUTOE computations.
+Orchestrates axiom evaluation, pipeline execution, and synthesis.
 """
 from __future__ import annotations
 
 import logging
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from datetime import datetime, timezone
+from typing import Any
 
-from rigpa.core.config import settings
-from rigpa.core.resilience import CircuitBreaker, retry, RetryPolicy
+from rigpa.domains.gutoe.axioms import Axiom, list_axioms
+from rigpa.domains.gutoe.verifiers import VerificationResult, verify_propositions
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
 class GutoeContext:
-    """Execution context for a single GUTOE computation."""
+    run_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    propositions: list[str] = field(default_factory=list)
+    active_axioms: list[Axiom] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
-    run_id: uuid.UUID = field(default_factory=uuid.uuid4)
-    axiom_set: str = "default"
-    input_data: dict[str, Any] = field(default_factory=dict)
-    intermediate: dict[str, Any] = field(default_factory=dict)
-    output: Optional[dict[str, Any]] = None
-    verified: bool = False
-    error: Optional[str] = None
+
+@dataclass
+class GutoeResult:
+    run_id: str
+    verified: list[VerificationResult]
+    synthesis: dict[str, Any]
+    passed: bool
+    completed_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class GutoeEngine:
-    """Orchestrates the GUTOE pipeline.
+    """Evaluates propositions against GUTOE axioms."""
 
-    Flow: axioms -> pipeline -> synthesizer -> verifier -> output.
-    All stages are awaitable and wrapped with resilience.
-    """
+    def __init__(self, axioms: list[Axiom] | None = None) -> None:
+        self._axioms = axioms or list_axioms()
 
-    def __init__(self) -> None:
-        self._cb = CircuitBreaker(name="gutoe_engine", failure_threshold=3, reset_timeout=60.0)
-        self._retry = RetryPolicy(max_attempts=2, base_delay=0.5)
-
-    async def run(self, input_data: dict[str, Any], axiom_set: str = "default") -> GutoeContext:
-        """Execute a full GUTOE run and return the populated context."""
-        ctx = GutoeContext(input_data=input_data, axiom_set=axiom_set)
-        logger.info("GUTOE run started: run_id=%s axiom_set=%s", ctx.run_id, axiom_set)
-        try:
-            ctx.intermediate = await self._apply_axioms(ctx)
-            ctx.intermediate = await self._run_pipeline(ctx)
-            ctx.output = await self._synthesize(ctx)
-            ctx.verified = await self._verify(ctx)
-        except Exception as exc:  # noqa: BLE001
-            ctx.error = str(exc)
-            logger.exception("GUTOE run failed: %s", exc)
-        return ctx
-
-    async def _apply_axioms(self, ctx: GutoeContext) -> dict[str, Any]:
-        from rigpa.domains.gutoe.axioms import apply_axiom_set
-        return await apply_axiom_set(ctx.axiom_set, ctx.input_data)
-
-    async def _run_pipeline(self, ctx: GutoeContext) -> dict[str, Any]:
-        from rigpa.domains.gutoe.pipeline import run_pipeline
-        return await run_pipeline(ctx)
-
-    async def _synthesize(self, ctx: GutoeContext) -> dict[str, Any]:
-        from rigpa.domains.gutoe.synthesizer import synthesize
-        return await synthesize(ctx)
-
-    async def _verify(self, ctx: GutoeContext) -> bool:
-        from rigpa.domains.gutoe.verifiers import verify
-        return await verify(ctx)
-
-
-# Module-level singleton
-_engine: Optional[GutoeEngine] = None
-
-
-def get_engine() -> GutoeEngine:
-    """FastAPI dependency: return module-level GutoeEngine singleton."""
-    global _engine
-    if _engine is None:
-        _engine = GutoeEngine()
-    return _engine
+    async def run(self, ctx: GutoeContext) -> GutoeResult:
+        logger.info("GUTOE run %s: %d propositions", ctx.run_id, len(ctx.propositions))
+        verified = await verify_propositions(ctx.propositions, ctx.active_axioms or self._axioms)
+        passed = all(v.passed for v in verified)
+        synthesis: dict[str, Any] = {
+            "total": len(verified),
+            "passed": sum(1 for v in verified if v.passed),
+            "failed": sum(1 for v in verified if not v.passed),
+            "score": sum(v.score for v in verified) / max(len(verified), 1),
+        }
+        return GutoeResult(run_id=ctx.run_id, verified=verified, synthesis=synthesis, passed=passed)

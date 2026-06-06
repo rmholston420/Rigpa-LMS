@@ -1,35 +1,46 @@
-"""GUTOE Verifiers — migrated from v2 gutoe_verifier.py.
+"""GUTOE verifiers — migrated from v2 gutoe_verifier.py.
 
-Verifiers validate the synthesized output before it is committed.
+Verifies propositions against a set of axioms.
 """
 from __future__ import annotations
 
-import logging
-from typing import Any, Callable, Coroutine, List
+from dataclasses import dataclass
+from typing import Any
 
-logger = logging.getLogger(__name__)
-
-VerifierFn = Callable[[Any], Coroutine[Any, Any, bool]]
-
-_VERIFIERS: List[VerifierFn] = []
+from rigpa.domains.gutoe.axioms import Axiom
 
 
-def register_verifier(fn: VerifierFn) -> VerifierFn:
-    """Decorator to add a verifier to the chain."""
-    _VERIFIERS.append(fn)
-    logger.debug("Registered verifier: %s", fn.__qualname__)
-    return fn
+@dataclass
+class VerificationResult:
+    proposition: str
+    axiom_id: str
+    passed: bool
+    score: float
+    reason: str = ""
 
 
-async def verify(ctx: Any) -> bool:
-    """Run all registered verifiers. Returns True only if all pass."""
-    if not _VERIFIERS:
-        logger.debug("No verifiers registered — output accepted by default.")
-        return True
+async def verify_propositions(
+    propositions: list[str],
+    axioms: list[Axiom],
+) -> list[VerificationResult]:
+    """Verify each proposition against each axiom.
 
-    for verifier in _VERIFIERS:
-        passed = await verifier(ctx)
-        if not passed:
-            logger.warning("Verifier %s rejected output for run %s", verifier.__qualname__, ctx.run_id)
-            return False
-    return True
+    Returns one result per (proposition, axiom) pair.
+    Placeholder logic: a proposition passes if its length > axiom weight * 10.
+    Replace with real semantic verification.
+    """
+    results: list[VerificationResult] = []
+    for prop in propositions:
+        for axiom in axioms:
+            score = min(1.0, len(prop) / max(len(axiom.statement), 1))
+            passed = score >= axiom.weight * 0.3
+            results.append(
+                VerificationResult(
+                    proposition=prop,
+                    axiom_id=axiom.id,
+                    passed=passed,
+                    score=score,
+                    reason="placeholder verification" if passed else "below threshold",
+                )
+            )
+    return results

@@ -1,29 +1,37 @@
-"""GUTOE Synthesizer — migrated from v2 gutoe_synthesizer.py.
+"""GUTOE synthesizer — migrated from v2 gutoe_synthesizer.py.
 
-Produces final structured output from pipeline intermediate data.
+Synthesizes verified propositions into a coherent output structure.
 """
 from __future__ import annotations
 
-import logging
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from rigpa.domains.gutoe.verifiers import VerificationResult
 
 
-async def synthesize(ctx: Any) -> dict[str, Any]:
-    """Synthesize final output from *ctx.intermediate*.
+class GuoeSynthesizer:
+    """Aggregates verification results into a synthesis document."""
 
-    Override this function by replacing the module-level `_synthesizer`
-    or subclassing GutoeEngine._synthesize.
-    """
-    return await _default_synthesizer(ctx)
-
-
-async def _default_synthesizer(ctx: Any) -> dict[str, Any]:
-    """Passthrough synthesizer — wraps intermediate in output envelope."""
-    return {
-        "run_id": str(ctx.run_id),
-        "axiom_set": ctx.axiom_set,
-        "result": ctx.intermediate,
-        "synthesizer": "default",
-    }
+    async def synthesize(
+        self,
+        verified: list[VerificationResult],
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        passed = [v for v in verified if v.passed]
+        failed = [v for v in verified if not v.passed]
+        axiom_scores: dict[str, list[float]] = {}
+        for v in verified:
+            axiom_scores.setdefault(v.axiom_id, []).append(v.score)
+        axiom_summary = {
+            ax: sum(scores) / len(scores)
+            for ax, scores in axiom_scores.items()
+        }
+        return {
+            "total_checks": len(verified),
+            "passed": len(passed),
+            "failed": len(failed),
+            "overall_score": sum(v.score for v in verified) / max(len(verified), 1),
+            "axiom_scores": axiom_summary,
+            "coherent": len(failed) == 0,
+            "metadata": metadata or {},
+        }
