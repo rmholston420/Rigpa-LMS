@@ -19,6 +19,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from rigpa.api.v1.router import v1_router
 from rigpa.core.auth.middleware import JWTMiddleware
 from rigpa.core.config import settings
 from rigpa.core.database import close_engine
@@ -112,8 +113,7 @@ def create_app() -> FastAPI:
 
     # ── Routers ────────────────────────────────────────────────────────────
     app.include_router(health_router)
-    # Domain routers are added here as layers are built, e.g.:
-    # app.include_router(auth_router, prefix="/api/v1")
+    app.include_router(v1_router, prefix="/api/v1")
 
     return app
 
