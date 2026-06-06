@@ -23,7 +23,6 @@ def _make_pipeline_job(
     job_id: str | None = None,
     user_id: str | None = None,
 ) -> MagicMock:
-    """Build a mock ResearchJob (pipeline internal model)."""
     job = MagicMock()
     job.id = job_id or str(uuid.uuid4())
     job.user_id = user_id or str(uuid.uuid4())
@@ -36,18 +35,22 @@ def _make_pipeline_job(
     return job
 
 
+def _dummy_create_task(coro, **kwargs):
+    """Close the coroutine immediately and return a done Future."""
+    coro.close()
+    fut = asyncio.get_event_loop().create_future()
+    fut.set_result(None)
+    return fut
+
+
 @pytest.mark.asyncio
 async def test_gnosis_service_unit():
-    """start_research enqueues pipeline.run_research_pipeline and returns pending."""
     from rigpa.domains.gnosis import service as gnosis_service
-
-    async def _noop(*a, **kw) -> None:  # noqa: ANN002
-        pass
 
     with patch(
         "rigpa.domains.gnosis.service.pipeline.run_research_pipeline",
         new_callable=AsyncMock,
-    ), patch("asyncio.create_task", side_effect=lambda coro: coro.close() or MagicMock()):
+    ), patch("asyncio.create_task", side_effect=_dummy_create_task):
         result = await gnosis_service.start_research(
             ResearchRequest(question="What is rigpa?"),
             user_id=uuid.uuid4(),
@@ -59,7 +62,6 @@ async def test_gnosis_service_unit():
 
 @pytest.mark.asyncio
 async def test_gnosis_get_research_unit():
-    """get_research returns a ResearchJobResponse built from pipeline.get_job."""
     from rigpa.domains.gnosis import service as gnosis_service
 
     job_id = uuid.uuid4()
@@ -82,13 +84,11 @@ async def test_gnosis_get_research_unit():
             session=MagicMock(),
         )
     assert result.status == ResearchStatus.completed
-    assert result.result_json is not None
     assert result.result_json["synthesis"] == "deep answer"
 
 
 @pytest.mark.asyncio
 async def test_gnosis_get_research_not_found():
-    """get_research raises 404 when job does not exist."""
     from fastapi import HTTPException
     from rigpa.domains.gnosis import service as gnosis_service
 
@@ -110,7 +110,7 @@ async def test_gnosis_ingest(client: AsyncClient, auth_headers: dict):
     with patch(
         "rigpa.domains.gnosis.service.pipeline.run_research_pipeline",
         new_callable=AsyncMock,
-    ), patch("asyncio.create_task", side_effect=lambda coro: coro.close() or MagicMock()):
+    ), patch("asyncio.create_task", side_effect=_dummy_create_task):
         resp = await client.post(
             "/api/v1/gnosis/research",
             json={"question": "test q"},
