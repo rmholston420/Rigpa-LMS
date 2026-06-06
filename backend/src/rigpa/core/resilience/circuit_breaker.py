@@ -12,9 +12,10 @@ HALF_OPEN  Recovery timeout elapsed. One probe call is allowed through.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 from enum import Enum
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Coroutine, Union
 
 import structlog
 
@@ -36,15 +37,17 @@ class CircuitBreakerOpen(Exception):
         super().__init__(f"Circuit '{name}' is OPEN. Retry after {retry_after:.1f}s.")
 
 
-# Error-suffixed alias so both names work:
-#   from rigpa.core.resilience.circuit_breaker import CircuitBreakerOpen
-#   from rigpa.core.resilience.circuit_breaker import CircuitBreakerOpenError
 CircuitBreakerOpenError = CircuitBreakerOpen
 
 
 class CircuitBreaker:
     """
     Async circuit breaker.
+
+    Accepts both callables and already-created coroutines in .call()::
+
+        await cb.call(my_fn, arg1)   # callable
+        await cb.call(my_fn(arg1))   # coroutine
 
     Args:
         name:             Identifier used in log messages.
@@ -89,27 +92,34 @@ class CircuitBreaker:
 
     async def call(
         self,
-        fn: Callable[..., Awaitable[Any]],
+        fn: Union[Callable[..., Awaitable[Any]], Coroutine[Any, Any, Any]],
         *args: Any,
         **kwargs: Any,
     ) -> Any:
         """
-        Execute ``fn`` through the circuit breaker.
+        Execute *fn* through the circuit breaker.
+
+        Accepts a callable (``fn(*args, **kwargs)``) or a bare coroutine object.
 
         Raises:
             CircuitBreakerOpen: When the circuit is OPEN.
-            Any exception raised by ``fn``.
+            Any exception raised by *fn*.
         """
         async with self._lock:
             if self._state == CircuitState.OPEN:
                 retry_after = self._retry_after()
                 if retry_after > 0:
                     raise CircuitBreakerOpen(self.name, retry_after)
-                # Timeout elapsed — probe with HALF_OPEN
                 await self._transition(CircuitState.HALF_OPEN)
 
+        # Build the awaitable
+        if inspect.iscoroutine(fn):
+            coro: Awaitable[Any] = fn  # type: ignore[assignment]
+        else:
+            coro = fn(*args, **kwargs)  # type: ignore[operator]
+
         try:
-            result = await fn(*args, **kwargs)
+            result = await coro
         except Exception as exc:
             async with self._lock:
                 self._failure_count += 1

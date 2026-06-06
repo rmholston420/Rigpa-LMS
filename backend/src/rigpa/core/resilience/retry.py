@@ -5,6 +5,14 @@ Supports three backoff strategies:
     ``"exponential"``  Wait doubles with each attempt (jittered).
     ``"linear"``       Wait increases linearly.
     ``"fixed"``        Constant wait between attempts.
+
+Two usage styles::
+
+    # Style 1 — pass a callable (required for retry to re-invoke)
+    result = await AsyncRetry(max_attempts=3).execute(my_fn, arg1)
+
+    # Style 2 — .call() is an alias
+    result = await AsyncRetry(max_attempts=3).call(my_fn, arg1)
 """
 
 from __future__ import annotations
@@ -14,7 +22,6 @@ from typing import Any, Awaitable, Callable, Literal
 import structlog
 from tenacity import (
     AsyncRetrying,
-    RetryError,
     retry_if_exception_type,
     stop_after_attempt,
     wait_fixed,
@@ -35,8 +42,7 @@ class Retry:
         backoff:      One of ``"exponential"``, ``"linear"``, ``"fixed"``.
         wait_min:     Minimum wait between retries (seconds).
         wait_max:     Maximum wait between retries (seconds).
-        retry_on:     Exception types that trigger a retry. Defaults to
-                      all ``Exception`` subclasses.
+        retry_on:     Exception types that trigger a retry.
     """
 
     def __init__(
@@ -56,19 +62,19 @@ class Retry:
     def _build_wait(self):
         if self.backoff == "exponential":
             return wait_random_exponential(min=self.wait_min, max=self.wait_max)
-        if self.backoff == "linear":
-            return wait_fixed(self.wait_min)
-        # fixed
+        # linear or fixed
         return wait_fixed(self.wait_min)
 
-    async def call(
+    async def execute(
         self,
         fn: Callable[..., Awaitable[Any]],
         *args: Any,
         **kwargs: Any,
     ) -> Any:
-        """Execute ``fn`` with retry logic applied."""
+        """Execute *fn* with retry logic applied. *fn* must be a callable
+        (not a coroutine) so tenacity can re-invoke it on each attempt."""
         attempt = 0
+        result: Any = None
         async for attempt_ctx in AsyncRetrying(
             stop=stop_after_attempt(self.max_attempts),
             wait=self._build_wait(),
@@ -80,10 +86,18 @@ class Retry:
                 if attempt > 1:
                     log.warning("retry_attempt", attempt=attempt, max=self.max_attempts)
                 result = await fn(*args, **kwargs)
-        return result  # type: ignore[return-value]
+        return result
+
+    # .call() is an alias for .execute() for API consistency with other primitives
+    async def call(
+        self,
+        fn: Callable[..., Awaitable[Any]],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """Alias for :meth:`execute`."""
+        return await self.execute(fn, *args, **kwargs)
 
 
-# Async-prefixed alias so both names work:
-#   from rigpa.core.resilience.retry import Retry
-#   from rigpa.core.resilience.retry import AsyncRetry
+# Async-prefixed alias
 AsyncRetry = Retry
