@@ -42,32 +42,53 @@ async def readiness(request: Request) -> JSONResponse:
             "checks": {
                 "database": true,
                 "redis": true,
-                "plugins": {"neurolink": true}
+                "plugins": {
+                    "neurolink": {
+                        "status": "ok",
+                        "hardware_connected": true,
+                        "adapter": "MockAdapter"
+                    }
+                }
             }
         }
     """
     db_ok = await check_db_health()
     redis_ok = await check_redis_health()
 
-    # Collect plugin health from the registry (set during lifespan startup)
-    plugin_registry: dict = getattr(request.app.state, "plugin_registry", {})
-    plugin_checks: dict[str, bool] = {}
-    for name, plugin in plugin_registry.items():
-        try:
-            checker = getattr(plugin, "health_check", None)
-            plugin_checks[name] = await checker() if callable(checker) else True
-        except Exception as exc:
-            log.warning("plugin_health_check_failed", plugin=name, error=str(exc))
-            plugin_checks[name] = False
+    # Collect plugin health from the PluginRegistry stored on app.state.
+    # plugin.health_check() returns a dict — store it verbatim so the
+    # full plugin status is visible.  A plugin is considered healthy when
+    # its dict contains {"status": "ok"} or when it returns True.
+    from rigpa.plugins.registry import PluginRegistry  # avoid circular at module level
 
-    all_ok = db_ok and redis_ok and all(plugin_checks.values())
+    registry: PluginRegistry = getattr(request.app.state, "plugin_registry", None)
+    plugin_details: dict[str, object] = {}
+    plugins_ok: bool = True
+
+    if registry is not None:
+        for plugin in registry.all():
+            try:
+                result = await plugin.health_check()
+                plugin_details[plugin.name] = result
+                # A plugin is healthy if its status field is "ok" (or result is True)
+                if isinstance(result, dict):
+                    if result.get("status") not in ("ok", "degraded"):
+                        plugins_ok = False
+                elif not result:
+                    plugins_ok = False
+            except Exception as exc:  # noqa: BLE001
+                log.warning("plugin_health_check_failed", plugin=plugin.name, error=str(exc))
+                plugin_details[plugin.name] = {"status": "error", "error": str(exc)}
+                plugins_ok = False
+
+    all_ok = db_ok and redis_ok and plugins_ok
 
     body = {
         "status": "ok" if all_ok else "degraded",
         "checks": {
             "database": db_ok,
             "redis": redis_ok,
-            "plugins": plugin_checks,
+            "plugins": plugin_details,
         },
     }
 
