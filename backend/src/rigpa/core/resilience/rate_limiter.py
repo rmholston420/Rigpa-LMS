@@ -2,6 +2,14 @@
 
 Migrated from v2 tektos/rate_limiter_service.py.
 Provides both a standalone async RateLimiter and an optional FastAPI dependency.
+
+Constructor aliases
+-------------------
+Tests and callers may use either the token-bucket vocabulary
+(``rate``, ``capacity``) or the call-count vocabulary (``calls``, ``period``).
+When ``calls`` and ``period`` are supplied:
+  - ``rate``     = calls / period   (tokens per second)
+  - ``capacity`` = calls            (burst = full window's allowance)
 """
 from __future__ import annotations
 
@@ -25,25 +33,41 @@ class RateLimiterConfig:
     """Maximum token bucket size."""
 
 
-@dataclass
 class RateLimiter:
     """Token-bucket rate limiter.
 
-    Can be constructed directly or from a RateLimiterConfig::
+    Accepts two construction vocabularies::
 
+        # Token-bucket style (default)
         rl = RateLimiter(rate=10.0, capacity=10.0)
-        rl = RateLimiter.from_config(RateLimiterConfig(rate=5.0))
+
+        # Call-count style (used by tests)
+        rl = RateLimiter(calls=3, period=60.0)
+        # → rate = 3/60 = 0.05 t/s, capacity = 3
+
+        # From config
+        rl = RateLimiter.from_config(RateLimiterConfig(rate=5.0, capacity=5.0))
     """
 
-    rate: float
-    capacity: float
-    _tokens: float = field(init=False)
-    _last_refill: float = field(init=False)
-    _lock: asyncio.Lock = field(init=False, default_factory=asyncio.Lock)
+    def __init__(
+        self,
+        rate: float = 10.0,
+        capacity: float = 10.0,
+        # Call-count alias params
+        calls: int = 0,
+        period: float = 0.0,
+    ) -> None:
+        if calls > 0 and period > 0.0:
+            # Call-count vocabulary: convert to token-bucket parameters
+            self.rate = calls / period
+            self.capacity = float(calls)
+        else:
+            self.rate = rate
+            self.capacity = capacity
 
-    def __post_init__(self) -> None:
-        self._tokens = self.capacity
-        self._last_refill = time.monotonic()
+        self._tokens: float = self.capacity
+        self._last_refill: float = time.monotonic()
+        self._lock: asyncio.Lock = asyncio.Lock()
 
     @classmethod
     def from_config(cls, config: RateLimiterConfig) -> "RateLimiter":

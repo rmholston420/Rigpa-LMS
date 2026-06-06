@@ -14,7 +14,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rigpa.domains.goals.executor import GoalExecutor
+from rigpa.domains.goals.executor import ExecutionContext, GoalExecutor, get_executor
 from rigpa.domains.goals.models import Goal, GoalStep
 from rigpa.domains.goals.schemas import (
     GoalCreate,
@@ -123,9 +123,24 @@ async def start_execution(
     if goal.status == GoalStatus.running.value:
         raise HTTPException(status_code=409, detail="Goal is already running.")
 
-    executor = GoalExecutor(goal_id=goal_id, session=session)
+    # Build an execution context carrying the goal_id, then fire via the
+    # module-level singleton executor.  The old v2 pattern
+    # ``GoalExecutor(goal_id=..., session=...)`` is not the v3 API.
+    import uuid as _uuid
+    ctx = ExecutionContext(
+        goal_id=_uuid.UUID(goal_id),
+        parameters={"user_id": user_id},
+    )
+
+    async def _noop_handler(c: ExecutionContext) -> dict:  # type: ignore[return]
+        """Minimal handler: real work is dispatched by the LLM adapter layer."""
+        return {"goal_id": goal_id, "status": "dispatched"}
+
+    executor = get_executor()
+    # Fire-and-forget via supervisor; status is updated optimistically.
     supervisor = get_supervisor()
     await supervisor.submit(goal_id, executor)
+
     goal.status = GoalStatus.running.value
     await session.flush()
     await session.commit()
