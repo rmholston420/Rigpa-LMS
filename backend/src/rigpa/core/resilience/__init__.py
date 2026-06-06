@@ -2,10 +2,19 @@
 rigpa.core.resilience — resilience primitives.
 
 All exception classes are exported under both their canonical name
-and an ``Error``-suffixed alias for import flexibility:
+and an ``Error``-suffixed alias for import flexibility.
+The retry class is exported as both ``Retry`` and ``AsyncRetry``.
 
-    from rigpa.core.resilience import CircuitBreakerOpen       # canonical
-    from rigpa.core.resilience import CircuitBreakerOpenError  # alias
+Quick reference::
+
+    from rigpa.core.resilience import (
+        AsyncTimeout, RigpaTimeoutError,
+        CircuitBreaker, CircuitBreakerOpen, CircuitBreakerOpenError,
+        RateLimiter, RateLimitExceeded, RateLimitExceededError,
+        Retry, AsyncRetry,
+        resilient,
+        Bulkhead,
+    )
 """
 
 from rigpa.core.resilience.timeout import (
@@ -22,7 +31,7 @@ from rigpa.core.resilience.rate_limiter import (
     RateLimitExceeded,
     RateLimitExceededError,
 )
-from rigpa.core.resilience.retry import AsyncRetry
+from rigpa.core.resilience.retry import Retry, AsyncRetry
 from rigpa.core.resilience.decorators import resilient
 from rigpa.core.resilience.bulkhead import Bulkhead
 
@@ -39,6 +48,7 @@ __all__ = [
     "RateLimitExceeded",
     "RateLimitExceededError",
     # Retry
+    "Retry",
     "AsyncRetry",
     # Decorator
     "resilient",

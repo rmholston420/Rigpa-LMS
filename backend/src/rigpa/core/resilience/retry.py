@@ -17,7 +17,6 @@ from tenacity import (
     RetryError,
     retry_if_exception_type,
     stop_after_attempt,
-    wait_exponential,
     wait_fixed,
     wait_random_exponential,
 )
@@ -58,7 +57,6 @@ class Retry:
         if self.backoff == "exponential":
             return wait_random_exponential(min=self.wait_min, max=self.wait_max)
         if self.backoff == "linear":
-            # Tenacity doesn't have a built-in linear wait; simulate with fixed
             return wait_fixed(self.wait_min)
         # fixed
         return wait_fixed(self.wait_min)
@@ -83,3 +81,9 @@ class Retry:
                     log.warning("retry_attempt", attempt=attempt, max=self.max_attempts)
                 result = await fn(*args, **kwargs)
         return result  # type: ignore[return-value]
+
+
+# Async-prefixed alias so both names work:
+#   from rigpa.core.resilience.retry import Retry
+#   from rigpa.core.resilience.retry import AsyncRetry
+AsyncRetry = Retry
