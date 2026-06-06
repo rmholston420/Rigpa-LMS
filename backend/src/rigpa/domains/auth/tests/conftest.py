@@ -97,6 +97,8 @@ async def existing_user(db_engine) -> User:
     A pre-existing active user inserted directly into the DB.
     Uses db_engine (not db_session) so it is committed and visible to
     the http_client fixture which shares the same engine.
+
+    Email uses @example.com — pydantic rejects .test/.local TLDs.
     """
     factory = async_sessionmaker(
         bind=db_engine,
