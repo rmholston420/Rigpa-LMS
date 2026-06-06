@@ -1,124 +1,118 @@
-"""Entry-point plugin discovery — §4.3.
+"""Plugin loader — entry-point discovery and lifecycle management — §4.3.
 
-Discovery uses ``importlib.metadata`` to find all distributions that
-declare the ``rigpa.plugins`` entry-point group.  Every discovered
-plugin class is instantiated and collected into a list.
+This module implements three public functions:
 
-Critical contract: **failures during discovery must never prevent the
-core application from starting.**  Each plugin that fails to load is
-logged with a full traceback and silently skipped.
+``discover_plugins(registry)``
+    Iterates the ``rigpa.plugins`` entry-point group, instantiates each
+    plugin class, and registers it in *registry*.  Failures are caught and
+    logged — they **never** propagate to the caller so the core application
+    always starts even if a plugin package is broken or incompatible.
+
+``setup_plugins(registry, app)``
+    Calls :meth:`~rigpa.plugins.base.RigpaPlugin.setup` on every
+    registered plugin in insertion order.  Failures are caught per-plugin
+    so one broken plugin cannot block others.
+
+``teardown_plugins(registry)``
+    Calls :meth:`~rigpa.plugins.base.RigpaPlugin.teardown` on every
+    registered plugin in **reverse** insertion order (LIFO).  Failures
+    are caught per-plugin.
 """
 from __future__ import annotations
 
-import importlib.metadata
 import logging
-from typing import TYPE_CHECKING
+from importlib.metadata import entry_points
 
-from rigpa.plugins.base import RigpaPlugin
+from fastapi import FastAPI
+
 from rigpa.plugins.registry import PluginRegistry
-
-if TYPE_CHECKING:
-    from fastapi import FastAPI
 
 log = logging.getLogger(__name__)
 
-# The entry-point group name all plugins must declare.
 _ENTRY_POINT_GROUP = "rigpa.plugins"
 
 
-def discover_plugins() -> list[RigpaPlugin]:
-    """Discover all plugins registered under the ``rigpa.plugins`` entry-point group.
+def discover_plugins(registry: PluginRegistry) -> None:
+    """Discover and register all installed Rigpa plugins.
 
-    Returns a list of **instantiated** plugin objects.  Plugins that fail
-    to import or instantiate are logged and excluded from the result — they
-    will never cause the application startup to abort.
+    Iterates the ``rigpa.plugins`` entry-point group (populated by
+    ``[project.entry-points."rigpa.plugins"]`` in plugin packages).
+    Each entry point is loaded, instantiated, and registered.
+
+    Failures are **always** caught and logged — a broken plugin package
+    must never prevent the core application from starting.
+
+    Parameters
+    ----------
+    registry:
+        The :class:`~rigpa.plugins.registry.PluginRegistry` to populate.
     """
-    plugins: list[RigpaPlugin] = []
-
     try:
-        entry_points = importlib.metadata.entry_points(group=_ENTRY_POINT_GROUP)
-    except Exception:  # pragma: no cover
-        log.exception("Failed to enumerate entry-point group '%s'", _ENTRY_POINT_GROUP)
-        return plugins
+        eps = entry_points(group=_ENTRY_POINT_GROUP)
+    except Exception as exc:  # noqa: BLE001
+        log.error("Failed to read entry points for group '%s': %s", _ENTRY_POINT_GROUP, exc)
+        return
 
-    for ep in entry_points:
+    for ep in eps:
         try:
-            plugin_cls = ep.load()
-            plugin = plugin_cls()
-            if not isinstance(plugin, RigpaPlugin):
-                log.warning(
-                    "Entry point '%s' loaded class %r which is not a RigpaPlugin subclass — skipping.",
-                    ep.name,
-                    plugin_cls,
-                )
-                continue
-            plugins.append(plugin)
-            log.info(
-                "Discovered plugin '%s' (version=%s) from entry-point '%s'.",
-                plugin.name,
-                plugin.version,
-                ep.name,
-            )
-        except Exception:  # noqa: BLE001
-            log.exception(
-                "Failed to load plugin from entry-point '%s=%s' — plugin will be unavailable.",
+            log.debug("Loading plugin entry point: %s", ep.name)
+            plugin_class = ep.load()
+            plugin_instance = plugin_class()
+            registry.register(plugin_instance)
+            log.info("Plugin registered: %r", plugin_instance)
+        except Exception as exc:  # noqa: BLE001
+            log.error(
+                "Failed to load plugin '%s' from entry point '%s': %s",
                 ep.name,
                 ep.value,
+                exc,
+                exc_info=True,
             )
+            # Do NOT re-raise — keep going and start without this plugin.
 
-    return plugins
 
+async def setup_plugins(registry: PluginRegistry, app: FastAPI) -> None:
+    """Call :meth:`~rigpa.plugins.base.RigpaPlugin.setup` on all plugins.
 
-async def setup_plugins(app: "FastAPI", registry: PluginRegistry) -> None:
-    """Discover all entry-point plugins, register them, and call ``setup()``.
-
-    Mounts each plugin's router (if any) onto *app* and registers the
-    plugin instance in *registry*.  Failures in individual plugin
-    ``setup()`` calls are caught, logged, and do not abort startup.
-
-    The *registry* is stored on ``app.state.plugin_registry`` so that
-    the health endpoint and other subsystems can iterate plugins.
+    Parameters
+    ----------
+    registry:
+        Populated :class:`~rigpa.plugins.registry.PluginRegistry`.
+    app:
+        The live :class:`fastapi.FastAPI` application instance.
     """
-    app.state.plugin_registry = registry
-    plugins = discover_plugins()
-
-    for plugin in plugins:
-        # Register first so it appears in /health even if setup fails.
+    for plugin in registry.all():
         try:
-            registry.register(plugin)
-        except ValueError:
-            log.warning(
-                "Plugin '%s' was already registered — skipping duplicate.",
-                plugin.name,
-            )
-            continue
-
-        try:
+            log.info("Setting up plugin: %r", plugin)
             await plugin.setup(app)
-            log.info("Plugin '%s' setup complete.", plugin.name)
-
-            # Mount the plugin's router if it provides one.
-            router = plugin.get_router()
-            if router is not None:
-                app.include_router(router)
-                log.info("Mounted router for plugin '%s'.", plugin.name)
-
-        except Exception:  # noqa: BLE001
-            log.exception(
-                "Plugin '%s' setup failed — plugin will be in degraded state.",
+        except Exception as exc:  # noqa: BLE001
+            log.error(
+                "Plugin '%s' setup failed: %s",
                 plugin.name,
+                exc,
+                exc_info=True,
             )
 
 
 async def teardown_plugins(registry: PluginRegistry) -> None:
-    """Call ``teardown()`` on all registered plugins in reverse registration order.
+    """Call :meth:`~rigpa.plugins.base.RigpaPlugin.teardown` on all plugins.
 
-    Failures in individual plugin ``teardown()`` calls are caught and logged
-    so that other plugins' teardown routines still execute.
+    Plugins are torn down in **reverse** insertion order (LIFO) to mirror
+    typical dependency shutdown ordering.
+
+    Parameters
+    ----------
+    registry:
+        Populated :class:`~rigpa.plugins.registry.PluginRegistry`.
     """
     for plugin in reversed(registry.all()):
         try:
+            log.info("Tearing down plugin: %r", plugin)
             await plugin.teardown()
-            log.info("Plugin '%s' torn down.", plugin.name)
-        except Exception:  # noqa: BLE001
-            log.exception("Plugin '%s' teardown failed.", plugin.name)
+        except Exception as exc:  # noqa: BLE001
+            log.error(
+                "Plugin '%s' teardown failed: %s",
+                plugin.name,
+                exc,
+                exc_info=True,
+            )

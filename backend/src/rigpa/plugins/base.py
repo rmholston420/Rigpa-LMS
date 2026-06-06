@@ -1,97 +1,108 @@
-"""RigpaPlugin ABC — §4.2."""
+"""Plugin ABC — §4.2.
+
+All Rigpa plugins must subclass :class:`RigpaPlugin` and implement the
+four abstract methods listed below.  The plugin loader calls ``setup()``
+at startup and ``teardown()`` at graceful shutdown.
+"""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import Optional
 
-if TYPE_CHECKING:
-    from fastapi import FastAPI
-    from fastapi import APIRouter
+from fastapi import FastAPI
 
 
 class RigpaPlugin(ABC):
-    """Abstract base class for all Rigpa plugins.
+    """Abstract base class for all Rigpa-v3 plugins.
 
-    Every plugin must:
-    - Declare a unique ``name`` and ``version``.
-    - Implement ``setup(app)`` called once on startup.
-    - Implement ``teardown()`` called once on shutdown.
+    Concrete plugins are discovered by :func:`~rigpa.plugins.loader.discover_plugins`
+    via Python entry points in the ``rigpa.plugins`` group.
 
-    Optionally, a plugin may expose:
-    - ``get_router()`` returning an APIRouter to be mounted on the FastAPI app.
-    - ``health_check()`` returning a dict consumed by the /health endpoint.
+    Minimum implementation required:
+
+    .. code-block:: python
+
+        class MyPlugin(RigpaPlugin):
+            @property
+            def name(self) -> str:   return "my_plugin"
+
+            @property
+            def version(self) -> str: return "1.0.0"
+
+            async def setup(self, app: FastAPI) -> None: ...
+            async def teardown(self) -> None: ...
     """
 
     # ------------------------------------------------------------------
-    # Identity — must be implemented by every plugin
+    # Identity — abstract
     # ------------------------------------------------------------------
 
     @property
     @abstractmethod
     def name(self) -> str:
-        """Unique, slug-style name, e.g. 'neurolink'."""
+        """Unique snake_case plugin identifier (e.g. ``"neurolink"``)."""
         ...
 
     @property
     @abstractmethod
     def version(self) -> str:
-        """SemVer string, e.g. '1.0.0'."""
+        """Semantic version string (e.g. ``"1.0.0"``)."""
         ...
 
     # ------------------------------------------------------------------
-    # Lifecycle — must be implemented by every plugin
+    # Lifecycle — abstract
     # ------------------------------------------------------------------
 
     @abstractmethod
-    async def setup(self, app: "FastAPI") -> None:
-        """Called once during application startup (inside lifespan context).
+    async def setup(self, app: FastAPI) -> None:
+        """Initialise the plugin and register resources on *app*.
 
-        Use this hook to:
-        - Start background tasks (e.g. EEGPump).
-        - Connect to external services.
-        - Store plugin state on ``app.state``.
-        - Mount sub-applications if needed.
+        Called once at application startup, after all core services are
+        ready.  Use this method to:
+        - Mount FastAPI routers
+        - Start background tasks
+        - Establish database connections
+        - Register signal handlers
+
+        Parameters
+        ----------
+        app:
+            The main FastAPI application instance.
         """
         ...
 
     @abstractmethod
     async def teardown(self) -> None:
-        """Called once during application shutdown (inside lifespan context).
+        """Release all resources held by the plugin.
 
-        Use this hook to:
-        - Stop background tasks.
-        - Disconnect from external services.
-        - Release all acquired resources.
+        Called once at application shutdown (SIGTERM or ``CTRL+C``).
+        Use this method to:
+        - Cancel background tasks
+        - Close database connections
+        - Disconnect hardware
         """
         ...
 
     # ------------------------------------------------------------------
-    # Optional extensions
+    # Optional hooks — override in subclasses as needed
     # ------------------------------------------------------------------
 
-    def get_router(self) -> "APIRouter | None":
-        """Return an APIRouter to be included in the main FastAPI app.
+    def get_router(self) -> Optional[object]:
+        """Return the plugin's FastAPI router, or ``None`` if not applicable.
 
-        The router is mounted during ``setup()``.  If the plugin does not
-        expose HTTP endpoints, return ``None`` (the default).
+        The core app calls this after :meth:`setup` to register the
+        router in the OpenAPI schema.  If the router was already mounted
+        inside :meth:`setup`, this can safely return ``None``.
         """
         return None
 
     async def health_check(self) -> dict:
-        """Return a health status dict for inclusion in ``GET /health``.
+        """Return a dict describing the plugin's health.
 
-        Example::
-
-            {"status": "ok", "hardware_connected": True}
-
-        Override this method to surface plugin-specific health information.
-        The default implementation returns a minimal ``{"status": "ok"}``.
+        The core ``/health`` endpoint aggregates results from all plugins.
+        Default implementation returns ``{"status": "ok"}``.
         """
         return {"status": "ok"}
 
-    # ------------------------------------------------------------------
-    # Dunder helpers
-    # ------------------------------------------------------------------
-
     def __repr__(self) -> str:
-        return f"<RigpaPlugin name={self.name!r} version={self.version!r}>"
+        return f"<{type(self).__name__} name={self.name!r} version={self.version!r}>"
