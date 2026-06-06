@@ -8,6 +8,12 @@
 # Usage:
 #   ./scripts/configure.sh                          # detect hardware live
 #   ./scripts/configure.sh --profile path/hw.json   # use pre-computed JSON
+#
+# Model ladder (all tags verified against ollama.com/library June 2026):
+#   >= 64 GB RAM  →  mistral-small      (Mistral Small 3.x, 24 B params)
+#   >= 32 GB RAM  →  mistral:instruct   (Mistral 7B instruct)
+#   >= 16 GB RAM  →  llama3.2:3b
+#          else   →  phi3:mini
 # =============================================================================
 set -euo pipefail
 
@@ -75,9 +81,16 @@ fi
 
 # ---------------------------------------------------------------------------
 # Model selection based on RAM
+# All tags verified against https://ollama.com/library (June 2026)
+#
+# Tier mapping:
+#   >= 64 GB  mistral-small     24 B, Mistral Small 3.x, top quality on Ollama
+#   >= 32 GB  mistral:instruct  7 B instruct, solid mid-tier
+#   >= 16 GB  llama3.2:3b       lightweight, widely available
+#   default   phi3:mini         smallest footprint
 # ---------------------------------------------------------------------------
-if   [ "$RAM_GB" -ge 64 ]; then OLLAMA_DEFAULT_MODEL="mistral:32b-instruct"
-elif [ "$RAM_GB" -ge 32 ]; then OLLAMA_DEFAULT_MODEL="mistral:7b-instruct"
+if   [ "$RAM_GB" -ge 64 ]; then OLLAMA_DEFAULT_MODEL="mistral-small"
+elif [ "$RAM_GB" -ge 32 ]; then OLLAMA_DEFAULT_MODEL="mistral:instruct"
 elif [ "$RAM_GB" -ge 16 ]; then OLLAMA_DEFAULT_MODEL="llama3.2:3b"
 else                             OLLAMA_DEFAULT_MODEL="phi3:mini"
 fi
@@ -152,5 +165,6 @@ printf "  GPU       : %s (%s)\n" "$GPU_VENDOR" "$GPU_MODEL"
 printf "  RAM       : %d GB\n"     "$RAM_GB"
 printf "  Model     : %s\n"        "$OLLAMA_DEFAULT_MODEL"
 printf "  Neurolink : %s\n"        "$NEUROLINK_STATUS"
+printf "  Pull cmd  : ollama pull %s\n" "$OLLAMA_DEFAULT_MODEL"
 echo "======================================================="
 echo
