@@ -127,13 +127,12 @@ async def _run_and_persist(
         if result.success:
             goal.status = GoalStatus.completed.value
             goal.result_json = result.output
-            # Write a single completion step
             step = GoalStep(
                 goal_id=goal_id,
                 step_number=1,
-                title="Execution complete",
-                description=str(result.output),
+                adapter_name="executor",
                 status="completed",
+                output_json=result.output,
             )
             bg_session.add(step)
             log.info("goal_completed", goal_id=goal_id)
@@ -143,9 +142,9 @@ async def _run_and_persist(
             step = GoalStep(
                 goal_id=goal_id,
                 step_number=1,
-                title="Execution failed",
-                description=str(result.error),
+                adapter_name="executor",
                 status="failed",
+                error_message=str(result.error),
             )
             bg_session.add(step)
             log.error("goal_failed", goal_id=goal_id, error=result.error)
@@ -173,8 +172,6 @@ async def start_execution(
         payload={"user_id": user_id, "goal_id": str(goal_id)},
     )
 
-    # Get the session factory from the bound engine so the background
-    # task can open its own connection after the request completes.
     from rigpa.core.database import get_session_factory
     session_factory = get_session_factory()
 
