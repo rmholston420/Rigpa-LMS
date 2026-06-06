@@ -1,1 +1,1 @@
-"""Memory domain: long-term semantic memory via Qdrant vector store."""
+"""rigpa.domains.memory — Neo4j knowledge graph bounded context."""
