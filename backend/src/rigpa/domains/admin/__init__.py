@@ -1,1 +1,1 @@
-"""Admin domain: platform administration, user management."""
+"""domains/admin — Admin-only operations."""

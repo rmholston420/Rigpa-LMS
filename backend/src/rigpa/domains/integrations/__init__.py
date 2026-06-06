@@ -1,1 +1,1 @@
-"""Integrations domain: external service webhooks (calendar, health APIs)."""
+"""domains/integrations — External service integrations."""

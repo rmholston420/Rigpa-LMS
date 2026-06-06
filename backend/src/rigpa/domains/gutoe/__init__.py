@@ -1,1 +1,1 @@
-"""Gutoe domain: guided user tours and onboarding experience."""
+"""domains/gutoe — Grand Unified Theory Engine."""

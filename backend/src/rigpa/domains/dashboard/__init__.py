@@ -1,1 +1,1 @@
-"""Dashboard domain: aggregated user analytics and progress views."""
+"""domains/dashboard — Unified dashboard aggregation."""
