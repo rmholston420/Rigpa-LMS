@@ -17,17 +17,30 @@ class RateLimiter:
     rate:
         Tokens added per second.
     capacity:
-        Maximum token bucket size.
+        Maximum token bucket size.  May also be supplied as *burst* for
+        backward compatibility with test code.
+    burst:
+        Alias for *capacity*.  If both are supplied, *capacity* wins.
     """
 
-    def __init__(self, rate: float, capacity: float) -> None:
+    def __init__(
+        self,
+        rate: float,
+        capacity: float | None = None,
+        *,
+        burst: float | None = None,
+    ) -> None:
         if rate <= 0:
             raise ValueError("rate must be > 0")
-        if capacity <= 0:
+        # Accept either keyword: capacity takes precedence over burst
+        effective_capacity = capacity if capacity is not None else burst
+        if effective_capacity is None:
+            raise ValueError("capacity (or burst) must be provided")
+        if effective_capacity <= 0:
             raise ValueError("capacity must be > 0")
         self._rate = rate
-        self._capacity = capacity
-        self._tokens = capacity
+        self._capacity = effective_capacity
+        self._tokens = effective_capacity
         self._last_refill = time.monotonic()
         self._lock = asyncio.Lock()
 

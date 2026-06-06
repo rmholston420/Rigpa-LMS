@@ -1,9 +1,5 @@
 """
 rigpa.domains.goals.service — Goal CRUD and execution orchestration.
-
-All write paths call ``session.commit()`` so that subsequent requests on a
-different session (including the in-memory SQLite test DB) see the committed
-row immediately.
 """
 from __future__ import annotations
 
@@ -124,20 +120,15 @@ async def start_execution(
     if goal.status == GoalStatus.running.value:
         raise HTTPException(status_code=409, detail="Goal is already running.")
 
+    # Build a standard ExecutionContext (task_id + payload)
     ctx = ExecutionContext(
-        goal_id=_uuid.UUID(goal_id),
-        parameters={"user_id": user_id},
+        task_id=str(goal_id),
+        payload={"user_id": user_id, "goal_id": str(goal_id)},
     )
-
-    async def _dispatch_handler(c: ExecutionContext) -> dict:
-        """Minimal fire-and-forget handler; real LLM work lives in the adapter layer."""
-        return {"goal_id": str(c.goal_id), "status": "dispatched"}
 
     executor = get_executor()
     supervisor = get_supervisor()
-    # Pass handler + context so supervisor.submit() can call
-    # executor.execute(handler, context) correctly.
-    await supervisor.submit(goal_id, executor, _dispatch_handler, ctx)
+    await supervisor.submit(goal_id, executor, ctx)
 
     goal.status = GoalStatus.running.value
     await session.flush()

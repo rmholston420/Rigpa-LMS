@@ -12,8 +12,6 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
-from rigpa.core.resilience import RetryPolicy, retry_async, with_timeout
-
 logger = logging.getLogger(__name__)
 
 
@@ -36,8 +34,21 @@ class ExecutionStatus(str, Enum):
 
 @dataclass
 class ExecutionContext:
+    """Carries task identity and payload into an executor.
+
+    Parameters
+    ----------
+    task_id:
+        Unique identifier for this execution unit.
+    payload:
+        Arbitrary data consumed by the executor.
+    metadata:
+        Optional key/value bag for tracing, config overrides, etc.
+    started_at:
+        UTC timestamp of when this context was created.
+    """
     task_id: str
-    payload: dict[str, Any]
+    payload: dict[str, Any] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -61,8 +72,12 @@ class BaseExecutor(ABC):
     """Abstract base for all domain executors."""
 
     name: str = "base"
-    retry_policy: RetryPolicy = field(default_factory=RetryPolicy)  # type: ignore[assignment]
     timeout_seconds: float = 30.0
+
+    def _retry_policy(self) -> Any:
+        """Return a default RetryPolicy (imported lazily to avoid circular imports)."""
+        from rigpa.core.resilience import RetryPolicy
+        return RetryPolicy(max_attempts=1, base_delay=0.0)  # default: no retry
 
     @abstractmethod
     async def execute(self, ctx: ExecutionContext) -> ExecutionResult:
@@ -72,14 +87,16 @@ class BaseExecutor(ABC):
     async def run(self, ctx: ExecutionContext) -> ExecutionResult:
         """Execute with retry + timeout wrapping."""
         import time
+        from rigpa.core.resilience import retry_async, with_timeout
 
+        policy = self._retry_policy()
         t0 = time.monotonic()
         try:
             result = await with_timeout(
                 retry_async,
                 self.execute,
                 ctx,
-                policy=getattr(self, "retry_policy", RetryPolicy()),
+                policy=policy,
                 timeout=self.timeout_seconds,
             )
         except Exception as exc:
@@ -117,19 +134,11 @@ class NoOpExecutor(BaseExecutor):
 
 
 class GoalExecutor(BaseExecutor):
-    """Executor for goal-domain tasks.
-
-    Wraps domain-specific goal processing logic.  Subclass and override
-    ``execute`` to implement concrete goal execution strategies.
-    """
+    """Executor for goal-domain tasks."""
 
     name = "goal"
 
     async def execute(self, ctx: ExecutionContext) -> ExecutionResult:
-        """Default implementation — returns the payload unchanged.
-
-        Override in production subclasses to drive real goal logic.
-        """
         logger.debug("GoalExecutor executing task %s", ctx.task_id)
         return ExecutionResult(
             task_id=ctx.task_id,
@@ -150,19 +159,10 @@ _EXECUTOR_REGISTRY: dict[str, type[BaseExecutor]] = {
 
 
 def register_executor(name: str, cls: type[BaseExecutor]) -> None:
-    """Register a custom executor class under *name*."""
     _EXECUTOR_REGISTRY[name] = cls
 
 
 def get_executor(name: str = "goal") -> BaseExecutor:
-    """Return an instantiated executor by registry name.
-
-    Args:
-        name: Registry key (default: ``"goal"``).
-
-    Raises:
-        KeyError: If *name* is not registered.
-    """
     cls = _EXECUTOR_REGISTRY.get(name)
     if cls is None:
         raise KeyError(
