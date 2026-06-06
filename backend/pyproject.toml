@@ -9,7 +9,7 @@ dependencies = [
     "pydantic-settings>=2.3.0",
     "sqlalchemy[asyncio]>=2.0.30",
     "asyncpg>=0.29.0",
-    "aiosqlite>=0.20.0",       # SQLite for tests
+    "aiosqlite>=0.20.0",
     "alembic>=1.13.0",
     "python-jose[cryptography]>=3.3.0",
     "passlib[bcrypt]>=1.7.4",
@@ -19,6 +19,7 @@ dependencies = [
     "qdrant-client>=1.9.0",
     "structlog>=24.1.0",
     "tenacity>=8.3.0",
+    "beautifulsoup4>=4.12.0",
 ]
 
 [project.optional-dependencies]
@@ -37,3 +38,21 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/rigpa"]
+
+[tool.uv]
+# Use Python 3.13 on Ubuntu 25.10 questing (ships 3.13, not 3.12).
+# uv will auto-download 3.12 if 3.13 is unavailable, or use whichever is present.
+python = ">=3.12"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.mypy]
+python_version = "3.12"
+strict = false
+ignore_missing_imports = true
