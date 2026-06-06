@@ -47,16 +47,22 @@ class DashboardService:
             .order_by(Goal.priority.asc(), Goal.updated_at.desc())
             .limit(10)
         )
-        return [
-            ActiveGoalSummary(
-                id=uuid.UUID(g.id),
-                title=str(g.title),
-                status=str(g.status),
-                priority=int(g.priority),
-                updated_at=g.updated_at,
+        summaries: list[ActiveGoalSummary] = []
+        for g in result.scalars():
+            # Use __dict__ access via scalars — updated_at is a Mapped[datetime] so
+            # cast explicitly for mypy in the pre-Mapped-column transition period.
+            summaries.append(
+                ActiveGoalSummary(
+                    id=uuid.UUID(str(g.id)),
+                    title=str(g.title),
+                    status=str(g.status),
+                    priority=int(g.priority),
+                    updated_at=datetime.fromisoformat(str(g.updated_at))
+                    if isinstance(g.updated_at, str)
+                    else g.updated_at,  # type: ignore[arg-type]
+                )
             )
-            for g in result.scalars()
-        ]
+        return summaries
 
     async def _get_recent_sessions(
         self, user_id: uuid.UUID, limit: int = 5
@@ -67,16 +73,24 @@ class DashboardService:
             .order_by(PracticeSession.created_at.desc())
             .limit(limit)
         )
-        return [
-            RecentPracticeSession(
-                id=uuid.UUID(s.id),
-                practice_type=str(s.practice_type),
-                duration_minutes=int(s.duration_minutes) if s.duration_minutes is not None else None,
-                quality_score=float(s.quality_score) if s.quality_score is not None else None,
-                created_at=s.created_at,
+        sessions: list[RecentPracticeSession] = []
+        for s in result.scalars():
+            sessions.append(
+                RecentPracticeSession(
+                    id=uuid.UUID(str(s.id)),
+                    practice_type=str(s.practice_type),
+                    duration_minutes=int(s.duration_minutes)
+                    if s.duration_minutes is not None
+                    else None,
+                    quality_score=float(s.quality_score)
+                    if s.quality_score is not None
+                    else None,
+                    created_at=datetime.fromisoformat(str(s.created_at))
+                    if isinstance(s.created_at, str)
+                    else s.created_at,  # type: ignore[arg-type]
+                )
             )
-            for s in result.scalars()
-        ]
+        return sessions
 
     async def _get_system_health(self) -> SystemHealthSummary:
         statuses: dict[str, str] = {}

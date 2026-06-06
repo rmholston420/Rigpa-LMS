@@ -222,9 +222,12 @@ async def change_user_password(
         await svc.change_password(user_id, current_password, new_password)
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    # Re-authenticate to return a fresh token
+    # Re-authenticate to return a fresh token — user is guaranteed non-None here
+    # because change_password would have raised AuthError(404) otherwise.
     result = await session.execute(select(User).where(User.id == user_id))
     user = result.scalars().first()
+    if user is None:  # pragma: no cover — guarded by change_password above
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
     token = create_access_token(subject=user.id)
     return TokenResponse(access_token=token)
 
@@ -237,8 +240,6 @@ async def request_password_reset(email: str, session: AsyncSession) -> None:
     result = await session.execute(select(User).where(User.email == email))
     user = result.scalars().first()
     if user:
-        # Token stored on user or dispatched via email service.
-        # For now just log — the endpoint always returns 202.
         log.info("password_reset_requested", user_id=user.id)
 
 

@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     ollama_default_model: str = "llama3.2:3b"
     ollama_gpu: bool = False
 
+    # ── Integrations (optional — consumed via getattr fallback) ──────────────────────
+    searxng_base_url: str = "http://127.0.0.1:8888"
+    workspace_dir: str = str(Path.home() / "rigpa-workspaces")
+
     # ── Neurolink plugin ────────────────────────────────────────────────────────────────
     rigpa_plugin_neurolink_enabled: bool = False
     rigpa_plugin_neurolink_hardware: bool = False

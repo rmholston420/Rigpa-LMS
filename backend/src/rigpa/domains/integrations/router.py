@@ -21,8 +21,9 @@ async def github_clone(
     user_id: str = Depends(get_current_user_id),
 ) -> schemas.GitCloneResponse:
     nexus = GitHubNexus()
-    result = await nexus.clone_repo(payload.url, payload.dest)
-    return schemas.GitCloneResponse(path=result)
+    # dest field is informational only; clone_repo derives path from workspace_dir
+    result = await nexus.clone_repo(payload.url, branch=payload.branch, depth=payload.depth)
+    return schemas.GitCloneResponse(path=result, branch=payload.branch)
 
 
 @router.get("/ollama/models", response_model=schemas.OllamaModelsResponse)
@@ -39,7 +40,9 @@ async def search(
     user_id: str = Depends(get_current_user_id),
 ) -> schemas.SearchResponse:
     client = SearXNGClient()
-    return await client.search(payload.query, engines=payload.engines, num_results=payload.num_results)
+    return await client.search(
+        payload.query, engines=payload.engines, num_results=payload.num_results
+    )
 
 
 @router.post("/browse", response_model=schemas.BrowseResponse)

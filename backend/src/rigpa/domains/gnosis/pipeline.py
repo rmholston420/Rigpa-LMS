@@ -30,6 +30,19 @@ def get_job(job_id: str) -> Optional[ResearchJob]:
     return _jobs.get(job_id)
 
 
+def _extract_json_array(raw: str) -> list[str]:
+    """Extract a JSON array of strings from *raw* (a plain ``str``)."""
+    try:
+        start = raw.index("[")
+        end = raw.rindex("]") + 1
+        result = json.loads(raw[start:end])
+        if isinstance(result, list):
+            return [str(item) for item in result]
+    except (ValueError, json.JSONDecodeError):
+        pass
+    return []
+
+
 async def _decompose(question: str) -> List[str]:
     from rigpa.core.llm import get_llm_client
     client = get_llm_client()
@@ -37,17 +50,14 @@ async def _decompose(question: str) -> List[str]:
         f"Break the following research question into 3-5 focused sub-questions.\n"
         f"Return ONLY a JSON array of strings.\nQuestion: {question}"
     )
-    raw = await client.generate(prompt=prompt, model=settings.ollama_default_model)
-    try:
-        start = raw.index("[")
-        end = raw.rindex("]") + 1
-        return json.loads(raw[start:end])  # type: ignore[no-any-return]
-    except Exception:
-        return [question]
+    raw: str = await client.generate(prompt=prompt, model=settings.ollama_default_model)
+    result = _extract_json_array(raw)
+    return result if result else [question]
 
 
 async def _search_one(sub_q: str) -> List[Dict[str, Any]]:
-    searxng_url = getattr(settings, "searxng_url", "http://127.0.0.1:8888")
+    searxng_url: str = getattr(settings, "searxng_base_url", "http://127.0.0.1:8888")
+    searxng_url = searxng_url.rstrip("/")
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             r = await client.get(
@@ -55,7 +65,8 @@ async def _search_one(sub_q: str) -> List[Dict[str, Any]]:
                 params={"q": sub_q, "format": "json", "num_results": 3},
             )
             r.raise_for_status()
-            return r.json().get("results", [])  # type: ignore[no-any-return]
+            data: Any = r.json()
+            return data.get("results", [])  # type: ignore[no-any-return]
     except Exception as exc:
         log.warning("gnosis_search_failed", sub_q=sub_q, error=str(exc))
         return []
@@ -72,7 +83,8 @@ async def _synthesize(question: str, search_results: List[Dict[str, Any]]) -> st
         f"Given the following research snippets, write a comprehensive synthesis "
         f"answering: {question}\n\nSnippets:\n{snippets}"
     )
-    return await client.generate(prompt=prompt, model=settings.ollama_default_model)  # type: ignore[no-any-return]
+    result: str = await client.generate(prompt=prompt, model=settings.ollama_default_model)
+    return result
 
 
 async def _verify(synthesis: str, user_id: str) -> List[str]:

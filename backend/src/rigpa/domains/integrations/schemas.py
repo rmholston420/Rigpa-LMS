@@ -12,6 +12,8 @@ class GitCloneRequest(BaseModel):
     url: str
     branch: str = "main"
     depth: int = Field(default=1, ge=1)
+    # dest is optional — github_nexus.py computes it from workspace_dir + repo name
+    dest: str | None = None
 
 
 class GitCloneResponse(BaseModel):
@@ -86,6 +88,7 @@ class BrowseRequest(BaseModel):
     url: str
     extract_text: bool = True
     extract_links: bool = False
+    # float in code, int in model — keep as int and cast at boundary
     timeout_seconds: int = Field(default=30, ge=1, le=120)
 
 

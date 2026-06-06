@@ -22,10 +22,10 @@ class OllamaIntegration:
         models = await list_models()
         return OllamaModelsResponse(models=models)
 
-    async def pull_model(self, model: str, insecure: bool = False) -> dict:
+    async def pull_model(self, model: str, insecure: bool = False) -> dict:  # type: ignore[type-arg]
         return await pull_model(model, insecure=insecure)
 
-    async def delete_model(self, model: str) -> dict:
+    async def delete_model(self, model: str) -> dict:  # type: ignore[type-arg]
         return await delete_model(model)
 
 
@@ -53,18 +53,26 @@ async def list_models() -> list[OllamaModel]:
     ]
 
 
-async def pull_model(model: str, insecure: bool = False) -> dict:
-    payload: dict = {"name": model, "stream": False}
+async def pull_model(model: str, insecure: bool = False) -> dict:  # type: ignore[type-arg]
+    payload: dict[str, object] = {"name": model, "stream": False}
     if insecure:
         payload["insecure"] = True
     async with httpx.AsyncClient(timeout=300) as client:
         resp = await client.post(f"{_base_url()}/api/pull", json=payload)
         resp.raise_for_status()
-        return resp.json()
+        return resp.json()  # type: ignore[no-any-return]
 
 
-async def delete_model(model: str) -> dict:
+async def delete_model(model: str) -> dict:  # type: ignore[type-arg]
+    # httpx.AsyncClient.delete() does not accept a `json` kwarg.
+    # Send the body as a pre-serialised content string instead.
+    import json as _json
     async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.delete(f"{_base_url()}/api/delete", json={"name": model})
+        resp = await client.request(
+            "DELETE",
+            f"{_base_url()}/api/delete",
+            content=_json.dumps({"name": model}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
         resp.raise_for_status()
         return {"deleted": model}

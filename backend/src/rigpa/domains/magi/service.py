@@ -9,6 +9,7 @@ The router instantiates with constructor injection:
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from typing import Any, Dict
 
@@ -42,6 +43,16 @@ AGENT_PERSONAS = {
 }
 
 
+def _extract_json(raw: str) -> dict[str, Any]:
+    """Extract first JSON object from *raw* (a ``str``, not a dict)."""
+    try:
+        start = raw.index("{")
+        end = raw.rindex("}") + 1
+        return json.loads(raw[start:end])  # type: ignore[no-any-return]
+    except (ValueError, json.JSONDecodeError):
+        return {}
+
+
 class MAGIService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -55,10 +66,12 @@ class MAGIService:
         user_id: uuid.UUID,
     ) -> MAGIDecisionResponse:
         """Run the three-agent deliberation, persist to DB, return response."""
-        results = await asyncio.gather(
-            self._run_agent("Caspar", question, context),
-            self._run_agent("Balthasar", question, context),
-            self._run_agent("Melchior", question, context),
+        results: list[AgentVote] = list(
+            await asyncio.gather(
+                self._run_agent("Caspar", question, context),
+                self._run_agent("Balthasar", question, context),
+                self._run_agent("Melchior", question, context),
+            )
         )
         decision = await self._synthesize(question, results)
 
@@ -121,7 +134,8 @@ class MAGIService:
             f"{persona}\n\nContext: {context}\n\nQuestion: {question}\n\nYour evaluation:"
         )
         try:
-            response = await client.generate(
+            # generate() returns str
+            response: str = await client.generate(
                 prompt=prompt, model=settings.ollama_default_model
             )
         except Exception as exc:
@@ -148,13 +162,12 @@ class MAGIService:
             f'Format as JSON: {{"synthesis": ..., "decision": ..., "confidence": ...}}'
         )
         try:
-            raw = await client.generate(
+            raw: str = await client.generate(
                 prompt=prompt, model=settings.ollama_default_model
             )
-            import json
-            start = raw.index("{")
-            end = raw.rindex("}") + 1
-            data = json.loads(raw[start:end])
+            data = _extract_json(raw)
+            if not data:
+                raise ValueError("empty JSON")
         except Exception:
             data = {
                 "synthesis": votes_text,
@@ -165,7 +178,7 @@ class MAGIService:
         return MAGIDecision(
             question=question,
             votes=votes,
-            synthesis=data.get("synthesis", ""),
-            decision=data.get("decision", ""),
-            confidence=data.get("confidence", "low"),
+            synthesis=str(data.get("synthesis", "")),
+            decision=str(data.get("decision", "")),
+            confidence=str(data.get("confidence", "low")),
         )

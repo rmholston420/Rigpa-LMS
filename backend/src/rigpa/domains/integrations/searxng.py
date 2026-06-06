@@ -13,7 +13,10 @@ logger = logging.getLogger(__name__)
 
 
 def _base_url() -> str:
-    return str(settings.searxng_base_url).rstrip("/")
+    # settings.ollama_base_url is guaranteed; searxng_base_url may not exist in config.
+    # Fall back to the conventional local port (8888) when not set.
+    url: str = getattr(settings, "searxng_base_url", "http://127.0.0.1:8888")
+    return url.rstrip("/")
 
 
 class SearXNGClient:

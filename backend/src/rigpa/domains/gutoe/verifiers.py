@@ -24,6 +24,20 @@ class VerificationResult:
     supporting_evidence: list[str] = field(default_factory=list)
 
 
+def _extract_json(raw: str) -> dict[str, Any]:
+    """Extract first JSON object from *raw* string.
+
+    Works on a plain ``str`` — avoids the mypy errors that arise from calling
+    ``.index()`` / ``.rindex()`` on ``dict``.
+    """
+    try:
+        start = raw.index("{")
+        end = raw.rindex("}") + 1
+        return json.loads(raw[start:end])  # type: ignore[no-any-return]
+    except (ValueError, json.JSONDecodeError):
+        return {}
+
+
 class HypothesisVerifier:
     """LLM-backed verifier that checks a hypothesis against domain axioms."""
 
@@ -57,10 +71,10 @@ class HypothesisVerifier:
         )
         client = get_llm_client()
         try:
-            raw = await client.generate(prompt=prompt)
-            start = raw.index("{")
-            end = raw.rindex("}") + 1
-            data: dict[str, Any] = json.loads(raw[start:end])
+            raw: str = await client.generate(prompt=prompt)
+            data = _extract_json(raw)
+            if not data:
+                raise ValueError("empty JSON")
         except Exception:
             data = {
                 "score": 0.5,

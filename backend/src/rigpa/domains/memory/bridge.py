@@ -49,20 +49,21 @@ class MemoryBridge:
     ) -> List[Dict[str, Any]]:
         """Keyword search over (:Memory) nodes for a user."""
         driver = get_neo4j_driver()
+        # Use a distinct variable name to avoid shadowing the `query` parameter.
         async with driver.session() as neo_session:
             result = await neo_session.run(
                 """
                 MATCH (u:User {id: $user_id})-[:HAS_MEMORY]->(m:Memory)
-                WHERE toLower(m.content) CONTAINS toLower($query)
+                WHERE toLower(m.content) CONTAINS toLower($search_query)
                 RETURN m.id AS id, m.content AS content, m.metadata AS metadata
                 LIMIT $limit
                 """,
                 user_id=user_id,
-                query=query,
+                search_query=query,
                 limit=limit,
             )
             records = await result.data()
-        return records
+        return records  # type: ignore[return-value]
 
     async def link_memories(
         self,

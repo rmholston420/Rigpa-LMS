@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 
 import httpx
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from rigpa.domains.integrations.schemas import BrowseRequest, BrowseResponse
 
@@ -22,12 +22,19 @@ _HEADERS = {
 class BrowserAgent:
     """Async web scraping agent using httpx + BeautifulSoup4."""
 
-    async def browse(self, url: str, extract_text: bool = True, extract_links: bool = False, timeout_seconds: float = 15.0) -> BrowseResponse:
+    async def browse(
+        self,
+        url: str,
+        extract_text: bool = True,
+        extract_links: bool = False,
+        # Accept float at the method boundary; coerce to int for BrowseRequest
+        timeout_seconds: float = 15.0,
+    ) -> BrowseResponse:
         req = BrowseRequest(
             url=url,
             extract_text=extract_text,
             extract_links=extract_links,
-            timeout_seconds=timeout_seconds,
+            timeout_seconds=int(timeout_seconds),
         )
         return await _browse(req)
 
@@ -36,7 +43,7 @@ async def _browse(req: BrowseRequest) -> BrowseResponse:
     async with httpx.AsyncClient(
         headers=_HEADERS,
         follow_redirects=True,
-        timeout=req.timeout_seconds,
+        timeout=float(req.timeout_seconds),
     ) as client:
         try:
             resp = await client.get(req.url)
@@ -60,9 +67,9 @@ async def _browse(req: BrowseRequest) -> BrowseResponse:
 
     if req.extract_links:
         links = [
-            a["href"]
+            str(a["href"])
             for a in soup.find_all("a", href=True)
-            if str(a["href"]).startswith("http")
+            if isinstance(a, Tag) and str(a["href"]).startswith("http")
         ]
 
     return BrowseResponse(

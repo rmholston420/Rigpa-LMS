@@ -38,7 +38,8 @@ async def run_agent(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> schemas.AgentRunResponse:
-    return await service.run_agent(agent_id, payload, session)
+    # service.run_agent expects str — convert UUID at the router boundary
+    return await service.run_agent(str(agent_id), payload, session)
 
 
 @router.get("/{agent_id}/runs", response_model=list[schemas.AgentRunResponse])
@@ -46,7 +47,7 @@ async def list_runs(
     agent_id: UUID,
     session: AsyncSession = Depends(get_session),
 ) -> list[schemas.AgentRunResponse]:
-    return await service.list_runs(agent_id, session)
+    return await service.list_runs(str(agent_id), session)
 
 
 @router.get("/runs/{run_id}", response_model=schemas.AgentRunResponse)
@@ -54,4 +55,4 @@ async def get_run(
     run_id: UUID,
     session: AsyncSession = Depends(get_session),
 ) -> schemas.AgentRunResponse:
-    return await service.get_run(run_id, session)
+    return await service.get_run(str(run_id), session)

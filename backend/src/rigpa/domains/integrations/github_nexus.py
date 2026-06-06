@@ -19,6 +19,16 @@ from rigpa.domains.integrations.schemas import (
 
 logger = logging.getLogger(__name__)
 
+# Default workspace directory — falls back gracefully when not in settings.
+_DEFAULT_WORKSPACE = Path.home() / "rigpa-workspaces"
+
+
+def _workspace_dir() -> Path:
+    raw: str = getattr(settings, "workspace_dir", str(_DEFAULT_WORKSPACE))
+    path = Path(raw).expanduser()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
 
 async def _git(*args: str, cwd: str | None = None) -> str:
     """Run a git sub-command and return stdout."""
@@ -37,7 +47,13 @@ async def _git(*args: str, cwd: str | None = None) -> str:
 class GitHubNexus:
     """Class interface for git/GitHub operations."""
 
-    async def clone_repo(self, url: str, dest: str | None = None, branch: str = "main", depth: int = 1) -> str:
+    async def clone_repo(
+        self,
+        url: str,
+        dest: str | None = None,
+        branch: str = "main",
+        depth: int = 1,
+    ) -> str:
         req = GitCloneRequest(url=url, branch=branch, depth=depth)
         result = await clone_repo(req)
         return result.path
@@ -77,7 +93,7 @@ class GitHubNexus:
 
 async def clone_repo(req: GitCloneRequest) -> GitCloneResponse:
     repo_name = req.url.rstrip("/").split("/")[-1].removesuffix(".git")
-    dest = Path(settings.workspace_dir) / repo_name
+    dest = _workspace_dir() / repo_name
     if not dest.exists():
         await _git("clone", "--depth", str(req.depth), "-b", req.branch, req.url, str(dest))
     sha = await _git("rev-parse", "HEAD", cwd=str(dest))

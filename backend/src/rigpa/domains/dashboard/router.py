@@ -3,6 +3,8 @@ rigpa.domains.dashboard.router — Unified dashboard endpoint.
 """
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,4 +21,4 @@ async def get_dashboard(
     session: AsyncSession = Depends(get_session),
 ) -> schemas.DashboardPayload:
     svc = service.DashboardService(session)
-    return await svc.get_dashboard(user_id)
+    return await svc.get_dashboard(uuid.UUID(user_id))
