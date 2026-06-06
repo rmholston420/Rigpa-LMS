@@ -1,5 +1,9 @@
 """
 rigpa.domains.goals.service — Goal CRUD and execution orchestration.
+
+All write paths call ``session.commit()`` so that subsequent requests on a
+different session (including the in-memory SQLite test DB) see the committed
+row immediately.
 """
 from __future__ import annotations
 
@@ -32,7 +36,9 @@ async def create_goal(
     goal = Goal(user_id=user_id, **payload.model_dump())
     session.add(goal)
     await session.flush()
+    await session.commit()
     await session.refresh(goal)
+    log.info("goal_created", goal_id=goal.id, user_id=user_id)
     return GoalResponse.model_validate(goal)
 
 
@@ -80,6 +86,7 @@ async def update_goal(
     for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(goal, k, v)
     await session.flush()
+    await session.commit()
     await session.refresh(goal)
     return GoalResponse.model_validate(goal)
 
@@ -99,6 +106,7 @@ async def delete_goal(
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found.")
     await session.delete(goal)
+    await session.commit()
 
 
 async def start_execution(
@@ -120,6 +128,45 @@ async def start_execution(
     await supervisor.submit(goal_id, executor)
     goal.status = GoalStatus.running.value
     await session.flush()
+    await session.commit()
+    await session.refresh(goal)
+    return GoalResponse.model_validate(goal)
+
+
+async def pause_goal(
+    user_id: str,
+    goal_id: str,
+    session: AsyncSession,
+) -> GoalResponse:
+    result = await session.execute(
+        select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
+    )
+    goal = result.scalars().first()
+    if not goal:
+        raise HTTPException(status_code=404, detail="Goal not found.")
+    goal.status = GoalStatus.paused.value
+    await session.flush()
+    await session.commit()
+    await session.refresh(goal)
+    return GoalResponse.model_validate(goal)
+
+
+async def resume_goal(
+    user_id: str,
+    goal_id: str,
+    session: AsyncSession,
+) -> GoalResponse:
+    result = await session.execute(
+        select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id)
+    )
+    goal = result.scalars().first()
+    if not goal:
+        raise HTTPException(status_code=404, detail="Goal not found.")
+    if goal.status != GoalStatus.paused.value:
+        raise HTTPException(status_code=409, detail="Goal is not paused.")
+    goal.status = GoalStatus.pending.value
+    await session.flush()
+    await session.commit()
     await session.refresh(goal)
     return GoalResponse.model_validate(goal)
 
