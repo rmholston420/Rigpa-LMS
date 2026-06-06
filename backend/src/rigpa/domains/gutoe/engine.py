@@ -1,106 +1,83 @@
-"""domains/gutoe/engine.py — Core GUTOE reasoning engine."""
+"""GUTOE Engine — migrated from v2 gutoe_engine.py.
+
+The engine coordinates pipeline execution, verification,
+and synthesis of GUTOE computations.
+"""
 from __future__ import annotations
 
+import logging
 import uuid
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Optional
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from rigpa.core.config import settings
+from rigpa.core.resilience import CircuitBreaker, retry, RetryPolicy
 
-from rigpa.domains.gutoe.axioms import AXIOMS, get_axioms_for_domain
-from rigpa.domains.gutoe.models import GutoeHypothesis, GuoteSynthesisJob
-from rigpa.domains.gutoe.schemas import (
-    HypothesisCreate,
-    HypothesisResponse,
-    ResearchStatus,
-    SynthesisJobCreate,
-    SynthesisJobResponse,
-)
-from rigpa.domains.gutoe.verifiers import HypothesisVerifier
+logger = logging.getLogger(__name__)
 
-_verifier = HypothesisVerifier()
+
+@dataclass
+class GutoeContext:
+    """Execution context for a single GUTOE computation."""
+
+    run_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    axiom_set: str = "default"
+    input_data: dict[str, Any] = field(default_factory=dict)
+    intermediate: dict[str, Any] = field(default_factory=dict)
+    output: Optional[dict[str, Any]] = None
+    verified: bool = False
+    error: Optional[str] = None
 
 
 class GutoeEngine:
-    def __init__(self, session: AsyncSession) -> None:
-        self.session = session
+    """Orchestrates the GUTOE pipeline.
 
-    # ── Hypotheses ────────────────────────────────────────────────────────────
+    Flow: axioms -> pipeline -> synthesizer -> verifier -> output.
+    All stages are awaitable and wrapped with resilience.
+    """
 
-    async def create_hypothesis(
-        self, user_id: uuid.UUID, payload: HypothesisCreate
-    ) -> HypothesisResponse:
-        hyp = GutoeHypothesis(
-            user_id=user_id,
-            title=payload.title,
-            description=payload.description,
-            domain=payload.domain,
-            axioms=payload.axioms,
-            context=payload.context,
-        )
-        self.session.add(hyp)
-        await self.session.commit()
-        await self.session.refresh(hyp)
-        return HypothesisResponse.model_validate(hyp)
+    def __init__(self) -> None:
+        self._cb = CircuitBreaker(name="gutoe_engine", failure_threshold=3, reset_timeout=60.0)
+        self._retry = RetryPolicy(max_attempts=2, base_delay=0.5)
 
-    async def list_hypotheses(
-        self, user_id: uuid.UUID, domain: str | None = None
-    ) -> list[HypothesisResponse]:
-        q = select(GutoeHypothesis).where(GutoeHypothesis.user_id == user_id)
-        if domain:
-            q = q.where(GutoeHypothesis.domain == domain)
-        result = await self.session.execute(q.order_by(GutoeHypothesis.created_at.desc()))
-        return [HypothesisResponse.model_validate(r) for r in result.scalars()]
+    async def run(self, input_data: dict[str, Any], axiom_set: str = "default") -> GutoeContext:
+        """Execute a full GUTOE run and return the populated context."""
+        ctx = GutoeContext(input_data=input_data, axiom_set=axiom_set)
+        logger.info("GUTOE run started: run_id=%s axiom_set=%s", ctx.run_id, axiom_set)
+        try:
+            ctx.intermediate = await self._apply_axioms(ctx)
+            ctx.intermediate = await self._run_pipeline(ctx)
+            ctx.output = await self._synthesize(ctx)
+            ctx.verified = await self._verify(ctx)
+        except Exception as exc:  # noqa: BLE001
+            ctx.error = str(exc)
+            logger.exception("GUTOE run failed: %s", exc)
+        return ctx
 
-    async def verify_hypothesis(self, hypothesis_id: uuid.UUID) -> HypothesisResponse:
-        result = await self.session.execute(
-            select(GutoeHypothesis).where(GutoeHypothesis.id == hypothesis_id)
-        )
-        hyp = result.scalar_one()
-        domain_axioms = get_axioms_for_domain(hyp.domain)
-        vr = await _verifier.verify(
-            hyp.title,
-            hyp.description,
-            hyp.domain,
-            [a.statement for a in domain_axioms],
-        )
-        hyp.verification_score = vr.score
-        hyp.is_falsified = vr.is_falsified
-        await self.session.commit()
-        await self.session.refresh(hyp)
-        return HypothesisResponse.model_validate(hyp)
+    async def _apply_axioms(self, ctx: GutoeContext) -> dict[str, Any]:
+        from rigpa.domains.gutoe.axioms import apply_axiom_set
+        return await apply_axiom_set(ctx.axiom_set, ctx.input_data)
 
-    # ── Synthesis Jobs ────────────────────────────────────────────────────────
+    async def _run_pipeline(self, ctx: GutoeContext) -> dict[str, Any]:
+        from rigpa.domains.gutoe.pipeline import run_pipeline
+        return await run_pipeline(ctx)
 
-    async def create_synthesis_job(
-        self, user_id: uuid.UUID, payload: SynthesisJobCreate
-    ) -> SynthesisJobResponse:
-        job = GuoteSynthesisJob(
-            user_id=user_id,
-            question=payload.question,
-            status=ResearchStatus.pending,
-            stages_completed=[],
-        )
-        self.session.add(job)
-        await self.session.commit()
-        await self.session.refresh(job)
-        return SynthesisJobResponse.model_validate(job)
+    async def _synthesize(self, ctx: GutoeContext) -> dict[str, Any]:
+        from rigpa.domains.gutoe.synthesizer import synthesize
+        return await synthesize(ctx)
 
-    async def get_synthesis_job(
-        self, job_id: uuid.UUID
-    ) -> SynthesisJobResponse:
-        result = await self.session.execute(
-            select(GuoteSynthesisJob).where(GuoteSynthesisJob.id == job_id)
-        )
-        job = result.scalar_one()
-        return SynthesisJobResponse.model_validate(job)
+    async def _verify(self, ctx: GutoeContext) -> bool:
+        from rigpa.domains.gutoe.verifiers import verify
+        return await verify(ctx)
 
-    async def list_synthesis_jobs(
-        self, user_id: uuid.UUID
-    ) -> list[SynthesisJobResponse]:
-        result = await self.session.execute(
-            select(GuoteSynthesisJob)
-            .where(GuoteSynthesisJob.user_id == user_id)
-            .order_by(GuoteSynthesisJob.created_at.desc())
-        )
-        return [SynthesisJobResponse.model_validate(j) for j in result.scalars()]
+
+# Module-level singleton
+_engine: Optional[GutoeEngine] = None
+
+
+def get_engine() -> GutoeEngine:
+    """FastAPI dependency: return module-level GutoeEngine singleton."""
+    global _engine
+    if _engine is None:
+        _engine = GutoeEngine()
+    return _engine

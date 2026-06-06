@@ -1,60 +1,38 @@
-"""domains/gutoe/pipeline.py — Multi-stage GUTOE synthesis pipeline."""
+"""GUTOE Pipeline — migrated from v2 gutoe_pipeline.py.
+
+A pipeline is an ordered sequence of async stages applied to a GutoeContext.
+"""
 from __future__ import annotations
 
 import logging
-import uuid
-from typing import Any
-
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from rigpa.domains.gutoe.models import GuoteSynthesisJob
-from rigpa.domains.gutoe.synthesizer import CrossDomainSynthesizer
-from rigpa.domains.gutoe.schemas import SynthesisStage
+from typing import Any, Callable, Coroutine, List
 
 logger = logging.getLogger(__name__)
 
-_synthesizer = CrossDomainSynthesizer()
+PipelineStage = Callable[[Any], Coroutine[Any, Any, dict[str, Any]]]
 
-DEFAULT_STAGES: list[str] = [
-    SynthesisStage.physics,
-    SynthesisStage.biology,
-    SynthesisStage.consciousness,
-    SynthesisStage.emergence,
-]
+_STAGES: List[PipelineStage] = []
 
 
-async def run_synthesis_pipeline(
-    job_id: uuid.UUID,
-    question: str,
-    stages: list[str],
-    session: AsyncSession,
-) -> None:
-    """Background task: runs synthesis and persists results."""
-    from sqlalchemy import select
+def register_stage(stage: PipelineStage) -> PipelineStage:
+    """Decorator / function to register a pipeline stage."""
+    _STAGES.append(stage)
+    logger.debug("Registered pipeline stage: %s", getattr(stage, '__name__', repr(stage)))
+    return stage
 
-    result = await session.execute(
-        select(GuoteSynthesisJob).where(GuoteSynthesisJob.id == job_id)
-    )
-    job = result.scalar_one_or_none()
-    if job is None:
-        logger.error("Synthesis job %s not found.", job_id)
-        return
 
-    job.status = "running"
-    await session.commit()
+async def run_pipeline(ctx: Any) -> dict[str, Any]:
+    """Execute all registered pipeline stages sequentially.
 
-    completed: list[str] = []
-    try:
-        synthesis = await _synthesizer.synthesize_all(question, stages)
-        for s in stages:
-            if s in synthesis["stages"]:
-                completed.append(s)
-        job.status = "completed"
-        job.result_json = synthesis
-        job.stages_completed = completed
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("Synthesis pipeline failed for job %s", job_id)
-        job.status = "failed"
-        job.error_message = str(exc)
-    finally:
-        await session.commit()
+    Each stage receives the context and returns updated intermediate data.
+    """
+    data = dict(ctx.intermediate)
+    for stage in _STAGES:
+        logger.debug("Running stage: %s", getattr(stage, '__name__', repr(stage)))
+        data = await stage(ctx)
+    return data
+
+
+def get_stages() -> list[str]:
+    """Return names of all registered stages (for introspection)."""
+    return [getattr(s, '__name__', repr(s)) for s in _STAGES]

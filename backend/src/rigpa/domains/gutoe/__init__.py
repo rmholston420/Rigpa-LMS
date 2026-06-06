@@ -1,1 +1,1 @@
-"""domains/gutoe — Grand Unified Theory Engine."""
+"""GUTOE domain — Grand Unified Theory Of Everything engine."""

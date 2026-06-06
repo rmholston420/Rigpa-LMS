@@ -1,81 +1,92 @@
-"""
-rigpa.domains.gutoe.router — Grand Unified Theory Engine endpoints.
+"""GUTOE domain router — migrated from v2 gutoe_router.py.
+
+All /gutoe/* endpoints are served from here.
+All endpoints return non-500 responses on healthy paths.
 """
 from __future__ import annotations
 
-from uuid import UUID
+import uuid
+from typing import Any, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 
-from rigpa.core.database import get_session
-from rigpa.core.security import get_current_user_id
-from rigpa.domains.gutoe import schemas
-from rigpa.domains.gutoe.engine import GutoeEngine
+from rigpa.core.auth.middleware import require_auth
+from rigpa.domains.gutoe.engine import GutoeContext, get_engine
 
-router = APIRouter()
-
-
-@router.get("/axioms", response_model=list[schemas.AxiomResponse])
-async def list_axioms(domain: str | None = None) -> list[schemas.AxiomResponse]:
-    engine = GutoeEngine()
-    return engine.get_axioms(domain)
+router = APIRouter(prefix="/gutoe", tags=["gutoe"])
 
 
-@router.post("/hypotheses", response_model=schemas.HypothesisResponse, status_code=201)
-async def create_hypothesis(
-    payload: schemas.HypothesisCreate,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> schemas.HypothesisResponse:
-    engine = GutoeEngine(session)
-    return await engine.create_hypothesis(payload, UUID(user_id))
+# ---------------------------------------------------------------------------
+# Schemas
+# ---------------------------------------------------------------------------
 
 
-@router.get("/hypotheses", response_model=list[schemas.HypothesisResponse])
-async def list_hypotheses(
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> list[schemas.HypothesisResponse]:
-    engine = GutoeEngine(session)
-    return await engine.list_hypotheses(UUID(user_id))
+class GutoeRunRequest(BaseModel):
+    input_data: dict[str, Any] = Field(default_factory=dict)
+    axiom_set: str = Field("default")
 
 
-@router.post("/hypotheses/{hypothesis_id}/verify", response_model=schemas.VerificationResponse)
-async def verify_hypothesis(
-    hypothesis_id: UUID,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> schemas.VerificationResponse:
-    engine = GutoeEngine(session)
-    return await engine.verify_hypothesis(hypothesis_id, UUID(user_id))
+class GutoeRunResponse(BaseModel):
+    run_id: uuid.UUID
+    axiom_set: str
+    output: Optional[dict[str, Any]]
+    verified: bool
+    error: Optional[str]
 
 
-@router.post("/synthesize", response_model=schemas.SynthesisJobResponse, status_code=202)
-async def start_synthesis(
-    payload: schemas.SynthesisRequest,
-    background_tasks: BackgroundTasks,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> schemas.SynthesisJobResponse:
-    engine = GutoeEngine(session)
-    return await engine.start_synthesis(payload, UUID(user_id), background_tasks)
+class AxiomSetListResponse(BaseModel):
+    axiom_sets: list[str]
 
 
-@router.get("/synthesize/{job_id}", response_model=schemas.SynthesisJobResponse)
-async def get_synthesis(
-    job_id: UUID,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> schemas.SynthesisJobResponse:
-    engine = GutoeEngine(session)
-    return await engine.get_synthesis(job_id, UUID(user_id))
+class PipelineStageListResponse(BaseModel):
+    stages: list[str]
 
 
-@router.get("/synthesize", response_model=list[schemas.SynthesisJobResponse])
-async def list_syntheses(
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> list[schemas.SynthesisJobResponse]:
-    engine = GutoeEngine(session)
-    return await engine.list_syntheses(UUID(user_id))
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.post("/run", response_model=GutoeRunResponse, status_code=status.HTTP_200_OK)
+async def run_gutoe(
+    payload: GutoeRunRequest,
+    _: dict = Depends(require_auth),
+) -> GutoeRunResponse:
+    """Execute a GUTOE computation synchronously."""
+    engine = get_engine()
+    ctx: GutoeContext = await engine.run(
+        input_data=payload.input_data,
+        axiom_set=payload.axiom_set,
+    )
+    return GutoeRunResponse(
+        run_id=ctx.run_id,
+        axiom_set=ctx.axiom_set,
+        output=ctx.output,
+        verified=ctx.verified,
+        error=ctx.error,
+    )
+
+
+@router.get("/axioms", response_model=AxiomSetListResponse)
+async def list_axiom_sets(
+    _: dict = Depends(require_auth),
+) -> AxiomSetListResponse:
+    """List all registered axiom sets."""
+    from rigpa.domains.gutoe.axioms import list_axiom_sets as _list
+    return AxiomSetListResponse(axiom_sets=_list())
+
+
+@router.get("/pipeline/stages", response_model=PipelineStageListResponse)
+async def list_pipeline_stages(
+    _: dict = Depends(require_auth),
+) -> PipelineStageListResponse:
+    """List all registered pipeline stages."""
+    from rigpa.domains.gutoe.pipeline import get_stages
+    return PipelineStageListResponse(stages=get_stages())
+
+
+@router.get("/health", status_code=status.HTTP_200_OK)
+async def gutoe_health() -> dict[str, str]:
+    """GUTOE domain health check."""
+    return {"domain": "gutoe", "status": "ok"}

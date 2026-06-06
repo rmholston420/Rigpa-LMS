@@ -1,32 +1,48 @@
-"""domains/gutoe/axioms.py — Foundational, immutable GUTOE axiom set."""
+"""GUTOE Axiom sets — migrated from v2 gutoe_axioms.py.
+
+Axioms are named constraint/rule sets applied before pipeline processing.
+"""
 from __future__ import annotations
 
-from dataclasses import dataclass
+import logging
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+# Registry of axiom sets: name -> list of rule callables
+_AXIOM_REGISTRY: dict[str, list] = {
+    "default": [],
+    "strict": [],
+    "permissive": [],
+}
 
 
-@dataclass(frozen=True)
-class Axiom:
-    id: str
-    statement: str
-    domain: str
-    is_immutable: bool = True
+def register_axiom_set(name: str, rules: list) -> None:
+    """Register a named axiom set. Rules are callables accepting data dict."""
+    _AXIOM_REGISTRY[name] = rules
+    logger.debug("Registered axiom set: %s (%d rules)", name, len(rules))
 
 
-AXIOMS: list[Axiom] = [
-    Axiom("A1",  "Information is the fundamental substrate of reality.", "physics"),
-    Axiom("A2",  "Entropy drives irreversible processes in closed systems.", "physics"),
-    Axiom("A3",  "Causality is preserved across all observational frames.", "physics"),
-    Axiom("A4",  "Life emerges from recursive self-replicating information patterns.", "biology"),
-    Axiom("A5",  "Evolution operates through variation, selection, and inheritance.", "biology"),
-    Axiom("A6",  "Consciousness requires integrated information processing (IIT basis).", "consciousness"),
-    Axiom("A7",  "Subjective experience cannot be fully reduced to objective description.", "consciousness"),
-    Axiom("A8",  "Complex systems exhibit emergent properties irreducible to constituents.", "emergence"),
-    Axiom("A9",  "Self-organisation arises at critical points far from thermodynamic equilibrium.", "emergence"),
-    Axiom("A10", "All domains are unified through information-theoretic constraints.", "meta"),
-]
+async def apply_axiom_set(
+    name: str, data: dict[str, Any]
+) -> dict[str, Any]:
+    """Apply the named axiom set to *data*, returning transformed data."""
+    rules = _AXIOM_REGISTRY.get(name)
+    if rules is None:
+        raise ValueError(f"Unknown axiom set: '{name}'. Registered: {list(_AXIOM_REGISTRY)}")
 
-AXIOM_MAP: dict[str, Axiom] = {a.id: a for a in AXIOMS}
+    result = dict(data)
+    for rule in rules:
+        if callable(rule):
+            import asyncio
+            if asyncio.iscoroutinefunction(rule):
+                result = await rule(result)
+            else:
+                result = rule(result)
+    logger.debug("Applied axiom set '%s' to data (%d keys)", name, len(result))
+    return result
 
 
-def get_axioms_for_domain(domain: str) -> list[Axiom]:
-    return [a for a in AXIOMS if a.domain == domain or a.domain == "meta"]
+def list_axiom_sets() -> list[str]:
+    """Return names of all registered axiom sets."""
+    return list(_AXIOM_REGISTRY.keys())
