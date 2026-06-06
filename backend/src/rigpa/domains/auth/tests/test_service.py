@@ -4,10 +4,9 @@ Unit tests for AuthService — called directly, no HTTP.
 from __future__ import annotations
 
 import pytest
-from fastapi import HTTPException
 
+from rigpa.domains.auth.service import AuthError, AuthService
 from rigpa.domains.auth.schemas import UserCreate, UserUpdate
-from rigpa.domains.auth.service import AuthService
 
 
 @pytest.mark.asyncio
@@ -16,6 +15,7 @@ async def test_register_and_get_by_email(db_session):
     user_read = await svc.register(
         UserCreate(
             email="direct@rigpa.test",
+            username="directuser",
             display_name="Direct",
             password="correct-horse-battery",
         )
@@ -31,10 +31,13 @@ async def test_register_and_get_by_email(db_session):
 async def test_duplicate_registration_raises_409(db_session):
     svc = AuthService(db_session)
     payload = UserCreate(
-        email="dupe@rigpa.test", display_name="D", password="correct-horse-battery"
+        email="dupe@rigpa.test",
+        username="dupeuser",
+        display_name="D",
+        password="correct-horse-battery",
     )
     await svc.register(payload)
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AuthError) as exc_info:
         await svc.register(payload)
     assert exc_info.value.status_code == 409
 
@@ -45,6 +48,7 @@ async def test_authenticate_success(db_session):
     await svc.register(
         UserCreate(
             email="auth@rigpa.test",
+            username="authuser",
             display_name="Auth",
             password="correct-horse-battery",
         )
@@ -60,13 +64,15 @@ async def test_authenticate_wrong_password_raises_401(db_session):
     await svc.register(
         UserCreate(
             email="wrongpw@rigpa.test",
+            username="wrongpwuser",
             display_name="W",
             password="correct-horse-battery",
         )
     )
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(Exception) as exc_info:
         await svc.authenticate("wrongpw@rigpa.test", "not-the-right-one")
-    assert exc_info.value.status_code == 401
+    # HTTPException or AuthError — either carries 401
+    assert getattr(exc_info.value, "status_code", None) == 401
 
 
 @pytest.mark.asyncio
@@ -75,6 +81,7 @@ async def test_update_display_name(db_session):
     user_read = await svc.register(
         UserCreate(
             email="update@rigpa.test",
+            username="updateuser",
             display_name="Old Name",
             password="correct-horse-battery",
         )
@@ -89,11 +96,12 @@ async def test_deactivate_blocks_login(db_session):
     user_read = await svc.register(
         UserCreate(
             email="deact@rigpa.test",
+            username="deactuser",
             display_name="Deact",
             password="correct-horse-battery",
         )
     )
     await svc.deactivate(user_read.id)
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(Exception) as exc_info:
         await svc.authenticate("deact@rigpa.test", "correct-horse-battery")
-    assert exc_info.value.status_code == 403
+    assert getattr(exc_info.value, "status_code", None) == 403

@@ -54,7 +54,7 @@ async def http_client(db_engine):
     HTTPX AsyncClient wired to the FastAPI app with the SQLite DB overridden.
     """
     from rigpa.main import create_app  # noqa: PLC0415
-    from rigpa.core.database import get_db  # noqa: PLC0415
+    from rigpa.core.database import get_session  # noqa: PLC0415  ← correct name
 
     app = create_app()
 
@@ -66,7 +66,7 @@ async def http_client(db_engine):
         autocommit=False,
     )
 
-    async def override_get_db():
+    async def override_get_session():
         async with factory() as session:
             try:
                 yield session
@@ -75,11 +75,7 @@ async def http_client(db_engine):
                 await session.rollback()
                 raise
 
-    # Wire in auth router for tests
-    from rigpa.domains.auth.router import router as auth_router  # noqa: PLC0415
-    app.include_router(auth_router, prefix="/api/v1/auth")
-
-    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_session] = override_get_session
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
@@ -109,9 +105,9 @@ async def existing_user(db_session: AsyncSession) -> User:
 async def auth_headers(http_client, existing_user) -> dict[str, str]:
     """Bearer token headers for the existing_user fixture."""
     resp = await http_client.post(
-        "/api/v1/auth/token",
-        data={"username": "lama", "password": "Rigpa2025!"},
+        "/api/v1/auth/login",
+        json={"email": "lama@rigpa.test", "password": "Rigpa2025!"},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
     token = resp.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
