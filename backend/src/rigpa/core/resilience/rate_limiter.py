@@ -1,7 +1,7 @@
 """Rate Limiter — token bucket algorithm.
 
 Migrated from v2 tektos/rate_limiter_service.py.
-Provides both a standalone async RateLimiter and a FastAPI dependency.
+Provides both a standalone async RateLimiter and an optional FastAPI dependency.
 """
 from __future__ import annotations
 
@@ -16,12 +16,23 @@ class RateLimitExceeded(Exception):
 
 
 @dataclass
+class RateLimiterConfig:
+    """Configuration for a RateLimiter instance."""
+
+    rate: float = 10.0
+    """Tokens added per second."""
+    capacity: float = 10.0
+    """Maximum token bucket size."""
+
+
+@dataclass
 class RateLimiter:
     """Token-bucket rate limiter.
 
-    Args:
-        rate: Tokens added per second.
-        capacity: Maximum token bucket size.
+    Can be constructed directly or from a RateLimiterConfig::
+
+        rl = RateLimiter(rate=10.0, capacity=10.0)
+        rl = RateLimiter.from_config(RateLimiterConfig(rate=5.0))
     """
 
     rate: float
@@ -33,6 +44,10 @@ class RateLimiter:
     def __post_init__(self) -> None:
         self._tokens = self.capacity
         self._last_refill = time.monotonic()
+
+    @classmethod
+    def from_config(cls, config: RateLimiterConfig) -> "RateLimiter":
+        return cls(rate=config.rate, capacity=config.capacity)
 
     def _refill(self) -> None:
         now = time.monotonic()

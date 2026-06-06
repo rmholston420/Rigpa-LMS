@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, Coroutine, TypeVar
 
@@ -23,13 +24,23 @@ class CircuitBreakerOpen(Exception):
     """Raised when a call is attempted while the circuit is OPEN."""
 
 
+@dataclass
+class CircuitBreakerConfig:
+    """Configuration for a CircuitBreaker instance."""
+
+    name: str = "default"
+    failure_threshold: int = 5
+    reset_timeout: float = 30.0
+    half_open_max_calls: int = 1
+
+
 class CircuitBreaker:
     """Async circuit breaker.
 
-    Args:
-        failure_threshold: Consecutive failures before tripping OPEN.
-        reset_timeout: Seconds to wait before entering HALF_OPEN.
-        half_open_max_calls: Max calls allowed in HALF_OPEN before deciding.
+    Can be constructed directly or from a CircuitBreakerConfig::
+
+        cb = CircuitBreaker(name="payments", failure_threshold=3)
+        cb = CircuitBreaker.from_config(CircuitBreakerConfig(failure_threshold=3))
     """
 
     def __init__(
@@ -50,6 +61,15 @@ class CircuitBreaker:
         self._last_failure_time: float = 0.0
         self._half_open_calls = 0
         self._lock = asyncio.Lock()
+
+    @classmethod
+    def from_config(cls, config: CircuitBreakerConfig) -> "CircuitBreaker":
+        return cls(
+            name=config.name,
+            failure_threshold=config.failure_threshold,
+            reset_timeout=config.reset_timeout,
+            half_open_max_calls=config.half_open_max_calls,
+        )
 
     @property
     def state(self) -> CircuitState:

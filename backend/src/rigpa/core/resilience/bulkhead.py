@@ -6,21 +6,30 @@ Uses asyncio.Semaphore to cap concurrent executions.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass, field
 from typing import Any, Callable, Coroutine
 
 
 class BulkheadFull(Exception):
-    """Raised when the bulkhead is at capacity and *wait=False*."""
+    """Raised when the bulkhead is at capacity and wait=False."""
+
+
+@dataclass
+class BulkheadConfig:
+    """Configuration for a Bulkhead instance."""
+
+    name: str = "default"
+    max_concurrent: int = 10
+    max_queue: int = 0
 
 
 class Bulkhead:
     """Limits concurrent async calls to *max_concurrent*.
 
-    Args:
-        name: Descriptive name for logging.
-        max_concurrent: Maximum simultaneous executions.
-        max_queue: If > 0 callers beyond *max_concurrent* are queued;
-                   if 0, they immediately raise BulkheadFull.
+    Can be constructed directly with keyword args or from a BulkheadConfig::
+
+        bh = Bulkhead(name="db", max_concurrent=5)
+        bh = Bulkhead.from_config(BulkheadConfig(name="db", max_concurrent=5))
     """
 
     def __init__(
@@ -35,6 +44,14 @@ class Bulkhead:
         self._semaphore = asyncio.Semaphore(max_concurrent)
         self._queue_semaphore = asyncio.Semaphore(max_concurrent + max_queue)
 
+    @classmethod
+    def from_config(cls, config: BulkheadConfig) -> "Bulkhead":
+        return cls(
+            name=config.name,
+            max_concurrent=config.max_concurrent,
+            max_queue=config.max_queue,
+        )
+
     async def call(
         self,
         coro_fn: Callable[..., Coroutine[Any, Any, Any]],
@@ -42,17 +59,12 @@ class Bulkhead:
         **kwargs: Any,
     ) -> Any:
         """Execute *coro_fn* within bulkhead limits."""
-        if not self._queue_semaphore.locked():
-            try:
-                await asyncio.wait_for(self._queue_semaphore.acquire(), timeout=0)
-            except asyncio.TimeoutError:
-                raise BulkheadFull(
-                    f"Bulkhead '{self.name}' is full ({self.max_concurrent} concurrent, "
-                    f"{self.max_queue} queued)."
-                )
-        else:
+        try:
+            await asyncio.wait_for(self._queue_semaphore.acquire(), timeout=0)
+        except asyncio.TimeoutError:
             raise BulkheadFull(
-                f"Bulkhead '{self.name}' queue is full."
+                f"Bulkhead '{self.name}' is full "
+                f"({self.max_concurrent} concurrent, {self.max_queue} queued)."
             )
 
         async with self._semaphore:

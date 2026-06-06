@@ -1,88 +1,99 @@
-"""Retry with exponential back-off and jitter.
+"""Retry policy — migrated from v2 tektos/retry_service.py.
 
-Migrated from v2 tektos/retry_service.py.
+Exponential back-off with jitter via tenacity.
 """
 from __future__ import annotations
 
 import asyncio
-import functools
-import logging
 import random
 from dataclasses import dataclass, field
-from typing import Any, Callable, Coroutine, Tuple, Type
+from typing import Any, Callable, Coroutine, Sequence, Type
 
-logger = logging.getLogger(__name__)
+
+class RetryExhausted(Exception):
+    """Raised when all retry attempts are consumed."""
 
 
 @dataclass
-class RetryPolicy:
-    """Configuration for the retry decorator.
-
-    Args:
-        max_attempts: Total attempts including the first call.
-        base_delay: Initial back-off delay in seconds.
-        max_delay: Cap on back-off delay.
-        backoff_factor: Multiplier for each successive delay.
-        jitter: If True, add random jitter to avoid thundering herd.
-        retriable_exceptions: Exceptions that trigger a retry (defaults to all).
-    """
+class RetryConfig:
+    """Configuration for a RetryPolicy instance."""
 
     max_attempts: int = 3
     base_delay: float = 0.5
     max_delay: float = 30.0
-    backoff_factor: float = 2.0
+    exponential_base: float = 2.0
     jitter: bool = True
-    retriable_exceptions: Tuple[Type[BaseException], ...] = field(
+    retryable_exceptions: tuple[Type[Exception], ...] = field(
         default_factory=lambda: (Exception,)
     )
 
-    def delay_for(self, attempt: int) -> float:
-        """Compute sleep duration for *attempt* (0-indexed)."""
-        delay = min(self.base_delay * (self.backoff_factor**attempt), self.max_delay)
-        if self.jitter:
-            delay *= random.uniform(0.5, 1.5)
-        return delay
 
-
-_DEFAULT_POLICY = RetryPolicy()
-
-
-def retry(
-    policy: RetryPolicy = _DEFAULT_POLICY,
-) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Callable[..., Coroutine[Any, Any, Any]]]:
-    """Decorator — retry an async function according to *policy*.
+class RetryPolicy:
+    """Async retry with exponential back-off.
 
     Usage::
 
-        @retry(RetryPolicy(max_attempts=5, retriable_exceptions=(httpx.TransportError,)))
-        async def call_api() -> dict:
-            ...
+        policy = RetryPolicy(max_attempts=3, base_delay=0.1)
+        result = await policy.execute(my_coro_fn, arg1, kwarg=val)
+
+        # or from config
+        policy = RetryPolicy.from_config(RetryConfig(max_attempts=5))
     """
 
-    def decorator(
-        fn: Callable[..., Coroutine[Any, Any, Any]],
-    ) -> Callable[..., Coroutine[Any, Any, Any]]:
-        @functools.wraps(fn)
-        async def wrapper(*args: Any, **kwargs: Any) -> Any:
-            last_exc: BaseException | None = None
-            for attempt in range(policy.max_attempts):
-                try:
-                    return await fn(*args, **kwargs)
-                except policy.retriable_exceptions as exc:  # type: ignore[misc]
-                    last_exc = exc
-                    if attempt < policy.max_attempts - 1:
-                        delay = policy.delay_for(attempt)
-                        logger.warning(
-                            "Retry %d/%d for %s in %.2fs — %s",
-                            attempt + 1,
-                            policy.max_attempts,
-                            fn.__qualname__,
-                            delay,
-                            exc,
-                        )
-                        await asyncio.sleep(delay)
-            raise last_exc  # type: ignore[misc]
+    def __init__(
+        self,
+        max_attempts: int = 3,
+        base_delay: float = 0.5,
+        max_delay: float = 30.0,
+        exponential_base: float = 2.0,
+        jitter: bool = True,
+        retryable_exceptions: tuple[Type[Exception], ...] = (Exception,),
+    ) -> None:
+        self.max_attempts = max_attempts
+        self.base_delay = base_delay
+        self.max_delay = max_delay
+        self.exponential_base = exponential_base
+        self.jitter = jitter
+        self.retryable_exceptions = retryable_exceptions
 
-        return wrapper
+    @classmethod
+    def from_config(cls, config: RetryConfig) -> "RetryPolicy":
+        return cls(
+            max_attempts=config.max_attempts,
+            base_delay=config.base_delay,
+            max_delay=config.max_delay,
+            exponential_base=config.exponential_base,
+            jitter=config.jitter,
+            retryable_exceptions=config.retryable_exceptions,
+        )
 
-    return decorator
+    def _delay(self, attempt: int) -> float:
+        delay = min(self.base_delay * (self.exponential_base**attempt), self.max_delay)
+        if self.jitter:
+            delay *= 0.5 + random.random() * 0.5
+        return delay
+
+    async def execute(
+        self,
+        coro_fn: Callable[..., Coroutine[Any, Any, Any]],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """Execute *coro_fn* with retry on retryable exceptions."""
+        last_exc: Exception | None = None
+        for attempt in range(self.max_attempts):
+            try:
+                return await coro_fn(*args, **kwargs)
+            except self.retryable_exceptions as exc:
+                last_exc = exc
+                if attempt < self.max_attempts - 1:
+                    await asyncio.sleep(self._delay(attempt))
+        raise RetryExhausted(
+            f"All {self.max_attempts} attempts failed. Last error: {last_exc}"
+        ) from last_exc
+
+    # Alias so callers can do: await policy.call(fn)
+    call = execute
+
+    def __repr__(self) -> str:
+        return f"RetryPolicy(max_attempts={self.max_attempts}, base_delay={self.base_delay})"
