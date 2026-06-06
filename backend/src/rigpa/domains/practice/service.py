@@ -3,10 +3,11 @@ rigpa.domains.practice.service — Buddhist practice business logic.
 """
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List
+from uuid import UUID
 
 import structlog
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,19 +25,20 @@ log = structlog.get_logger(__name__)
 
 
 async def create_session(
-    user_id: str,
     payload: PracticeSessionCreate,
+    user_id: UUID,
     session: AsyncSession,
 ) -> PracticeSessionResponse:
     ps = PracticeSession(user_id=user_id, **payload.model_dump())
     session.add(ps)
     await session.flush()
     await session.refresh(ps)
+    log.info("practice_session_created", user_id=str(user_id), practice_type=payload.practice_type)
     return PracticeSessionResponse.model_validate(ps)
 
 
 async def list_sessions(
-    user_id: str,
+    user_id: UUID,
     session: AsyncSession,
     skip: int = 0,
     limit: int = 50,
@@ -52,8 +54,8 @@ async def list_sessions(
 
 
 async def get_session(
-    user_id: str,
-    session_id: str,
+    session_id: UUID,
+    user_id: UUID,
     session: AsyncSession,
 ) -> PracticeSessionResponse:
     result = await session.execute(
@@ -69,9 +71,9 @@ async def get_session(
 
 
 async def update_session(
-    user_id: str,
-    session_id: str,
+    session_id: UUID,
     payload: PracticeSessionUpdate,
+    user_id: UUID,
     session: AsyncSession,
 ) -> PracticeSessionResponse:
     result = await session.execute(
@@ -91,19 +93,20 @@ async def update_session(
 
 
 async def create_arc(
-    user_id: str,
     payload: PracticeArcCreate,
+    user_id: UUID,
     session: AsyncSession,
 ) -> PracticeArcResponse:
     arc = PracticeArc(user_id=user_id, **payload.model_dump())
     session.add(arc)
     await session.flush()
     await session.refresh(arc)
+    log.info("practice_arc_created", user_id=str(user_id), arc_name=payload.name)
     return PracticeArcResponse.model_validate(arc)
 
 
 async def list_arcs(
-    user_id: str,
+    user_id: UUID,
     session: AsyncSession,
 ) -> List[PracticeArcResponse]:
     result = await session.execute(
@@ -115,7 +118,7 @@ async def list_arcs(
 
 
 async def get_stats(
-    user_id: str,
+    user_id: UUID,
     session: AsyncSession,
 ) -> PracticeStats:
     total_result = await session.execute(
@@ -128,7 +131,8 @@ async def get_stats(
     row = total_result.one()
     arc_result = await session.execute(
         select(func.count(PracticeArc.id)).where(
-            PracticeArc.user_id == user_id, PracticeArc.is_active == True  # noqa: E712
+            PracticeArc.user_id == user_id,
+            PracticeArc.is_active == True,  # noqa: E712
         )
     )
     active_arcs = arc_result.scalar_one()
