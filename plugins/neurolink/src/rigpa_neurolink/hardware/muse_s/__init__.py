@@ -1,1 +1,1 @@
-"""Muse S hardware adapter."""
+"""Muse S Gen 1 hardware adapters."""
