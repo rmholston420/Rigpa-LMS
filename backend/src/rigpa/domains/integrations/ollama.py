@@ -6,7 +6,7 @@ import logging
 import httpx
 
 from rigpa.core.config import settings
-from rigpa.domains.integrations.schemas import OllamaModel
+from rigpa.domains.integrations.schemas import OllamaModel, OllamaModelsResponse
 
 logger = logging.getLogger(__name__)
 
@@ -15,11 +15,33 @@ def _base_url() -> str:
     return str(settings.ollama_base_url).rstrip("/")
 
 
+class OllamaIntegration:
+    """Class interface for Ollama model management."""
+
+    async def list_models(self) -> OllamaModelsResponse:
+        models = await list_models()
+        return OllamaModelsResponse(models=models)
+
+    async def pull_model(self, model: str, insecure: bool = False) -> dict:
+        return await pull_model(model, insecure=insecure)
+
+    async def delete_model(self, model: str) -> dict:
+        return await delete_model(model)
+
+
+# ---------------------------------------------------------------------------
+# Module-level implementations
+# ---------------------------------------------------------------------------
+
 async def list_models() -> list[OllamaModel]:
     async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{_base_url()}/api/tags", timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
+        try:
+            resp = await client.get(f"{_base_url()}/api/tags", timeout=10)
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ollama_list_models_failed: %s", exc)
+            return []
     return [
         OllamaModel(
             name=m["name"],
