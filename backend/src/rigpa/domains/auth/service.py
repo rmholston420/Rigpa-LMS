@@ -1,5 +1,9 @@
 """
 rigpa.domains.auth.service — authentication business logic.
+
+All write paths call ``session.commit()`` so that subsequent requests on a
+different session (including the in-memory SQLite test DB) see the committed
+row immediately.
 """
 from __future__ import annotations
 
@@ -42,7 +46,8 @@ async def register_user(
         hashed_password=hash_password(payload.password),
     )
     session.add(user)
-    await session.flush()  # populate id before returning
+    await session.flush()      # populate id before returning
+    await session.commit()     # make visible to subsequent requests
     await session.refresh(user)
     log.info("user_registered", user_id=user.id)
     return UserResponse.model_validate(user)
@@ -88,7 +93,6 @@ async def refresh_token(
     user_id: str | None = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token.")
-    # Verify user still exists and is active
     result = await session.execute(select(User).where(User.id == user_id))
     user = result.scalars().first()
     if not user or not user.is_active:
