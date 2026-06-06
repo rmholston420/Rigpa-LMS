@@ -11,7 +11,7 @@ from rigpa.main import create_app
 
 @pytest_asyncio.fixture
 async def health_client():
-    """Minimal ASGI client that patches DB and Redis health checks."""
+    """Minimal ASGI client with a fresh app per test."""
     app = create_app()
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -34,7 +34,6 @@ class TestReadiness:
         """Health endpoint returns the expected JSON structure regardless of
         whether real dependencies are reachable in CI."""
         resp = await health_client.get("/health")
-        # Accepts 200 (all up) or 503 (some deps down in CI)
         assert resp.status_code in (200, 503)
         body = resp.json()
         assert "status" in body
@@ -73,7 +72,12 @@ class TestReadiness:
 
     @pytest.mark.asyncio
     async def test_health_with_plugin_registry(self, health_client: AsyncClient):
-        """When app.state.plugin_registry is present, plugin health is reported."""
+        """When app.state.plugin_registry is set, /health includes plugin checks.
+
+        The health handler reads registry from request.app.state directly —
+        so we set it on the ASGI app's state object before the request,
+        no patching of PluginRegistry class needed.
+        """
         mock_plugin = MagicMock()
         mock_plugin.name = "test_plugin"
         mock_plugin.health_check = AsyncMock(return_value={"status": "ok"})
@@ -81,19 +85,20 @@ class TestReadiness:
         mock_registry = MagicMock()
         mock_registry.all.return_value = [mock_plugin]
 
+        # Retrieve the underlying ASGI app from the transport and inject state
+        asgi_app = health_client._transport.app  # type: ignore[attr-defined]
+        asgi_app.state.plugin_registry = mock_registry
+
         with (
             patch("rigpa.core.health.check_db_health", new_callable=AsyncMock, return_value=True),
             patch("rigpa.core.health.check_redis_health", new_callable=AsyncMock, return_value=True),
-            patch(
-                "rigpa.core.health.PluginRegistry",
-                return_value=mock_registry,
-            ),
         ):
-            # Inject registry into app.state before the request
-            transport = health_client._transport
-            transport.app.state.plugin_registry = mock_registry
             resp = await health_client.get("/health")
 
-        assert resp.status_code in (200, 503)
+        # Clean up injected state
+        del asgi_app.state.plugin_registry
+
+        assert resp.status_code == 200
         body = resp.json()
         assert "plugins" in body["checks"]
+        assert body["checks"]["plugins"]["test_plugin"] == {"status": "ok"}
