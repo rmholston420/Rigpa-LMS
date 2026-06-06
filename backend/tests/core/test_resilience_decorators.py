@@ -6,13 +6,13 @@ Decorator factories take pre-built primitive objects:
   with_bulkhead(Bulkhead)
   with_timeout(float)              — bare seconds value
 
-BulkheadFull is tested by patching asyncio.wait_for inside the bulkhead
-module to raise asyncio.TimeoutError, avoiding any cross-loop semaphore state.
+BulkheadFull is tested by zeroing _queue_semaphore._value directly on the
+fresh Bulkhead instance before the call, mirroring the approach in
+test_resilience.py (loop-safe, no cross-test semaphore mutation).
 """
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import patch
 
 import pytest
 
@@ -120,7 +120,7 @@ class TestWithCircuitBreakerDecorator:
 class TestWithBulkheadDecorator:
     @pytest.mark.asyncio
     async def test_success(self):
-        bh = Bulkhead(name="deco", max_concurrent=10, max_queue=10)
+        bh = Bulkhead(name="deco", max_concurrent=5, max_queue=5)
 
         @with_bulkhead(bh)
         async def fn():
@@ -130,16 +130,13 @@ class TestWithBulkheadDecorator:
 
     @pytest.mark.asyncio
     async def test_full_raises(self):
-        """Mock asyncio.wait_for to raise TimeoutError — loop-safe."""
+        """Force BulkheadFull by zeroing _value — same loop, no contamination."""
         bh = Bulkhead(name="full-deco", max_concurrent=1, max_queue=0)
+        bh._queue_semaphore._value = 0  # type: ignore[attr-defined]
 
         @with_bulkhead(bh)
         async def fn():
             return None
 
-        with patch(
-            "rigpa.core.resilience.bulkhead.asyncio.wait_for",
-            side_effect=asyncio.TimeoutError,
-        ):
-            with pytest.raises(BulkheadFull):
-                await fn()
+        with pytest.raises(BulkheadFull):
+            await fn()

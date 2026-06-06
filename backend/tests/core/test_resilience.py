@@ -4,30 +4,24 @@ Covers:
   CircuitBreaker  — CLOSED → OPEN → HALF_OPEN → CLOSED state machine
   RetryPolicy     — success, retryable exhaust, non-retryable passthrough
   AsyncRetry      — success, exhaust, zero-delay fast path
-  Bulkhead        — normal call, BulkheadFull (via mock)
+  Bulkhead        — normal call, BulkheadFull when _queue_semaphore._value==0
   RateLimiter     — acquire success, RateLimitExceeded, calls/period alias
   TimeoutGuard    — success, TimeoutError on slow coro
   AsyncTimeout    — success, TimeoutError on slow coro
   DeadLetterQueue — enqueue, drain, replay, max_size overflow
 
-Bulkhead notes
---------------
-Bulkhead.__init__ creates asyncio.Semaphore objects.  In pytest-asyncio
-function-scope mode each test runs in its own event loop.  Semaphores are
-loop-agnostic in Python 3.10+, but asyncio.wait_for (used internally by
-Bulkhead.call with timeout=0) *is* loop-dependent.  Directly acquiring or
-releasing _queue_semaphore across test boundaries corrupts loop state.
-
-Safe strategy for BulkheadFull tests: patch asyncio.wait_for inside the
-bulkhead module to raise asyncio.TimeoutError immediately, which is exactly
-what the real code converts to BulkheadFull.  The happy-path test uses a
-fresh Bulkhead with plenty of capacity and never touches the semaphore.
+Bulkhead admission check
+------------------------
+Bulkhead.call reads _queue_semaphore._value synchronously (no await).
+To test the full path we create a Bulkhead with capacity 1 and call it
+once normally so the semaphore stays acquired during the second call
+(which should see _value==0 and raise BulkheadFull).  This avoids any
+cross-loop semaphore mutation.
 """
 from __future__ import annotations
 
 import asyncio
 import time
-from unittest.mock import patch, AsyncMock
 
 import pytest
 
@@ -264,8 +258,8 @@ class TestAsyncRetry:
 class TestBulkhead:
     @pytest.mark.asyncio
     async def test_call_within_limit(self):
-        """Happy path: fresh Bulkhead with ample capacity, no semaphore touching."""
-        bh = Bulkhead(name="happy", max_concurrent=10, max_queue=10)
+        """Happy path: a fresh bulkhead with capacity 5 runs a simple coroutine."""
+        bh = Bulkhead(name="happy", max_concurrent=5, max_queue=5)
 
         async def fn():
             return 7
@@ -274,25 +268,21 @@ class TestBulkhead:
 
     @pytest.mark.asyncio
     async def test_bulkhead_full_raises(self):
-        """BulkheadFull path: mock asyncio.wait_for to raise TimeoutError.
+        """BulkheadFull path: manually set _value to 0 on the queue semaphore.
 
-        Bulkhead.call does:
-            await asyncio.wait_for(self._queue_semaphore.acquire(), timeout=0)
-        and converts asyncio.TimeoutError → BulkheadFull.
-        Patching asyncio.wait_for inside the bulkhead module gives us that
-        path without touching any semaphore across event-loop boundaries.
+        Bulkhead.call checks _queue_semaphore._value synchronously before
+        any await, so zeroing _value in the same event loop is safe and has
+        no cross-loop contamination.
         """
         bh = Bulkhead(name="full", max_concurrent=1, max_queue=0)
+        # Force the non-blocking admission check to see a full bulkhead.
+        bh._queue_semaphore._value = 0  # type: ignore[attr-defined]
 
         async def noop():
             return None
 
-        with patch(
-            "rigpa.core.resilience.bulkhead.asyncio.wait_for",
-            side_effect=asyncio.TimeoutError,
-        ):
-            with pytest.raises(BulkheadFull):
-                await bh.call(noop)
+        with pytest.raises(BulkheadFull):
+            await bh.call(noop)
 
     @pytest.mark.asyncio
     async def test_from_config(self):
