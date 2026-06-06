@@ -1,208 +1,301 @@
 #!/usr/bin/env bash
-# scripts/install.sh — Full Rigpa-v3 system bootstrap
-# Supports: Ubuntu 20.04 (focal), 22.04 (jammy), 24.04 (noble), 25.10 (questing)
-# Usage: ./scripts/install.sh
+# =============================================================================
+# scripts/install.sh
+# Rigpa-v3 — Layer 6, Step 6.3 + 6.5 + 6.6
+#
+# Idempotent full-system bootstrap.  Safe to run multiple times.
+#
+# Usage:
+#   ./scripts/install.sh [--neurolink] [--dev] [--skip-system-packages]
+# =============================================================================
 set -euo pipefail
 
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
-info()  { echo -e "${GREEN}[install]${NC} $*"; }
-warn()  { echo -e "${YELLOW}[warn]${NC} $*"; }
-error() { echo -e "${RED}[error]${NC} $*" >&2; exit 1; }
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(dirname "$SCRIPT_DIR")"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-# ── 0. Detect Ubuntu version ────────────────────────────────────────────────
-UBUNTU_CODENAME=$(. /etc/os-release && echo "${VERSION_CODENAME:-}" 2>/dev/null || echo "unknown")
-UBUNTU_VERSION=$(. /etc/os-release && echo "${VERSION_ID:-0}" 2>/dev/null || echo "0")
-info "Detected Ubuntu ${UBUNTU_VERSION} (${UBUNTU_CODENAME})"
+# ---------------------------------------------------------------------------
+# Colours
+# ---------------------------------------------------------------------------
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+NC='\033[0m'
 
-# deadsnakes only needed on focal/jammy — all newer Ubuntu ships Python 3.12+ natively
-NEEDS_DEADSNAKES=false
-case "${UBUNTU_CODENAME}" in
-    focal|jammy) NEEDS_DEADSNAKES=true ;;
-    *) NEEDS_DEADSNAKES=false ;;
-esac
+info()    { printf "${GREEN}[install]${NC} %s\n" "$*"; }
+warn()    { printf "${YELLOW}[install]${NC} %s\n" "$*"; }
+err()     { printf "${RED}[install]${NC} %s\n" "$*" >&2; }
 
-# PEP 668 enforced on Ubuntu 23.04+ — pip3 --user is blocked; use pipx for CLI tools
-# Compare version numerically: 23.04 = 23.04
-UBUNTU_MAJOR=$(echo "${UBUNTU_VERSION}" | cut -d. -f1)
-UBUNTU_MINOR=$(echo "${UBUNTU_VERSION}" | cut -d. -f2)
-USE_PIPX=false
-if [ "${UBUNTU_MAJOR}" -gt 23 ] || { [ "${UBUNTU_MAJOR}" -eq 23 ] && [ "${UBUNTU_MINOR}" -ge 4 ]; }; then
-    USE_PIPX=true
-fi
-info "PEP 668 enforcement: ${USE_PIPX} (Ubuntu ${UBUNTU_VERSION})"
+# ---------------------------------------------------------------------------
+# Flag parsing
+# ---------------------------------------------------------------------------
+FLAG_NEUROLINK=false
+FLAG_DEV=false
+FLAG_SKIP_SYS=false
 
-# ── 1. Purge stale deadsnakes PPA on incompatible releases ──────────────────────
-if [ "${NEEDS_DEADSNAKES}" = false ]; then
-    if ls /etc/apt/sources.list.d/*deadsnakes* &>/dev/null 2>&1; then
-        warn "Stale deadsnakes PPA found — removing..."
-        sudo add-apt-repository --remove ppa:deadsnakes/ppa -y 2>/dev/null || true
-        sudo rm -f /etc/apt/sources.list.d/*deadsnakes* 2>/dev/null || true
-        info "Deadsnakes PPA removed."
-    fi
-fi
-
-# ── 2. Base apt deps ────────────────────────────────────────────────────────────
-info "Installing base system dependencies..."
-sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends \
-    software-properties-common \
-    pipx \
-    curl \
-    git \
-    git-lfs \
-    build-essential \
-    libssl-dev \
-    libffi-dev \
-    jq \
-    uidmap \
-    slirp4netns \
-    fuse-overlayfs
-
-# ── 3. Python (3.12 or 3.13) ───────────────────────────────────────────────────────
-# uv will use whatever Python 3.x is available. We just need >=3.12.
-# questing ships 3.13; noble ships 3.12; jammy/focal need deadsnakes for 3.12.
-PYTHON_BIN=""
-for v in python3.13 python3.12; do
-    if command -v "$v" &>/dev/null; then
-        PYTHON_BIN="$v"
-        break
-    fi
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --neurolink)            FLAG_NEUROLINK=true;  shift ;;
+    --dev)                  FLAG_DEV=true;        shift ;;
+    --skip-system-packages) FLAG_SKIP_SYS=true;   shift ;;
+    *) err "Unknown flag: $1"; exit 1 ;;
+  esac
 done
 
-if [ -n "${PYTHON_BIN}" ]; then
-    info "Found ${PYTHON_BIN}: $(${PYTHON_BIN} --version)"
+# ---------------------------------------------------------------------------
+# Helper: jq-free JSON field extractor (same as configure.sh)
+# ---------------------------------------------------------------------------
+json_get() {
+  local key="$1"
+  local json="$2"
+  echo "$json" \
+    | grep -o "\"${key}\"[[:space:]]*:[[:space:]]*[^,}]*" \
+    | head -n1 \
+    | sed 's/.*:[[:space:]]*//' \
+    | tr -d '"' \
+    | tr -d ' \t\r\n'
+}
+
+# ===========================================================================
+# STEP 1 — System packages
+# ===========================================================================
+if [ "$FLAG_SKIP_SYS" = false ]; then
+  info "Installing system packages..."
+
+  # Add Podman 5.x from the kubic OBS repo (Ubuntu 22.04 only)
+  UBUNTU_CODENAME=$(lsb_release -cs 2>/dev/null || echo "")
+  if [ "$UBUNTU_CODENAME" = "jammy" ]; then
+    KUBIC_REPO="https://download.opensuse.org/repositories/home:/alvistack/xUbuntu_22.04/Release.key"
+    if ! apt-key list 2>/dev/null | grep -q 'alvistack' && \
+       [ ! -f /etc/apt/sources.list.d/podman5.list ]; then
+      warn "Adding kubic OBS repo for Podman 5.x (Ubuntu 22.04)..."
+      curl -fsSL "$KUBIC_REPO" | sudo gpg --dearmor \
+        -o /etc/apt/trusted.gpg.d/podman5-kubic.gpg
+      echo "deb https://download.opensuse.org/repositories/home:/alvistack/xUbuntu_22.04 /" \
+        | sudo tee /etc/apt/sources.list.d/podman5.list
+      sudo apt-get update -qq
+    fi
+  fi
+
+  sudo apt-get update -qq
+  sudo apt-get install -y --no-install-recommends \
+    podman \
+    podman-compose \
+    uidmap \
+    slirp4netns \
+    fuse-overlayfs \
+    python3.12 \
+    python3.12-venv \
+    python3.12-dev \
+    bluez \
+    bluetooth \
+    curl \
+    openssl \
+    git
+  info "System packages installed."
 else
-    # Try to install — figure out which version to target
-    if [ "${UBUNTU_MAJOR}" -ge 25 ]; then
-        PY_VER="3.13"
-    else
-        PY_VER="3.12"
-    fi
-
-    if [ "${NEEDS_DEADSNAKES}" = true ]; then
-        info "Adding deadsnakes PPA for Python ${PY_VER} (${UBUNTU_CODENAME})..."
-        sudo add-apt-repository -y ppa:deadsnakes/ppa
-        sudo apt-get update -qq
-    fi
-
-    info "Installing python${PY_VER}..."
-    sudo apt-get install -y --no-install-recommends \
-        "python${PY_VER}" \
-        "python${PY_VER}-venv" \
-        "python${PY_VER}-dev" \
-        || error "Failed to install Python ${PY_VER}."
-    PYTHON_BIN="python${PY_VER}"
+  warn "--skip-system-packages: skipping apt-get steps."
 fi
 
-"${PYTHON_BIN}" --version
-
-# ── 4. Podman ────────────────────────────────────────────────────────────────────
-if command -v podman &>/dev/null; then
-    info "Podman already installed: $(podman --version)"
+# ===========================================================================
+# STEP 2 — Install uv
+# ===========================================================================
+if ! command -v uv &>/dev/null; then
+  info "Installing uv (Astral)..."
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  # Make uv available in the current shell session
+  export PATH="$HOME/.cargo/bin:$PATH"
+  info "uv installed: $(uv --version)"
 else
-    info "Installing Podman..."
-    sudo add-apt-repository -y universe 2>/dev/null || true
+  info "uv already installed: $(uv --version)"
+fi
+
+# ===========================================================================
+# STEP 3 — Hardware detection + .env generation
+# ===========================================================================
+info "Running hardware detection..."
+HW_PROFILE=$("$SCRIPT_DIR/detect_hardware.sh")
+echo "$HW_PROFILE" | python3 -m json.tool > /dev/null 2>&1 \
+  && info "Hardware probe succeeded." \
+  || warn "Hardware probe output may be malformed; proceeding anyway."
+
+info "Generating .env from hardware profile..."
+# Write the profile to a temp file so configure.sh can consume it
+HW_PROFILE_TMP=$(mktemp /tmp/rigpa-hw-profile.XXXXXX.json)
+trap 'rm -f "$HW_PROFILE_TMP"' EXIT
+echo "$HW_PROFILE" > "$HW_PROFILE_TMP"
+
+"$SCRIPT_DIR/configure.sh" --profile "$HW_PROFILE_TMP"
+
+GPU_VENDOR=$(json_get 'gpu_vendor' "$HW_PROFILE")
+
+# ===========================================================================
+# STEP 4 — NVIDIA CDI (conditional)
+# ===========================================================================
+if [ "$GPU_VENDOR" = "nvidia" ]; then
+  info "NVIDIA GPU detected — configuring CDI passthrough..."
+
+  if ! command -v nvidia-ctk &>/dev/null; then
+    info "Installing nvidia-container-toolkit..."
+    curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey \
+      | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+    curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+      | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
+      | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
     sudo apt-get update -qq
-    if apt-cache show podman &>/dev/null 2>&1; then
-        sudo apt-get install -y --no-install-recommends podman
-    else
-        info "Podman not in apt — adding Kubic OBS repo for ${UBUNTU_CODENAME}..."
-        echo "deb https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/stable/xUbuntu_${UBUNTU_CODENAME}/ /" \
-            | sudo tee /etc/apt/sources.list.d/kubic-containers.list
-        curl -fsSL "https://download.opensuse.org/repositories/devel:/kubic:/libcontainers:/stable/xUbuntu_${UBUNTU_CODENAME}/Release.key" \
-            | sudo gpg --dearmor \
-            | sudo tee /etc/apt/trusted.gpg.d/kubic-containers.gpg > /dev/null
-        sudo apt-get update -qq
-        sudo apt-get install -y --no-install-recommends podman
-    fi
-fi
-podman --version
+    sudo apt-get install -y --no-install-recommends nvidia-container-toolkit
+  fi
 
-# ── 5. podman-compose ─────────────────────────────────────────────────────────
-if command -v podman-compose &>/dev/null; then
-    info "podman-compose already installed: $(podman-compose --version)"
+  info "Generating CDI spec..."
+  sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml 2>/dev/null || \
+    warn "nvidia-ctk cdi generate failed — GPU may not be available inside containers."
+
+  sudo nvidia-ctk runtime configure --runtime=crun 2>/dev/null || true
+
+  # Add current user to video group (idempotent)
+  if ! groups | grep -qw video; then
+    sudo usermod -aG video "$USER"
+    warn "Added $USER to 'video' group — log out and back in for group to take effect."
+  fi
+  info "NVIDIA CDI configuration complete."
 else
-    # Try apt first; fall back to pipx (PEP 668 safe) or pip3 --user for older Ubuntu
-    if apt-cache show podman-compose &>/dev/null 2>&1; then
-        info "Installing podman-compose via apt..."
-        sudo apt-get install -y --no-install-recommends podman-compose
-    elif [ "${USE_PIPX}" = true ]; then
-        info "Installing podman-compose via pipx (PEP 668 system)..."
-        pipx install podman-compose
-        pipx ensurepath
-        export PATH="$HOME/.local/bin:$PATH"
-    else
-        info "Installing podman-compose via pip3 --user..."
-        pip3 install --user podman-compose
-        export PATH="$HOME/.local/bin:$PATH"
-    fi
+  info "GPU vendor is '$GPU_VENDOR' — skipping NVIDIA CDI step."
 fi
 
-# Ensure ~/.local/bin is in PATH for this session
-export PATH="$HOME/.local/bin:$PATH"
-podman-compose --version
+# ===========================================================================
+# STEP 5 — Python packages
+# ===========================================================================
+info "Installing Python packages (uv sync)..."
+pushd "$REPO_ROOT/backend" > /dev/null
+uv sync
+popd > /dev/null
 
-# ── 6. uv ─────────────────────────────────────────────────────────────────────
-if command -v uv &>/dev/null; then
-    info "uv already installed: $(uv --version)"
+if [ "$FLAG_NEUROLINK" = true ]; then
+  info "Installing neurolink plugin..."
+  pushd "$REPO_ROOT/plugins/neurolink" > /dev/null
+  uv pip install -e . --project "$REPO_ROOT/backend"
+  popd > /dev/null
+  info "Neurolink plugin installed."
+fi
+
+# ===========================================================================
+# STEP 6 — Database migrations
+# ===========================================================================
+info "Running database migrations..."
+pushd "$REPO_ROOT" > /dev/null
+
+# Start only postgres; wait for it to be healthy
+podman-compose -f compose.dev.yml up -d postgres
+info "Waiting 8 s for PostgreSQL to initialise..."
+sleep 8
+
+pushd "$REPO_ROOT/backend" > /dev/null
+uv run alembic upgrade head
+popd > /dev/null
+
+# Tear down the temporary postgres container
+podman-compose -f compose.dev.yml down
+popd > /dev/null
+info "Migrations complete."
+
+# ===========================================================================
+# STEP 7 — Quadlet units
+# ===========================================================================
+info "Installing Podman Quadlet units..."
+QUADLET_SRC="$REPO_ROOT/infra/quadlet"
+QUADLET_DEST="$HOME/.config/containers/systemd"
+mkdir -p "$QUADLET_DEST"
+
+# Copy every Quadlet file (*.container, *.network, *.volume, *.target)
+for f in "$QUADLET_SRC"/*.container \
+         "$QUADLET_SRC"/*.network   \
+         "$QUADLET_SRC"/*.volume    \
+         "$QUADLET_SRC"/*.target    \
+         "$QUADLET_SRC"/*.kube 2>/dev/null; do
+  [ -f "$f" ] || continue
+  cp "$f" "$QUADLET_DEST/"
+  info "  Installed: $(basename "$f")"
+done
+
+systemctl --user daemon-reload
+info "systemd user daemon reloaded."
+
+# Enable linger so units survive user logout
+if command -v loginctl &>/dev/null; then
+  loginctl enable-linger "$USER" 2>/dev/null || true
+  info "loginctl linger enabled for $USER."
+fi
+
+# ===========================================================================
+# STEP 5b — Ollama native service (Step 6.6)
+# ===========================================================================
+if ! command -v ollama &>/dev/null; then
+  info "Installing Ollama (native)..."
+  curl -fsSL https://ollama.ai/install.sh | sh
 else
-    info "Installing uv..."
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-    export PATH="$HOME/.local/bin:$PATH"
-fi
-uv --version
-
-# Persist PATH additions to .bashrc if not already present
-if ! grep -q '.local/bin' "$HOME/.bashrc" 2>/dev/null; then
-    echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
-    info "Added ~/.local/bin to ~/.bashrc"
+  info "Ollama already installed: $(ollama --version 2>/dev/null || echo 'unknown version')"
 fi
 
-# ── 7. Rootless Podman ───────────────────────────────────────────────────────────
-info "Configuring rootless Podman..."
-if ! grep -q "^$(whoami):" /etc/subuid 2>/dev/null; then
-    warn "No subuid entry — adding (requires sudo)"
-    sudo usermod --add-subuids 100000-165535 "$(whoami)"
-    sudo usermod --add-subgids 100000-165535 "$(whoami)"
-fi
-podman system migrate 2>/dev/null || true
-mkdir -p "$HOME/.config/containers"
-if [ ! -f "$HOME/.config/containers/containers.conf" ]; then
-    cat > "$HOME/.config/containers/containers.conf" <<'EOF'
-[containers]
-default_ulimits = [
-    "nofile=65536:65536",
-]
+# Install the Ollama systemd user service
+OLLAMA_SERVICE_SRC="$REPO_ROOT/infra/quadlet/ollama.service"
+OLLAMA_SYSTEMD_DIR="$HOME/.config/systemd/user"
+mkdir -p "$OLLAMA_SYSTEMD_DIR"
 
-[engine]
-events_logger = "file"
-cgroup_manager = "cgroupfs"
-EOF
-    info "Created ~/.config/containers/containers.conf"
-fi
-
-# ── 8. Podman socket ──────────────────────────────────────────────────────────
-info "Enabling Podman user socket..."
-systemctl --user enable --now podman.socket 2>/dev/null || \
-    warn "systemctl --user not available. WSL2: add '[boot]\nsystemd=true' to /etc/wsl.conf"
-
-# ── 9. Backend Python deps ───────────────────────────────────────────────────
-info "Installing backend Python dependencies via uv..."
-cd "$REPO_ROOT/backend"
-uv sync --extra dev
-
-# ── 10. .env ──────────────────────────────────────────────────────────────────
-if [ ! -f "$REPO_ROOT/.env" ]; then
-    info "Generating .env..."
-    "$SCRIPT_DIR/configure.sh"
+if [ -f "$OLLAMA_SERVICE_SRC" ]; then
+  cp "$OLLAMA_SERVICE_SRC" "$OLLAMA_SYSTEMD_DIR/ollama.service"
+  systemctl --user daemon-reload
+  systemctl --user enable --now ollama.service
+  info "Ollama systemd user service enabled and started."
 else
-    warn ".env already exists — skipping configure.sh"
+  warn "infra/quadlet/ollama.service not found — skipping Ollama service install."
 fi
 
-info ""
-info "✓ Bootstrap complete!"
-info "  Reload your shell:  source ~/.bashrc"
-info "  Then run:           make db-up && make migrate && make dev"
+# Pull the model selected by configure.sh
+if [ -f "$REPO_ROOT/.env" ]; then
+  # shellcheck disable=SC1090
+  set -a
+  source "$REPO_ROOT/.env"
+  set +a
+  OLLAMA_MODEL="${OLLAMA_DEFAULT_MODEL:-phi3:mini}"
+  info "Pulling Ollama model: $OLLAMA_MODEL ..."
+  ollama pull "$OLLAMA_MODEL" || warn "ollama pull failed — run manually: ollama pull $OLLAMA_MODEL"
+else
+  warn ".env not found — skipping ollama pull."
+fi
+
+# ===========================================================================
+# STEP 8 — Validate lsl_api.cfg (Step 6.5)
+# ===========================================================================
+LSL_CFG="$REPO_ROOT/lsl_api.cfg"
+LSL_TEMPLATE="$REPO_ROOT/lsl_api.cfg.template"
+
+if [ ! -f "$LSL_CFG" ]; then
+  if [ -f "$LSL_TEMPLATE" ]; then
+    cp "$LSL_TEMPLATE" "$LSL_CFG"
+    info "lsl_api.cfg created from template."
+  else
+    warn "Neither lsl_api.cfg nor lsl_api.cfg.template found." \
+      "LSL multicast may not work in rootless containers."
+  fi
+else
+  info "lsl_api.cfg already present — no change."
+fi
+
+# ===========================================================================
+# Completion banner
+# ===========================================================================
+echo
+printf "${GREEN}"
+echo "================================================================"
+echo " Rigpa-v3 installation complete!"
+echo "================================================================"
+echo " Start:  systemctl --user start rigpa.target"
+echo " Stop:   systemctl --user stop  rigpa.target"
+echo " Logs:   journalctl --user -u rigpa-backend -f"
+echo
+echo " Backend API:   http://localhost:8000"
+echo " API Docs:      http://localhost:8000/docs"
+echo " Qdrant UI:     http://localhost:6333/dashboard"
+echo " Neo4j Browser: http://localhost:7474"
+echo "================================================================"
+printf "${NC}"
+echo
