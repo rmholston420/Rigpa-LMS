@@ -50,6 +50,17 @@ json_get_str() {
     "import sys,json; d=json.load(sys.stdin); print(d.get('${key}','unknown'),end='')"
 }
 
+# ---------------------------------------------------------------------------
+# Helper: safely read a single variable from .env without executing values
+# Uses grep+sed — never `source` or `set -a` which can execute spaced values.
+# ---------------------------------------------------------------------------
+env_get() {
+  local key="$1" envfile="$2"
+  grep -E "^${key}=" "$envfile" \
+    | head -n1 \
+    | sed "s/^${key}=//;s/^['\"]//;s/['\"]$//"
+}
+
 # ===========================================================================
 # STEP 1 — System packages
 # ===========================================================================
@@ -201,7 +212,6 @@ QUADLET_SRC="$REPO_ROOT/infra/quadlet"
 QUADLET_DEST="$HOME/.config/containers/systemd"
 mkdir -p "$QUADLET_DEST"
 
-# find handles missing extensions cleanly without bash glob/redirect issues
 if [ -d "$QUADLET_SRC" ]; then
   while IFS= read -r f; do
     cp "$f" "$QUADLET_DEST/"
@@ -245,12 +255,11 @@ else
   warn "infra/quadlet/ollama.service not found — skipping Ollama service install."
 fi
 
+# Pull the model selected by configure.sh
+# Use env_get() to safely read OLLAMA_DEFAULT_MODEL without executing the value.
 if [ -f "$REPO_ROOT/.env" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$REPO_ROOT/.env"
-  set +a
-  OLLAMA_MODEL="${OLLAMA_DEFAULT_MODEL:-phi3:mini}"
+  OLLAMA_MODEL=$(env_get 'OLLAMA_DEFAULT_MODEL' "$REPO_ROOT/.env")
+  OLLAMA_MODEL="${OLLAMA_MODEL:-phi3:mini}"
   info "Pulling Ollama model: $OLLAMA_MODEL ..."
   ollama pull "$OLLAMA_MODEL" || warn "ollama pull failed — run manually: ollama pull $OLLAMA_MODEL"
 else

@@ -47,13 +47,10 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# JSON extraction
-# python3 is guaranteed present on the target platform (Ubuntu 22.04/24.04).
-# We use it for reliable string parsing that handles spaces, colons, and
-# special characters inside values (MAC addresses, GPU names, etc.).
+# JSON extraction via python3
+# Handles spaces in GPU names, colons in MAC addresses, etc.
 # ---------------------------------------------------------------------------
 json_get_str() {
-  # json_get_str <key> <json>  -> string value, empty string on missing key
   local key="$1"
   local json="$2"
   printf '%s' "$json" | python3 -c \
@@ -61,7 +58,6 @@ json_get_str() {
 }
 
 json_get_int() {
-  # json_get_int <key> <json>  -> integer value, 0 on missing key
   local key="$1"
   local json="$2"
   printf '%s' "$json" | python3 -c \
@@ -73,7 +69,6 @@ GPU_MODEL=$(json_get_str  'gpu_model'  "$PROFILE")
 RAM_GB=$(json_get_int     'ram_gb'     "$PROFILE")
 BT_ADAPTER=$(json_get_str 'bluetooth_adapter' "$PROFILE")
 
-# Sanitise RAM_GB — must be an integer for arithmetic
 if ! [[ "$RAM_GB" =~ ^[0-9]+$ ]]; then
   RAM_GB=0
 fi
@@ -81,30 +76,23 @@ fi
 # ---------------------------------------------------------------------------
 # Model selection based on RAM
 # ---------------------------------------------------------------------------
-if   [ "$RAM_GB" -ge 64 ]; then
-  OLLAMA_DEFAULT_MODEL="mistral:32b-instruct"
-elif [ "$RAM_GB" -ge 32 ]; then
-  OLLAMA_DEFAULT_MODEL="mistral:7b-instruct"
-elif [ "$RAM_GB" -ge 16 ]; then
-  OLLAMA_DEFAULT_MODEL="llama3.2:3b"
-else
-  OLLAMA_DEFAULT_MODEL="phi3:mini"
+if   [ "$RAM_GB" -ge 64 ]; then OLLAMA_DEFAULT_MODEL="mistral:32b-instruct"
+elif [ "$RAM_GB" -ge 32 ]; then OLLAMA_DEFAULT_MODEL="mistral:7b-instruct"
+elif [ "$RAM_GB" -ge 16 ]; then OLLAMA_DEFAULT_MODEL="llama3.2:3b"
+else                             OLLAMA_DEFAULT_MODEL="phi3:mini"
 fi
 
 # ---------------------------------------------------------------------------
 # GPU device flag for Podman
+# Value is written QUOTED in .env so `source .env` never executes it.
 # ---------------------------------------------------------------------------
 case "$GPU_VENDOR" in
-  nvidia)
-    PODMAN_GPU_DEVICE_FLAG="--device nvidia.com/gpu=all"
-    ;;
-  amd)
-    PODMAN_GPU_DEVICE_FLAG="--device /dev/kfd --device /dev/dri"
-    ;;
-  *)
-    PODMAN_GPU_DEVICE_FLAG=""
-    ;;
+  nvidia) PODMAN_GPU_DEVICE_FLAG="--device nvidia.com/gpu=all" ;;
+  amd)    PODMAN_GPU_DEVICE_FLAG="--device /dev/kfd --device /dev/dri" ;;
+  *)      PODMAN_GPU_DEVICE_FLAG="" ;;
 esac
+# Shell-quote the value for safe embedding in .env
+QUOTED_GPU_FLAG="'${PODMAN_GPU_DEVICE_FLAG}'"
 
 # ---------------------------------------------------------------------------
 # Neurolink / BLE detection
@@ -144,7 +132,7 @@ else
     -e "s|CHANGEME-run-configure.sh|${SECRET_KEY}|g" \
     -e "s|CHANGEME|${POSTGRES_PASSWORD}|g" \
     -e "s|OLLAMA_DEFAULT_MODEL=.*|OLLAMA_DEFAULT_MODEL=${OLLAMA_DEFAULT_MODEL}|g" \
-    -e "s|PODMAN_GPU_DEVICE_FLAG=.*|PODMAN_GPU_DEVICE_FLAG=${PODMAN_GPU_DEVICE_FLAG}|g" \
+    -e "s|PODMAN_GPU_DEVICE_FLAG=.*|PODMAN_GPU_DEVICE_FLAG=${QUOTED_GPU_FLAG}|g" \
     -e "s|RIGPA_PLUGIN_NEUROLINK_ENABLED=.*|RIGPA_PLUGIN_NEUROLINK_ENABLED=${RIGPA_PLUGIN_NEUROLINK_ENABLED}|g" \
     -e "s|RIGPA_PLUGIN_NEUROLINK_HARDWARE=.*|RIGPA_PLUGIN_NEUROLINK_HARDWARE=${RIGPA_PLUGIN_NEUROLINK_HARDWARE}|g" \
     "$TEMPLATE_FILE" > "$ENV_FILE"
