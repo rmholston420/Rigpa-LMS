@@ -1,174 +1,80 @@
-"""Retry policy — migrated from v2 tektos/retry_service.py.
-
-Provides two interfaces:
-
-* ``RetryPolicy``  — callable-based with full config, used by decorators::
-
-      policy = RetryPolicy(max_attempts=3)
-      result = await policy.execute(my_fn, arg1, kwarg=v)
-
-* ``AsyncRetry``   — simpler interface used directly in tests::
-
-      retry = AsyncRetry(max_attempts=3, wait_min=0.0, wait_max=0.0)
-      result = await retry.execute(my_fn)   # zero-arg async callable
-
-Both are exported from ``rigpa.core.resilience``.
-"""
+"""Retry policy — migrated from tektos/retry_service.py."""
 from __future__ import annotations
 
 import asyncio
-import random
+import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Coroutine, Type
+from typing import Any, Type
 
-
-class RetryExhausted(Exception):
-    """Raised when all retry attempts are consumed."""
+logger = logging.getLogger(__name__)
 
 
 @dataclass
-class RetryConfig:
-    """Configuration for a RetryPolicy instance."""
+class RetryPolicy:
+    """Configurable exponential-backoff retry policy.
+
+    Parameters
+    ----------
+    max_attempts:
+        Total number of tries (including the first).
+    base_delay:
+        Initial delay in seconds before the first retry.
+    max_delay:
+        Upper bound for delay (seconds).
+    exponential_base:
+        Multiplier applied to *base_delay* each attempt.
+    retryable_exceptions:
+        Tuple of exception types that trigger a retry.
+        Defaults to ``(Exception,)`` — retry on any error.
+    """
 
     max_attempts: int = 3
     base_delay: float = 0.5
     max_delay: float = 30.0
     exponential_base: float = 2.0
-    jitter: bool = True
-    retryable_exceptions: tuple[Type[Exception], ...] = field(
+    retryable_exceptions: tuple[Type[BaseException], ...] = field(
         default_factory=lambda: (Exception,)
     )
-    # Aliases used by decorators.py RetryConfig
-    wait_min: float = 0.0  # maps to base_delay when non-zero
-    wait_max: float = 0.0  # maps to max_delay when non-zero
 
-    def effective_base_delay(self) -> float:
-        return self.wait_min if self.wait_min > 0.0 else self.base_delay
-
-    def effective_max_delay(self) -> float:
-        return self.wait_max if self.wait_max > 0.0 else self.max_delay
+    def delay_for(self, attempt: int) -> float:
+        """Return the sleep duration (seconds) before *attempt* (1-indexed)."""
+        delay = self.base_delay * (self.exponential_base ** (attempt - 1))
+        return min(delay, self.max_delay)
 
 
-class RetryPolicy:
-    """Async retry with exponential back-off.
+async def retry_async(
+    func: Callable[..., Awaitable[Any]],
+    *args: Any,
+    policy: RetryPolicy | None = None,
+    **kwargs: Any,
+) -> Any:
+    """Execute *func* with retry semantics defined by *policy*.
 
-    Usage::
-
-        policy = RetryPolicy(max_attempts=3, base_delay=0.1)
-        result = await policy.execute(my_coro_fn, arg1, kwarg=val)
-
-        # or from config
-        policy = RetryPolicy.from_config(RetryConfig(max_attempts=5))
+    Raises the last exception when all attempts are exhausted.
     """
-
-    def __init__(
-        self,
-        max_attempts: int = 3,
-        base_delay: float = 0.5,
-        max_delay: float = 30.0,
-        exponential_base: float = 2.0,
-        jitter: bool = True,
-        retryable_exceptions: tuple[Type[Exception], ...] = (Exception,),
-    ) -> None:
-        self.max_attempts = max_attempts
-        self.base_delay = base_delay
-        self.max_delay = max_delay
-        self.exponential_base = exponential_base
-        self.jitter = jitter
-        self.retryable_exceptions = retryable_exceptions
-
-    @classmethod
-    def from_config(cls, config: RetryConfig) -> "RetryPolicy":
-        return cls(
-            max_attempts=config.max_attempts,
-            base_delay=config.effective_base_delay(),
-            max_delay=config.effective_max_delay(),
-            exponential_base=config.exponential_base,
-            jitter=config.jitter,
-            retryable_exceptions=config.retryable_exceptions,
-        )
-
-    def _delay(self, attempt: int) -> float:
-        delay = min(
-            self.base_delay * (self.exponential_base ** attempt), self.max_delay
-        )
-        if self.jitter:
-            delay *= 0.5 + random.random() * 0.5
-        return delay
-
-    async def execute(
-        self,
-        coro_fn: Callable[..., Coroutine[Any, Any, Any]],
-        *args: Any,
-        **kwargs: Any,
-    ) -> Any:
-        """Execute *coro_fn* with retry on retryable exceptions."""
-        last_exc: Exception | None = None
-        for attempt in range(self.max_attempts):
-            try:
-                return await coro_fn(*args, **kwargs)
-            except self.retryable_exceptions as exc:  # type: ignore[misc]
-                last_exc = exc
-                if attempt < self.max_attempts - 1:
-                    await asyncio.sleep(self._delay(attempt))
-        raise RetryExhausted(
-            f"All {self.max_attempts} attempts failed. Last error: {last_exc}"
-        ) from last_exc
-
-    # Alias so callers can do: await policy.call(fn)
-    call = execute
-
-    def __repr__(self) -> str:
-        return f"RetryPolicy(max_attempts={self.max_attempts}, base_delay={self.base_delay})"
-
-
-class AsyncRetry:
-    """Simpler retry class used directly in tests and lightweight call sites.
-
-    Unlike ``RetryPolicy`` (which uses exponential back-off with full config),
-    ``AsyncRetry`` uses a uniform random delay between ``wait_min`` and
-    ``wait_max``.  Passing ``wait_min=0.0, wait_max=0.0`` disables all
-    sleeping — ideal for fast unit tests.
-
-    Usage::
-
-        retry = AsyncRetry(max_attempts=3, wait_min=0.0, wait_max=0.0)
-        result = await retry.execute(my_async_fn)   # zero-arg callable
-    """
-
-    def __init__(
-        self,
-        max_attempts: int = 3,
-        wait_min: float = 1.0,
-        wait_max: float = 5.0,
-        retryable_exceptions: tuple[Type[Exception], ...] = (Exception,),
-    ) -> None:
-        self.max_attempts = max_attempts
-        self.wait_min = wait_min
-        self.wait_max = wait_max
-        self.retryable_exceptions = retryable_exceptions
-
-    def _delay(self) -> float:
-        if self.wait_max <= 0.0:
-            return 0.0
-        return random.uniform(self.wait_min, self.wait_max)
-
-    async def execute(
-        self,
-        coro_fn: Callable[[], Coroutine[Any, Any, Any]],
-    ) -> Any:
-        """Execute *coro_fn* (zero-arg async callable) with retry."""
-        last_exc: Exception | None = None
-        for attempt in range(self.max_attempts):
-            try:
-                return await coro_fn()
-            except self.retryable_exceptions as exc:  # type: ignore[misc]
-                last_exc = exc
-                if attempt < self.max_attempts - 1:
-                    delay = self._delay()
-                    if delay > 0.0:
-                        await asyncio.sleep(delay)
-        raise last_exc  # type: ignore[misc]
-
-    def __repr__(self) -> str:
-        return f"AsyncRetry(max_attempts={self.max_attempts})"
+    p = policy or RetryPolicy()
+    last_exc: BaseException | None = None
+    for attempt in range(1, p.max_attempts + 1):
+        try:
+            return await func(*args, **kwargs)
+        except p.retryable_exceptions as exc:
+            last_exc = exc
+            if attempt < p.max_attempts:
+                delay = p.delay_for(attempt)
+                logger.warning(
+                    "retry_async: attempt %d/%d failed (%s); retrying in %.2fs",
+                    attempt,
+                    p.max_attempts,
+                    type(exc).__name__,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+            else:
+                logger.error(
+                    "retry_async: all %d attempts exhausted (%s)",
+                    p.max_attempts,
+                    type(exc).__name__,
+                )
+    assert last_exc is not None
+    raise last_exc

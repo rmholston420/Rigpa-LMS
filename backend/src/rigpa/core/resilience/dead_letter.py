@@ -1,99 +1,80 @@
-"""Dead Letter Queue — stores failed messages for later inspection/replay.
+"""Dead-letter queue — migrated from tektos/dead_letter_service.py.
 
-Migrated from v2 tektos/dead_letter_service.py.
-In-memory implementation; can be replaced with a persistent backend.
+Provides an in-process DLQ backed by an asyncio.Queue.  For production
+use, wire the ``on_dead`` callback to a persistent store or message broker.
 """
 from __future__ import annotations
 
 import asyncio
-import time
+import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable, Coroutine, Generic, List, Optional, TypeVar
+from datetime import datetime, timezone
+from typing import Any, Callable, Awaitable
 
-T = TypeVar("T")
+logger = logging.getLogger(__name__)
 
 
 @dataclass
-class DeadLetter(Generic[T]):
-    """A single failed message."""
-
-    payload: T
-    error: str
-    attempts: int
-    enqueued_at: float = field(default_factory=time.time)
-    metadata: dict[str, Any] = field(default_factory=dict)
+class DeadLetterItem:
+    payload: Any
+    reason: str
+    failed_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    attempts: int = 1
+    tags: dict[str, str] = field(default_factory=dict)
 
 
-class DeadLetterQueue(Generic[T]):
-    """Collects failed messages with optional replay capability.
+class DeadLetterQueue:
+    """Async dead-letter queue.
 
-    Args:
-        name: Queue identifier for logging.
-        max_size: Maximum retained dead letters (oldest discarded on overflow).
+    Parameters
+    ----------
+    maxsize:
+        Maximum items held in memory.  ``0`` means unlimited.
+    on_dead:
+        Optional async callback invoked for each item added to the DLQ.
     """
 
-    def __init__(self, name: str = "dlq", max_size: int = 1000) -> None:
-        self.name = name
-        self.max_size = max_size
-        self._letters: List[DeadLetter[T]] = []
-        self._lock = asyncio.Lock()
-
-    async def enqueue(
+    def __init__(
         self,
-        payload: T,
-        error: Exception,
-        attempts: int = 1,
-        metadata: Optional[dict[str, Any]] = None,
-    ) -> DeadLetter[T]:
-        """Add a failed message to the DLQ."""
-        letter: DeadLetter[T] = DeadLetter(
-            payload=payload,
-            error=str(error),
-            attempts=attempts,
-            metadata=metadata or {},
-        )
-        async with self._lock:
-            if len(self._letters) >= self.max_size:
-                self._letters.pop(0)
-            self._letters.append(letter)
-        return letter
+        maxsize: int = 0,
+        on_dead: Callable[[DeadLetterItem], Awaitable[None]] | None = None,
+    ) -> None:
+        self._queue: asyncio.Queue[DeadLetterItem] = asyncio.Queue(maxsize=maxsize)
+        self._on_dead = on_dead
 
-    async def drain(self) -> List[DeadLetter[T]]:
-        """Remove and return all dead letters."""
-        async with self._lock:
-            letters, self._letters = self._letters[:], []
-        return letters
-
-    async def replay(
+    async def put(
         self,
-        handler: Callable[[T], Coroutine[Any, Any, Any]],
+        payload: Any,
+        reason: str,
         *,
-        remove_on_success: bool = True,
-    ) -> dict[str, int]:
-        """Replay all dead letters through *handler*.
+        attempts: int = 1,
+        tags: dict[str, str] | None = None,
+    ) -> None:
+        """Enqueue a dead-letter item."""
+        item = DeadLetterItem(
+            payload=payload,
+            reason=reason,
+            attempts=attempts,
+            tags=tags or {},
+        )
+        try:
+            self._queue.put_nowait(item)
+        except asyncio.QueueFull:
+            logger.error("DeadLetterQueue full — item dropped: %s", reason)
+            return
+        logger.warning("DLQ: enqueued dead-letter item (reason=%s)", reason)
+        if self._on_dead:
+            await self._on_dead(item)
 
-        Returns a summary ``{"replayed": N, "failed": M}``.
-        """
-        letters = await self.drain()
-        replayed = failed = 0
-        for letter in letters:
-            try:
-                await handler(letter.payload)
-                replayed += 1
-            except Exception:
-                if not remove_on_success:
-                    await self.enqueue(
-                        letter.payload,
-                        Exception("replay failed"),
-                        attempts=letter.attempts + 1,
-                        metadata=letter.metadata,
-                    )
-                failed += 1
-        return {"replayed": replayed, "failed": failed}
+    async def get(self) -> DeadLetterItem:
+        return await self._queue.get()
+
+    def get_nowait(self) -> DeadLetterItem:
+        return self._queue.get_nowait()
 
     @property
-    def size(self) -> int:
-        return len(self._letters)
+    def qsize(self) -> int:
+        return self._queue.qsize()
 
-    def __repr__(self) -> str:
-        return f"DeadLetterQueue(name={self.name!r}, size={self.size})"
+    def empty(self) -> bool:
+        return self._queue.empty()
