@@ -7,7 +7,7 @@ from rigpa.domains.gutoe.axioms import AXIOMS, get_axioms_for_domain
 from rigpa.domains.gutoe.verifiers import HypothesisVerifier, VerificationResult
 
 
-# ── Axiom tests ───────────────────────────────────────────────────────────────
+# ── Axiom tests ───────────────────────────────────────────────────────────────────
 
 def test_axioms_immutable() -> None:
     assert all(a.is_immutable for a in AXIOMS)
@@ -25,7 +25,7 @@ def test_all_axiom_ids_unique() -> None:
     assert len(ids) == len(set(ids))
 
 
-# ── Verifier tests ─────────────────────────────────────────────────────────────
+# ── Verifier tests ─────────────────────────────────────────────────────────────────
 
 class MockLLMClient:
     async def generate(self, prompt: str) -> str:
@@ -41,8 +41,10 @@ class MockLLMClient:
 
 @pytest.mark.asyncio
 async def test_verifier_with_mock_llm(monkeypatch: pytest.MonkeyPatch) -> None:
-    import rigpa.core.llm as llm_mod
-    monkeypatch.setattr(llm_mod, "get_llm_client", lambda: MockLLMClient())
+    # Patch the name as it exists inside the verifiers module (not in llm module)
+    # because verifiers.py uses `from rigpa.core.llm import get_llm_client`
+    import rigpa.domains.gutoe.verifiers as verifiers_mod
+    monkeypatch.setattr(verifiers_mod, "get_llm_client", lambda: MockLLMClient())
 
     verifier = HypothesisVerifier()
     result = await verifier.verify(

@@ -1,6 +1,6 @@
 """
 Unit tests: AuthService in isolation (no HTTP layer).
-Uses the db_session fixture directly.
+All emails use @example.com (pydantic rejects .test/.local TLDs).
 """
 from __future__ import annotations
 
@@ -13,15 +13,14 @@ from rigpa.domains.auth.schemas import UserRegisterRequest
 @pytest.mark.asyncio
 async def test_register_and_login(db_session):
     svc = AuthService(db_session)
-
     user = await svc.register(
         UserRegisterRequest(
-            email="unit@rigpa.test",
+            email="unit@example.com",
             username="unituser",
             password="Unit1234!",
         )
     )
-    assert user.email == "unit@rigpa.test"
+    assert user.email == "unit@example.com"
     assert user.username == "unituser"
 
     token_resp = await svc.login("unituser", "Unit1234!")
@@ -34,7 +33,7 @@ async def test_login_wrong_password_raises(db_session):
     svc = AuthService(db_session)
     await svc.register(
         UserRegisterRequest(
-            email="wrong@rigpa.test",
+            email="wrong@example.com",
             username="wrongpw",
             password="Correct1!",
         )
@@ -48,13 +47,13 @@ async def test_login_wrong_password_raises(db_session):
 async def test_duplicate_email_raises(db_session):
     svc = AuthService(db_session)
     req = UserRegisterRequest(
-        email="dup@rigpa.test", username="dupuser", password="Dup12345!"
+        email="dup@example.com", username="dupuser", password="Dup12345!"
     )
     await svc.register(req)
     with pytest.raises(AuthError) as exc_info:
         await svc.register(
             UserRegisterRequest(
-                email="dup@rigpa.test", username="otheruser", password="Dup12345!"
+                email="dup@example.com", username="otheruser", password="Dup12345!"
             )
         )
     assert exc_info.value.status_code == 409
@@ -65,7 +64,7 @@ async def test_change_password(db_session):
     svc = AuthService(db_session)
     user = await svc.register(
         UserRegisterRequest(
-            email="change@rigpa.test",
+            email="change@example.com",
             username="changepw",
             password="OldPass1!",
         )
@@ -76,11 +75,7 @@ async def test_change_password(db_session):
         new_password="NewPass2!",
     )
     assert "updated" in result.message.lower()
-
-    # Old password should no longer work
     with pytest.raises(AuthError):
         await svc.login("changepw", "OldPass1!")
-
-    # New password should work
     token_resp = await svc.login("changepw", "NewPass2!")
     assert token_resp.access_token

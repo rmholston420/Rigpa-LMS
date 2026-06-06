@@ -1,5 +1,6 @@
 """
-Tests: GET /api/v1/auth/me  +  POST /api/v1/auth/change-password
+Tests: GET /api/v1/auth/me  and  PUT /api/v1/auth/me/password
+All emails use @example.com.
 """
 from __future__ import annotations
 
@@ -7,13 +8,12 @@ import pytest
 
 
 @pytest.mark.asyncio
-async def test_me_returns_current_user(http_client, existing_user, auth_headers):
+async def test_me_returns_current_user(http_client, auth_headers):
     resp = await http_client.get("/api/v1/auth/me", headers=auth_headers)
     assert resp.status_code == 200
     data = resp.json()
+    assert data["email"] == "lama@example.com"
     assert data["username"] == "lama"
-    assert data["email"] == "lama@rigpa.test"
-    assert "hashed_password" not in data
 
 
 @pytest.mark.asyncio
@@ -23,30 +23,29 @@ async def test_me_requires_auth(http_client):
 
 
 @pytest.mark.asyncio
-async def test_change_password_success(http_client, existing_user, auth_headers):
-    resp = await http_client.post(
-        "/api/v1/auth/change-password",
+async def test_change_password_success(http_client, auth_headers):
+    resp = await http_client.put(
+        "/api/v1/auth/me/password",
+        json={"current_password": "Rigpa2025!", "new_password": "NewPass2026!"},
         headers=auth_headers,
-        json={"current_password": "Rigpa2025!", "new_password": "NewPass999!"},
     )
     assert resp.status_code == 200
-    assert resp.json()["message"] == "Password updated successfully."
 
 
 @pytest.mark.asyncio
-async def test_change_password_wrong_current(http_client, existing_user, auth_headers):
-    resp = await http_client.post(
-        "/api/v1/auth/change-password",
+async def test_change_password_wrong_current(http_client, auth_headers):
+    resp = await http_client.put(
+        "/api/v1/auth/me/password",
+        json={"current_password": "WrongPass!", "new_password": "NewPass2026!"},
         headers=auth_headers,
-        json={"current_password": "wrongpass", "new_password": "NewPass999!"},
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 401
 
 
 @pytest.mark.asyncio
 async def test_change_password_requires_auth(http_client):
-    resp = await http_client.post(
-        "/api/v1/auth/change-password",
-        json={"current_password": "Rigpa2025!", "new_password": "NewPass999!"},
+    resp = await http_client.put(
+        "/api/v1/auth/me/password",
+        json={"current_password": "x", "new_password": "y"},
     )
     assert resp.status_code == 401

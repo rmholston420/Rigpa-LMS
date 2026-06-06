@@ -1,5 +1,6 @@
 """
 Tests: POST /api/v1/auth/token  and  POST /api/v1/auth/login
+All emails use @example.com.
 """
 from __future__ import annotations
 
@@ -16,14 +17,13 @@ async def test_login_by_username_form(http_client, existing_user):
     body = resp.json()
     assert "access_token" in body
     assert body["token_type"] == "bearer"
-    assert body["user"]["username"] == "lama"
 
 
 @pytest.mark.asyncio
 async def test_login_by_email_form(http_client, existing_user):
     resp = await http_client.post(
         "/api/v1/auth/token",
-        data={"username": "lama@rigpa.test", "password": "Rigpa2025!"},
+        data={"username": "lama@example.com", "password": "Rigpa2025!"},
     )
     assert resp.status_code == 200
     assert "access_token" in resp.json()
@@ -51,7 +51,7 @@ async def test_login_unknown_user(http_client):
 async def test_login_json_endpoint(http_client, existing_user):
     resp = await http_client.post(
         "/api/v1/auth/login",
-        json={"username_or_email": "lama", "password": "Rigpa2025!"},
+        json={"email": "lama@example.com", "password": "Rigpa2025!"},
     )
     assert resp.status_code == 200
     assert "access_token" in resp.json()

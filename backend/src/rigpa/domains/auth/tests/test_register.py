@@ -1,5 +1,6 @@
 """
 Tests: POST /api/v1/auth/register
+All emails use @example.com (pydantic rejects .test/.local TLDs).
 """
 from __future__ import annotations
 
@@ -11,14 +12,14 @@ async def test_register_success(http_client):
     resp = await http_client.post(
         "/api/v1/auth/register",
         json={
-            "email": "new@rigpa.test",
+            "email": "new@example.com",
             "username": "newuser",
             "password": "Secure123!",
         },
     )
     assert resp.status_code == 201
     data = resp.json()
-    assert data["email"] == "new@rigpa.test"
+    assert data["email"] == "new@example.com"
     assert data["username"] == "newuser"
     assert "id" in data
     assert "hashed_password" not in data
@@ -29,7 +30,7 @@ async def test_register_duplicate_email(http_client, existing_user):
     resp = await http_client.post(
         "/api/v1/auth/register",
         json={
-            "email": "lama@rigpa.test",
+            "email": "lama@example.com",
             "username": "differentuser",
             "password": "Secure123!",
         },
@@ -42,7 +43,7 @@ async def test_register_duplicate_username(http_client, existing_user):
     resp = await http_client.post(
         "/api/v1/auth/register",
         json={
-            "email": "other@rigpa.test",
+            "email": "other@example.com",
             "username": "lama",
             "password": "Secure123!",
         },
@@ -55,7 +56,7 @@ async def test_register_weak_password_no_uppercase(http_client):
     resp = await http_client.post(
         "/api/v1/auth/register",
         json={
-            "email": "weak@rigpa.test",
+            "email": "weak@example.com",
             "username": "weakuser",
             "password": "alllower123",
         },
@@ -68,7 +69,7 @@ async def test_register_weak_password_no_digit(http_client):
     resp = await http_client.post(
         "/api/v1/auth/register",
         json={
-            "email": "weak2@rigpa.test",
+            "email": "weak2@example.com",
             "username": "weakuser2",
             "password": "NoDigitsHere!",
         },
@@ -94,7 +95,7 @@ async def test_register_username_too_short(http_client):
     resp = await http_client.post(
         "/api/v1/auth/register",
         json={
-            "email": "short@rigpa.test",
+            "email": "short@example.com",
             "username": "ab",
             "password": "Secure123!",
         },
