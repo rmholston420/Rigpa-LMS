@@ -3,7 +3,7 @@
 # Rigpa-v3 backend image
 # Build: podman build -t localhost/rigpa-backend:latest -f backend/Dockerfile .
 # =============================================================================
-FROM python:3.12-slim
+FROM docker.io/library/python:3.12-slim
 
 # System deps
 RUN apt-get update && apt-get install -y --no-install-recommends \
