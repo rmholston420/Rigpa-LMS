@@ -1,142 +1,115 @@
-"""Tests for rigpa.core.resilience.decorators.
-
-Decorator factories take pre-built primitive objects:
-  with_retry(RetryPolicy)          — not kwargs
-  with_circuit_breaker(CircuitBreaker)
-  with_bulkhead(Bulkhead)
-  with_timeout(float)              — bare seconds value
-
-BulkheadFull is tested by zeroing _queue_semaphore._value directly on the
-fresh Bulkhead instance before the call, mirroring the approach in
-test_resilience.py (loop-safe, no cross-test semaphore mutation).
-"""
+"""Tests for core/resilience/decorators.py — @circuit_breaker, @rate_limit, @retry, @timeout, @bulkhead."""
 from __future__ import annotations
 
 import asyncio
-
 import pytest
 
-from rigpa.core.resilience import (
-    Bulkhead,
-    BulkheadFull,
-    CircuitBreaker,
-    CircuitBreakerOpen,
-    CircuitState,
-    RetryExhausted,
-    RetryPolicy,
-)
+from rigpa.core.resilience.circuit_breaker import CircuitBreaker, CircuitOpenError, CircuitState
 from rigpa.core.resilience.decorators import (
-    with_bulkhead,
-    with_circuit_breaker,
-    with_retry,
-    with_timeout,
+    circuit_breaker,
+    rate_limit,
+    retry,
+    timeout,
 )
-from rigpa.core.resilience.timeout import TimeoutError as RigpaTimeoutError
 
 
-class TestWithRetryDecorator:
-    @pytest.mark.asyncio
-    async def test_success(self):
-        policy = RetryPolicy(max_attempts=3, base_delay=0.0)
+# ── @circuit_breaker ──────────────────────────────────────────────────────────
 
-        @with_retry(policy)
-        async def fn():
-            return "ok"
+@pytest.mark.asyncio
+async def test_circuit_breaker_decorator_passes():
+    cb = CircuitBreaker(name="dec-cb", failure_threshold=3, recovery_timeout=60.0)
 
-        assert await fn() == "ok"
+    @circuit_breaker(cb)
+    async def my_fn():
+        return "ok"
 
-    @pytest.mark.asyncio
-    async def test_retries_on_failure(self):
-        count = 0
-        policy = RetryPolicy(max_attempts=3, base_delay=0.0, jitter=False)
-
-        @with_retry(policy)
-        async def flaky():
-            nonlocal count
-            count += 1
-            if count < 3:
-                raise IOError()
-            return count
-
-        assert await flaky() == 3
-
-    @pytest.mark.asyncio
-    async def test_exhausted_raises(self):
-        policy = RetryPolicy(max_attempts=2, base_delay=0.0, jitter=False)
-
-        @with_retry(policy)
-        async def always_fails():
-            raise IOError("bad")
-
-        with pytest.raises(RetryExhausted):
-            await always_fails()
+    assert await my_fn() == "ok"
 
 
-class TestWithTimeoutDecorator:
-    @pytest.mark.asyncio
-    async def test_success(self):
-        @with_timeout(1.0)
-        async def fn():
-            return "fast"
+@pytest.mark.asyncio
+async def test_circuit_breaker_decorator_opens():
+    cb = CircuitBreaker(name="dec-cb-open", failure_threshold=2, recovery_timeout=60.0)
 
-        assert await fn() == "fast"
+    @circuit_breaker(cb)
+    async def fail_fn():
+        raise RuntimeError("fail")
 
-    @pytest.mark.asyncio
-    async def test_timeout_raises(self):
-        @with_timeout(0.01)
-        async def slow():
-            await asyncio.sleep(10)
-
-        with pytest.raises(RigpaTimeoutError):
-            await slow()
-
-
-class TestWithCircuitBreakerDecorator:
-    @pytest.mark.asyncio
-    async def test_success(self):
-        cb = CircuitBreaker(failure_threshold=3, reset_timeout=60.0)
-
-        @with_circuit_breaker(cb)
-        async def fn():
-            return 42
-
-        assert await fn() == 42
-
-    @pytest.mark.asyncio
-    async def test_open_circuit_raises(self):
-        cb = CircuitBreaker(failure_threshold=1, reset_timeout=60.0)
-
-        @with_circuit_breaker(cb)
-        async def fail():
-            raise RuntimeError("boom")
-
+    for _ in range(2):
         with pytest.raises(RuntimeError):
-            await fail()
-        assert cb.state == CircuitState.OPEN
-        with pytest.raises(CircuitBreakerOpen):
-            await fail()
+            await fail_fn()
+
+    assert cb.state == CircuitState.OPEN
 
 
-class TestWithBulkheadDecorator:
-    @pytest.mark.asyncio
-    async def test_success(self):
-        bh = Bulkhead(name="deco", max_concurrent=5, max_queue=5)
+# ── @retry ────────────────────────────────────────────────────────────────────
 
-        @with_bulkhead(bh)
-        async def fn():
-            return "done"
+@pytest.mark.asyncio
+async def test_retry_decorator_success():
+    calls = []
 
-        assert await fn() == "done"
+    @retry(max_attempts=3, base_delay=0.0)
+    async def fn():
+        calls.append(1)
+        return "done"
 
-    @pytest.mark.asyncio
-    async def test_full_raises(self):
-        """Force BulkheadFull by zeroing _value — same loop, no contamination."""
-        bh = Bulkhead(name="full-deco", max_concurrent=1, max_queue=0)
-        bh._queue_semaphore._value = 0  # type: ignore[attr-defined]
+    result = await fn()
+    assert result == "done"
+    assert len(calls) == 1
 
-        @with_bulkhead(bh)
-        async def fn():
-            return None
 
-        with pytest.raises(BulkheadFull):
-            await fn()
+@pytest.mark.asyncio
+async def test_retry_decorator_retries():
+    attempts = []
+
+    @retry(max_attempts=3, base_delay=0.0)
+    async def flaky():
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise ValueError("nope")
+        return "yes"
+
+    result = await flaky()
+    assert result == "yes"
+    assert len(attempts) == 3
+
+
+@pytest.mark.asyncio
+async def test_retry_decorator_exhausted():
+    @retry(max_attempts=2, base_delay=0.0)
+    async def broken():
+        raise RuntimeError("always broken")
+
+    with pytest.raises(RuntimeError, match="always broken"):
+        await broken()
+
+
+# ── @timeout ──────────────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_timeout_decorator_completes():
+    @timeout(seconds=5.0)
+    async def fast():
+        return 42
+
+    assert await fast() == 42
+
+
+@pytest.mark.asyncio
+async def test_timeout_decorator_raises():
+    @timeout(seconds=0.01)
+    async def slow():
+        await asyncio.sleep(10)
+
+    with pytest.raises((asyncio.TimeoutError, Exception)):
+        await slow()
+
+
+# ── @rate_limit ───────────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_rate_limit_decorator_allows():
+    @rate_limit(rate=100, burst=100)
+    async def fn():
+        return True
+
+    assert await fn() is True

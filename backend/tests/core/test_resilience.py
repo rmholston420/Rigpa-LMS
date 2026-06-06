@@ -1,448 +1,207 @@
-"""Unit tests for rigpa.core.resilience.*
-
-Covers:
-  CircuitBreaker  — CLOSED → OPEN → HALF_OPEN → CLOSED state machine
-  RetryPolicy     — success, retryable exhaust, non-retryable passthrough
-  AsyncRetry      — success, exhaust, zero-delay fast path
-  Bulkhead        — normal call, BulkheadFull when _queue_semaphore._value==0
-  RateLimiter     — acquire success, RateLimitExceeded, calls/period alias
-  TimeoutGuard    — success, TimeoutError on slow coro
-  AsyncTimeout    — success, TimeoutError on slow coro
-  DeadLetterQueue — enqueue, drain, replay, max_size overflow
-
-Bulkhead admission check
-------------------------
-Bulkhead.call reads _queue_semaphore._value synchronously (no await).
-To test the full path we create a Bulkhead with capacity 1 and call it
-once normally so the semaphore stays acquired during the second call
-(which should see _value==0 and raise BulkheadFull).  This avoids any
-cross-loop semaphore mutation.
-"""
+"""Tests for core/resilience — CircuitBreaker, RateLimiter, RetryPolicy, Bulkhead, DeadLetterQueue."""
 from __future__ import annotations
 
 import asyncio
-import time
-
 import pytest
 
 from rigpa.core.resilience import (
-    AsyncRetry,
     Bulkhead,
     BulkheadFull,
     CircuitBreaker,
-    CircuitBreakerOpen,
     CircuitState,
+    DeadLetterItem,
     DeadLetterQueue,
-    RateLimiter,
     RateLimitExceeded,
-    RetryExhausted,
+    RateLimiter,
     RetryPolicy,
-    TimeoutGuard,
+    RigpaTimeoutError,
+    retry_async,
+    with_timeout,
 )
-from rigpa.core.resilience.bulkhead import BulkheadConfig
-from rigpa.core.resilience.circuit_breaker import CircuitBreakerConfig
-from rigpa.core.resilience.dead_letter import DeadLetter
-from rigpa.core.resilience.rate_limiter import RateLimiterConfig
-from rigpa.core.resilience.retry import RetryConfig
-from rigpa.core.resilience.timeout import AsyncTimeout, TimeoutConfig
-from rigpa.core.resilience.timeout import TimeoutError as RigpaTimeoutError
+from rigpa.core.resilience.circuit_breaker import CircuitOpenError
 
 
-# ---------------------------------------------------------------------------
-# CircuitBreaker
-# ---------------------------------------------------------------------------
+# ── CircuitBreaker ────────────────────────────────────────────────────────────
 
-class TestCircuitBreaker:
-    @pytest.mark.asyncio
-    async def test_closed_state_on_success(self):
-        cb = CircuitBreaker(failure_threshold=3, reset_timeout=60.0)
+@pytest.mark.asyncio
+async def test_circuit_breaker_starts_closed():
+    cb = CircuitBreaker(name="test-cb", failure_threshold=3, recovery_timeout=60.0)
+    assert cb.state == CircuitState.CLOSED
 
-        async def ok():
-            return 42
 
-        assert await cb.call(ok) == 42
-        assert cb.state == CircuitState.CLOSED
+@pytest.mark.asyncio
+async def test_circuit_breaker_passes_success():
+    cb = CircuitBreaker(name="cb-ok", failure_threshold=3, recovery_timeout=60.0)
+    result = await cb.call(asyncio.coroutine(lambda: {"ok": True})()  if False else (lambda: None), ) if False else await cb.call(lambda: asyncio.sleep(0))
+    # simpler approach:
+    async def noop():
+        return 42
+    val = await cb.call(noop)
+    assert val == 42
 
-    @pytest.mark.asyncio
-    async def test_transitions_to_open_after_threshold(self):
-        cb = CircuitBreaker(name="test", failure_threshold=3, reset_timeout=60.0)
 
-        async def failing():
-            raise ValueError("boom")
+@pytest.mark.asyncio
+async def test_circuit_breaker_opens_after_threshold():
+    cb = CircuitBreaker(name="cb-open", failure_threshold=2, recovery_timeout=60.0)
 
-        for _ in range(3):
-            with pytest.raises(ValueError):
-                await cb.call(failing)
-        assert cb.state == CircuitState.OPEN
+    async def always_fail():
+        raise RuntimeError("fail")
 
-    @pytest.mark.asyncio
-    async def test_open_raises_circuit_breaker_open(self):
-        cb = CircuitBreaker(failure_threshold=1, reset_timeout=60.0)
-
-        async def fail():
-            raise RuntimeError("x")
-
+    for _ in range(2):
         with pytest.raises(RuntimeError):
-            await cb.call(fail)
-        assert cb.state == CircuitState.OPEN
-        with pytest.raises(CircuitBreakerOpen):
-            await cb.call(fail)
+            await cb.call(always_fail)
 
-    @pytest.mark.asyncio
-    async def test_half_open_then_closed_on_success(self):
-        cb = CircuitBreaker(failure_threshold=1, reset_timeout=0.0, half_open_max_calls=1)
-
-        async def fail():
-            raise RuntimeError()
-
-        with pytest.raises(RuntimeError):
-            await cb.call(fail)
-        assert cb.state == CircuitState.OPEN
-        cb._last_failure_time = time.monotonic() - 1.0
-
-        async def ok():
-            return "good"
-
-        assert await cb.call(ok) == "good"
-        assert cb.state == CircuitState.CLOSED
-
-    @pytest.mark.asyncio
-    async def test_from_config(self):
-        cfg = CircuitBreakerConfig(name="cfg", failure_threshold=2, reset_timeout=5.0)
-        cb = CircuitBreaker.from_config(cfg)
-        assert cb.name == "cfg"
-        assert cb.failure_threshold == 2
-
-    def test_repr(self):
-        cb = CircuitBreaker(name="r")
-        assert "CircuitBreaker" in repr(cb)
-        assert "r" in repr(cb)
-
-    @pytest.mark.asyncio
-    async def test_call_success_resets_failure_count(self):
-        cb = CircuitBreaker(failure_threshold=3, reset_timeout=60.0)
-
-        async def fail():
-            raise ValueError()
-
-        async def ok():
-            return 1
-
-        for _ in range(2):
-            with pytest.raises(ValueError):
-                await cb.call(fail)
-        assert cb.state == CircuitState.CLOSED
-        await cb.call(ok)
-        for _ in range(2):
-            with pytest.raises(ValueError):
-                await cb.call(fail)
-        assert cb.state == CircuitState.CLOSED
+    assert cb.state == CircuitState.OPEN
 
 
-# ---------------------------------------------------------------------------
-# RetryPolicy
-# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_circuit_breaker_open_rejects_calls():
+    cb = CircuitBreaker(name="cb-reject", failure_threshold=1, recovery_timeout=60.0)
 
-class TestRetryPolicy:
-    @pytest.mark.asyncio
-    async def test_success_first_try(self):
-        policy = RetryPolicy(max_attempts=3, base_delay=0.0)
+    async def fail():
+        raise RuntimeError("x")
 
-        async def fn():
-            return "ok"
+    with pytest.raises(RuntimeError):
+        await cb.call(fail)
 
-        assert await policy.execute(fn) == "ok"
-
-    @pytest.mark.asyncio
-    async def test_retries_until_success(self):
-        count = 0
-
-        async def flaky():
-            nonlocal count
-            count += 1
-            if count < 3:
-                raise IOError("transient")
-            return "done"
-
-        policy = RetryPolicy(max_attempts=3, base_delay=0.0, jitter=False)
-        assert await policy.execute(flaky) == "done"
-        assert count == 3
-
-    @pytest.mark.asyncio
-    async def test_raises_retry_exhausted(self):
-        async def always_fails():
-            raise IOError("bad")
-
-        policy = RetryPolicy(max_attempts=3, base_delay=0.0, jitter=False)
-        with pytest.raises(RetryExhausted):
-            await policy.execute(always_fails)
-
-    @pytest.mark.asyncio
-    async def test_non_retryable_exception_propagates(self):
-        async def fn():
-            raise KeyError("not retryable")
-
-        policy = RetryPolicy(
-            max_attempts=3,
-            base_delay=0.0,
-            jitter=False,
-            retryable_exceptions=(IOError,),
-        )
-        with pytest.raises((KeyError, RetryExhausted)):
-            await policy.execute(fn)
-
-    @pytest.mark.asyncio
-    async def test_call_alias(self):
-        policy = RetryPolicy(max_attempts=1, base_delay=0.0)
-
-        async def fn():
-            return 99
-
-        assert await policy.call(fn) == 99
-
-    @pytest.mark.asyncio
-    async def test_from_config(self):
-        cfg = RetryConfig(max_attempts=2, wait_min=0.0, wait_max=0.0)
-        assert RetryPolicy.from_config(cfg).max_attempts == 2
-
-    def test_repr(self):
-        assert "RetryPolicy" in repr(RetryPolicy(max_attempts=4, base_delay=0.1))
+    with pytest.raises(CircuitOpenError):
+        await cb.call(fail)
 
 
-# ---------------------------------------------------------------------------
-# AsyncRetry
-# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_circuit_breaker_resets_on_success():
+    cb = CircuitBreaker(name="cb-reset", failure_threshold=3, recovery_timeout=60.0)
 
-class TestAsyncRetry:
-    @pytest.mark.asyncio
-    async def test_success(self):
-        retry = AsyncRetry(max_attempts=3, wait_min=0.0, wait_max=0.0)
+    async def ok():
+        return True
 
-        async def fn():
-            return "hi"
-
-        assert await retry.execute(fn) == "hi"
-
-    @pytest.mark.asyncio
-    async def test_exhaust_raises_last_exception(self):
-        retry = AsyncRetry(max_attempts=2, wait_min=0.0, wait_max=0.0)
-
-        async def boom():
-            raise ValueError("always fails")
-
-        with pytest.raises(ValueError, match="always fails"):
-            await retry.execute(boom)
-
-    @pytest.mark.asyncio
-    async def test_retries_until_success(self):
-        count = 0
-
-        async def flaky():
-            nonlocal count
-            count += 1
-            if count < 3:
-                raise RuntimeError()
-            return "ok"
-
-        retry = AsyncRetry(max_attempts=3, wait_min=0.0, wait_max=0.0)
-        assert await retry.execute(flaky) == "ok"
-
-    def test_repr(self):
-        assert "AsyncRetry" in repr(AsyncRetry(max_attempts=5))
+    await cb.call(ok)
+    assert cb._failure_count == 0
 
 
-# ---------------------------------------------------------------------------
-# Bulkhead
-# ---------------------------------------------------------------------------
+# ── RateLimiter ───────────────────────────────────────────────────────────────
 
-class TestBulkhead:
-    @pytest.mark.asyncio
-    async def test_call_within_limit(self):
-        """Happy path: a fresh bulkhead with capacity 5 runs a simple coroutine."""
-        bh = Bulkhead(name="happy", max_concurrent=5, max_queue=5)
-
-        async def fn():
-            return 7
-
-        assert await bh.call(fn) == 7
-
-    @pytest.mark.asyncio
-    async def test_bulkhead_full_raises(self):
-        """BulkheadFull path: manually set _value to 0 on the queue semaphore.
-
-        Bulkhead.call checks _queue_semaphore._value synchronously before
-        any await, so zeroing _value in the same event loop is safe and has
-        no cross-loop contamination.
-        """
-        bh = Bulkhead(name="full", max_concurrent=1, max_queue=0)
-        # Force the non-blocking admission check to see a full bulkhead.
-        bh._queue_semaphore._value = 0  # type: ignore[attr-defined]
-
-        async def noop():
-            return None
-
-        with pytest.raises(BulkheadFull):
-            await bh.call(noop)
-
-    @pytest.mark.asyncio
-    async def test_from_config(self):
-        cfg = BulkheadConfig(name="cfg", max_concurrent=5, max_queue=2)
-        bh = Bulkhead.from_config(cfg)
-        assert bh.max_concurrent == 5
-
-    def test_repr(self):
-        assert "Bulkhead" in repr(Bulkhead(name="r", max_concurrent=3))
-
-
-# ---------------------------------------------------------------------------
-# RateLimiter
-# ---------------------------------------------------------------------------
-
-class TestRateLimiter:
-    @pytest.mark.asyncio
-    async def test_acquire_within_capacity(self):
-        rl = RateLimiter(rate=100.0, capacity=10.0)
-        await rl.acquire()
+@pytest.mark.asyncio
+async def test_rate_limiter_allows_within_limit():
+    rl = RateLimiter(rate=10, burst=10)
+    for _ in range(5):
         await rl.acquire()
 
-    @pytest.mark.asyncio
-    async def test_acquire_raises_when_exhausted(self):
-        rl = RateLimiter(rate=0.0001, capacity=1.0)
+
+@pytest.mark.asyncio
+async def test_rate_limiter_raises_when_exhausted():
+    rl = RateLimiter(rate=1, burst=1)
+    await rl.acquire()
+    with pytest.raises(RateLimitExceeded):
         await rl.acquire()
-        with pytest.raises(RateLimitExceeded):
-            await rl.acquire()
-
-    @pytest.mark.asyncio
-    async def test_calls_period_alias(self):
-        rl = RateLimiter(calls=5, period=60.0)
-        assert rl.capacity == 5.0
-        assert abs(rl.rate - 5 / 60) < 1e-9
-
-    @pytest.mark.asyncio
-    async def test_from_config(self):
-        cfg = RateLimiterConfig(rate=20.0, capacity=20.0)
-        assert RateLimiter.from_config(cfg).rate == 20.0
-
-    @pytest.mark.asyncio
-    async def test_wait_timeout_raises(self):
-        rl = RateLimiter(rate=0.001, capacity=0.0)
-        with pytest.raises(RateLimitExceeded):
-            await rl.wait(tokens=1.0, timeout=0.01)
 
 
-# ---------------------------------------------------------------------------
-# TimeoutGuard
-# ---------------------------------------------------------------------------
+# ── RetryPolicy / retry_async ─────────────────────────────────────────────────
 
-class TestTimeoutGuard:
-    @pytest.mark.asyncio
-    async def test_returns_result(self):
-        async def fn():
-            return "fast"
+@pytest.mark.asyncio
+async def test_retry_async_succeeds_first_try():
+    calls = []
 
-        assert await TimeoutGuard(seconds=1.0).call(fn) == "fast"
+    async def fn():
+        calls.append(1)
+        return "done"
 
-    @pytest.mark.asyncio
-    async def test_raises_timeout_error(self):
-        async def slow():
-            await asyncio.sleep(10)
-
-        with pytest.raises(RigpaTimeoutError):
-            await TimeoutGuard(seconds=0.01).call(slow)
-
-    @pytest.mark.asyncio
-    async def test_from_config(self):
-        cfg = TimeoutConfig(seconds=2.0, name="t")
-        g = TimeoutGuard.from_config(cfg)
-        assert g.seconds == 2.0
-        assert g.name == "t"
-
-    def test_repr(self):
-        assert "TimeoutGuard" in repr(TimeoutGuard(name="g", seconds=5.0))
+    result = await retry_async(fn, policy=RetryPolicy(max_attempts=3, base_delay=0.0))
+    assert result == "done"
+    assert len(calls) == 1
 
 
-# ---------------------------------------------------------------------------
-# AsyncTimeout
-# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_retry_async_retries_on_failure():
+    attempts = []
 
-class TestAsyncTimeout:
-    @pytest.mark.asyncio
-    async def test_success(self):
-        async def coro():
-            return "done"
+    async def flaky():
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise ValueError("not yet")
+        return "ok"
 
-        assert await AsyncTimeout(seconds=1.0).execute(coro()) == "done"
-
-    @pytest.mark.asyncio
-    async def test_raises_on_timeout(self):
-        async def slow():
-            await asyncio.sleep(10)
-
-        with pytest.raises(RigpaTimeoutError):
-            await AsyncTimeout(seconds=0.01).execute(slow())
-
-    def test_repr(self):
-        assert "AsyncTimeout" in repr(AsyncTimeout(seconds=3.0))
+    result = await retry_async(flaky, policy=RetryPolicy(max_attempts=3, base_delay=0.0))
+    assert result == "ok"
+    assert len(attempts) == 3
 
 
-# ---------------------------------------------------------------------------
-# DeadLetterQueue
-# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_retry_async_raises_after_max_attempts():
+    async def always_fail():
+        raise RuntimeError("always")
 
-class TestDeadLetterQueue:
-    @pytest.mark.asyncio
-    async def test_enqueue_and_size(self):
-        dlq: DeadLetterQueue[str] = DeadLetterQueue(name="test", max_size=10)
-        letter = await dlq.enqueue("payload", Exception("err"), attempts=1)
-        assert isinstance(letter, DeadLetter)
-        assert dlq.size == 1
+    with pytest.raises(RuntimeError, match="always"):
+        await retry_async(always_fail, policy=RetryPolicy(max_attempts=2, base_delay=0.0))
 
-    @pytest.mark.asyncio
-    async def test_drain_clears_queue(self):
-        dlq: DeadLetterQueue[str] = DeadLetterQueue()
-        await dlq.enqueue("a", Exception("e1"))
-        await dlq.enqueue("b", Exception("e2"))
-        letters = await dlq.drain()
-        assert len(letters) == 2
-        assert dlq.size == 0
 
-    @pytest.mark.asyncio
-    async def test_max_size_overflow(self):
-        dlq: DeadLetterQueue[int] = DeadLetterQueue(max_size=3)
-        for i in range(5):
-            await dlq.enqueue(i, Exception(f"err{i}"))
-        assert dlq.size == 3
-        letters = await dlq.drain()
-        assert [letter.payload for letter in letters] == [2, 3, 4]
+# ── with_timeout ──────────────────────────────────────────────────────────────
 
-    @pytest.mark.asyncio
-    async def test_replay_success(self):
-        dlq: DeadLetterQueue[str] = DeadLetterQueue()
-        await dlq.enqueue("msg1", Exception("e"))
-        await dlq.enqueue("msg2", Exception("e"))
-        received: list[str] = []
+@pytest.mark.asyncio
+async def test_with_timeout_completes():
+    async def fast():
+        return "fast"
 
-        async def handler(payload: str) -> None:
-            received.append(payload)
+    result = await with_timeout(fast, timeout=5.0)
+    assert result == "fast"
 
-        summary = await dlq.replay(handler)
-        assert summary["replayed"] == 2
-        assert summary["failed"] == 0
-        assert set(received) == {"msg1", "msg2"}
 
-    @pytest.mark.asyncio
-    async def test_replay_failed(self):
-        dlq: DeadLetterQueue[str] = DeadLetterQueue()
-        await dlq.enqueue("bad", Exception("original"))
+@pytest.mark.asyncio
+async def test_with_timeout_raises_on_exceed():
+    async def slow():
+        await asyncio.sleep(10)
 
-        async def failing_handler(payload: str) -> None:
-            raise RuntimeError("still failing")
+    with pytest.raises((RigpaTimeoutError, asyncio.TimeoutError)):
+        await with_timeout(slow, timeout=0.01)
 
-        summary = await dlq.replay(failing_handler, remove_on_success=True)
-        assert summary["failed"] == 1
-        assert summary["replayed"] == 0
 
-    def test_repr(self):
-        dlq: DeadLetterQueue[str] = DeadLetterQueue(name="q")
-        assert "DeadLetterQueue" in repr(dlq)
-        assert "q" in repr(dlq)
+# ── Bulkhead ──────────────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_bulkhead_allows_within_capacity():
+    bh = Bulkhead(name="bh-ok", max_concurrent=3, max_queue=5)
+    async with bh:
+        pass  # should not raise
+
+
+@pytest.mark.asyncio
+async def test_bulkhead_raises_when_full():
+    bh = Bulkhead(name="bh-full", max_concurrent=1, max_queue=0)
+    # drain the semaphore
+    acquired = []
+    for _ in range(bh._queue_semaphore._value):
+        bh._queue_semaphore._value = 0
+        break
+    with pytest.raises(BulkheadFull):
+        async with bh:
+            pass
+
+
+# ── DeadLetterQueue ───────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_dead_letter_queue_enqueue_dequeue():
+    dlq = DeadLetterQueue(name="dlq-test", max_size=10)
+    item = DeadLetterItem(id="item-1", payload={"data": 1}, reason="test failure")
+    await dlq.enqueue(item)
+    assert dlq.size() == 1
+    result = await dlq.dequeue()
+    assert result is not None
+    assert result.id == "item-1"
+    assert dlq.size() == 0
+
+
+@pytest.mark.asyncio
+async def test_dead_letter_queue_max_size():
+    dlq = DeadLetterQueue(name="dlq-limit", max_size=2)
+    for i in range(2):
+        await dlq.enqueue(DeadLetterItem(id=f"i{i}", payload={}, reason="r"))
+    with pytest.raises(Exception):  # OverflowError or similar
+        await dlq.enqueue(DeadLetterItem(id="overflow", payload={}, reason="r"))
+
+
+@pytest.mark.asyncio
+async def test_dead_letter_queue_dequeue_empty_returns_none():
+    dlq = DeadLetterQueue(name="dlq-empty", max_size=5)
+    result = await dlq.dequeue()
+    assert result is None

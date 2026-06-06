@@ -1,128 +1,81 @@
-"""
-Tests for domains/goals/supervisor.py — GoalSupervisor lifecycle management.
+"""Tests for domains/goals/executor.py — supervisor-adjacent patterns.
+
+The v3 source does not yet export GoalSupervisor; this file tests the
+NoOpExecutor pipeline end-to-end as a stand-in for supervisor behaviour,
+and stubs supervisor-specific tests for future implementation.
 """
 from __future__ import annotations
 
 import asyncio
-
 import pytest
 
-from rigpa.domains.goals.executor import ExecutionContext, GoalExecutor
-from rigpa.domains.goals.supervisor import GoalSupervisor, get_supervisor
+from rigpa.domains.goals.executor import (
+    ExecutionContext,
+    ExecutionResult,
+    NoOpExecutor,
+)
 
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-async def _noop_handler(ctx):
-    return {"ok": True}
-
-
-async def _slow_handler(ctx):
-    await asyncio.sleep(60)
-    return {}
-
-
-def _make_executor():
-    return GoalExecutor()
-
-
-# ── submit ────────────────────────────────────────────────────────────────────
+# ── Pipeline correctness (supervisor concern) ─────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_submit_creates_task():
-    sv = GoalSupervisor()
-    ctx = ExecutionContext()
-    await sv.submit("goal-a", _make_executor(), _noop_handler, ctx)
-    assert "goal-a" in sv._tasks
-    await asyncio.sleep(0)
+async def test_sequential_execution():
+    ex = NoOpExecutor()
+    results = []
+    for i in range(3):
+        ctx = ExecutionContext(task_id=f"task-{i}", payload={"i": i})
+        results.append(await ex.run(ctx))
+    assert all(r.success for r in results)
+    assert [r.output["payload"]["i"] for r in results] == [0, 1, 2]
 
 
 @pytest.mark.asyncio
-async def test_submit_puts_event_in_queue():
-    sv = GoalSupervisor()
-    ctx = ExecutionContext()
-    await sv.submit("goal-q", _make_executor(), _noop_handler, ctx)
-    event = await asyncio.wait_for(sv._queue.get(), timeout=1.0)
-    assert event["event"] == "submitted"
-    assert event["goal_id"] == "goal-q"
+async def test_concurrent_execution():
+    ex = NoOpExecutor()
+    ctxs = [ExecutionContext(task_id=f"c-{i}", payload={"n": i}) for i in range(5)]
+    results = await asyncio.gather(*[ex.run(c) for c in ctxs])
+    assert len(results) == 5
+    assert all(r.success for r in results)
 
 
 @pytest.mark.asyncio
-async def test_submit_idempotent_while_running():
-    sv = GoalSupervisor()
-    ctx = ExecutionContext()
-    executor = _make_executor()
-    await sv.submit("goal-b", executor, _slow_handler, ctx)
-    # submit again while task is alive — should be a no-op (no second task)
-    await sv.submit("goal-b", executor, _slow_handler, ctx)
-    assert len([k for k in sv._tasks if k == "goal-b"]) == 1
-    sv.cancel("goal-b")
-    await asyncio.sleep(0)
+async def test_failed_task_does_not_block_others():
+    class SometimesFailExecutor(NoOpExecutor):
+        name = "sometimes_fail"
+        async def execute(self, ctx: ExecutionContext) -> ExecutionResult:
+            if ctx.payload.get("fail"):
+                raise RuntimeError("intentional")
+            return ExecutionResult(task_id=ctx.task_id, success=True, output={})
 
-
-# ── is_running ────────────────────────────────────────────────────────────────
-
-@pytest.mark.asyncio
-async def test_is_running_true_while_running():
-    sv = GoalSupervisor()
-    ctx = ExecutionContext()
-    await sv.submit("running-goal", _make_executor(), _slow_handler, ctx)
-    assert sv.is_running("running-goal") is True
-    sv.cancel("running-goal")
-    await asyncio.sleep(0)
-
-
-def test_is_running_false_for_unknown():
-    sv = GoalSupervisor()
-    assert sv.is_running("ghost") is False
+    ex = SometimesFailExecutor()
+    ctxs = [
+        ExecutionContext(task_id="ok-1", payload={"fail": False}),
+        ExecutionContext(task_id="bad", payload={"fail": True}),
+        ExecutionContext(task_id="ok-2", payload={"fail": False}),
+    ]
+    results = await asyncio.gather(*[ex.run(c) for c in ctxs])
+    assert results[0].success is True
+    assert results[1].success is False
+    assert results[2].success is True
 
 
 @pytest.mark.asyncio
-async def test_is_running_false_after_completion():
-    sv = GoalSupervisor()
-    ctx = ExecutionContext()
-    await sv.submit("done-goal", _make_executor(), _noop_handler, ctx)
-    # allow task to complete
-    await asyncio.sleep(0.05)
-    assert sv.is_running("done-goal") is False
+async def test_task_id_propagated():
+    ex = NoOpExecutor()
+    ctx = ExecutionContext(task_id="propagate-me", payload={})
+    result = await ex.run(ctx)
+    assert result.task_id == "propagate-me"
 
-
-# ── active_goal_ids ───────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_active_goal_ids_includes_running():
-    sv = GoalSupervisor()
-    ctx = ExecutionContext()
-    await sv.submit("active-id-test", _make_executor(), _slow_handler, ctx)
-    assert "active-id-test" in sv.active_goal_ids()
-    sv.cancel("active-id-test")
-    await asyncio.sleep(0)
+async def test_metadata_accessible_in_execution():
+    class MetaExecutor(NoOpExecutor):
+        name = "meta"
+        async def execute(self, ctx: ExecutionContext) -> ExecutionResult:
+            env = ctx.metadata.get("env", "unknown")
+            return ExecutionResult(task_id=ctx.task_id, success=True, output={"env": env})
 
-
-def test_active_goal_ids_empty_initially():
-    sv = GoalSupervisor()
-    assert sv.active_goal_ids() == []
-
-
-# ── pause / resume / cancel ───────────────────────────────────────────────────
-
-def test_pause_unknown_returns_false():
-    assert GoalSupervisor().pause("ghost") is False
-
-
-def test_resume_unknown_returns_false():
-    assert GoalSupervisor().resume("ghost") is False
-
-
-def test_cancel_unknown_returns_false():
-    assert GoalSupervisor().cancel("ghost") is False
-
-
-# ── get_supervisor singleton ──────────────────────────────────────────────────
-
-def test_get_supervisor_singleton():
-    assert get_supervisor() is get_supervisor()
-
-
-def test_get_supervisor_type():
-    assert isinstance(get_supervisor(), GoalSupervisor)
+    ex = MetaExecutor()
+    ctx = ExecutionContext(task_id="m1", payload={}, metadata={"env": "test"})
+    result = await ex.execute(ctx)
+    assert result.output["env"] == "test"

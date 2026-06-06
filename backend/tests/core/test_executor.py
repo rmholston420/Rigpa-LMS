@@ -1,77 +1,104 @@
-"""Tests for GoalExecutor and ExecutionContext."""
+"""Tests for domains/goals/executor.py — BaseExecutor, NoOpExecutor, ExecutionContext."""
 from __future__ import annotations
 
-import uuid
-import asyncio
 import pytest
 
 from rigpa.domains.goals.executor import (
-    GoalExecutor,
+    BaseExecutor,
     ExecutionContext,
-    ExecutionStatus,
-    get_executor,
+    ExecutionResult,
+    NoOpExecutor,
 )
 
 
-async def _fast_handler(ctx: ExecutionContext) -> dict:
-    return {"done": True, "goal_id": str(ctx.goal_id)}
+# ── ExecutionContext ──────────────────────────────────────────────────────────
+
+def test_execution_context_fields():
+    ctx = ExecutionContext(task_id="t1", payload={"k": "v"})
+    assert ctx.task_id == "t1"
+    assert ctx.payload == {"k": "v"}
+    assert ctx.metadata == {}
+    assert ctx.started_at is not None
 
 
-async def _slow_handler(ctx: ExecutionContext) -> dict:
-    await asyncio.sleep(30)
-    return {}
+def test_execution_context_with_metadata():
+    ctx = ExecutionContext(task_id="t2", payload={}, metadata={"env": "test"})
+    assert ctx.metadata["env"] == "test"
 
 
-async def _failing_handler(ctx: ExecutionContext) -> dict:
-    raise RuntimeError("intentional failure")
+# ── ExecutionResult ───────────────────────────────────────────────────────────
+
+def test_execution_result_success():
+    r = ExecutionResult(task_id="t1", success=True, output={"ok": 1})
+    assert r.success is True
+    assert r.error is None
+    assert r.duration_ms == 0.0
+
+
+def test_execution_result_failure():
+    r = ExecutionResult(task_id="t1", success=False, output=None, error="boom")
+    assert r.success is False
+    assert r.error == "boom"
+
+
+# ── NoOpExecutor ──────────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_noop_executor_name():
+    ex = NoOpExecutor()
+    assert ex.name == "noop"
 
 
 @pytest.mark.asyncio
-async def test_execute_completes_successfully():
-    executor = GoalExecutor()
-    ctx = ExecutionContext(goal_id=uuid.uuid4())
-    result_ctx = await executor.execute(_fast_handler, ctx)
-    assert result_ctx.status == ExecutionStatus.COMPLETED
-    assert result_ctx.result == {"done": True, "goal_id": str(ctx.goal_id)}
+async def test_noop_executor_execute():
+    ex = NoOpExecutor()
+    ctx = ExecutionContext(task_id="t3", payload={"x": 42})
+    result = await ex.execute(ctx)
+    assert result.success is True
+    assert result.output["noop"] is True
+    assert result.output["payload"] == {"x": 42}
 
 
 @pytest.mark.asyncio
-async def test_execute_records_failure():
-    executor = GoalExecutor()
-    ctx = ExecutionContext(goal_id=uuid.uuid4())
-    result_ctx = await executor.execute(_failing_handler, ctx)
-    assert result_ctx.status == ExecutionStatus.FAILED
-    assert "intentional failure" in result_ctx.error
+async def test_noop_executor_run_wraps_execute():
+    ex = NoOpExecutor()
+    ctx = ExecutionContext(task_id="t4", payload={})
+    result = await ex.run(ctx)
+    assert result.success is True
+    assert result.duration_ms >= 0.0
 
 
 @pytest.mark.asyncio
-async def test_execution_context_defaults():
-    ctx = ExecutionContext()
-    assert ctx.status == ExecutionStatus.PENDING
-    assert ctx.result is None
-    assert isinstance(ctx.execution_id, uuid.UUID)
+async def test_base_executor_is_abstract():
+    import inspect
+    assert inspect.isabstract(BaseExecutor)
+
+
+# ── Custom executor subclass ──────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_custom_executor_success():
+    class AddExecutor(BaseExecutor):
+        name = "add"
+        async def execute(self, ctx: ExecutionContext) -> ExecutionResult:
+            total = sum(ctx.payload.values())
+            return ExecutionResult(task_id=ctx.task_id, success=True, output={"sum": total})
+
+    ex = AddExecutor()
+    ctx = ExecutionContext(task_id="t5", payload={"a": 1, "b": 2})
+    result = await ex.execute(ctx)
+    assert result.output["sum"] == 3
 
 
 @pytest.mark.asyncio
-async def test_active_executions_tracked_and_cleared():
-    executor = GoalExecutor()
-    ctx = ExecutionContext(goal_id=uuid.uuid4())
-    await executor.execute(_fast_handler, ctx)
-    # After completion the execution is removed from active
-    assert ctx.execution_id not in executor.active_executions
+async def test_custom_executor_failure_captured_by_run():
+    class BrokenExecutor(BaseExecutor):
+        name = "broken"
+        async def execute(self, ctx: ExecutionContext) -> ExecutionResult:
+            raise ValueError("forced error")
 
-
-@pytest.mark.asyncio
-async def test_supervisor_cancel():
-    """cancel(execution_id) returns False when task is not in-flight."""
-    executor = GoalExecutor()
-    fake_id = uuid.uuid4()
-    result = await executor.cancel(fake_id)
-    assert result is False
-
-
-@pytest.mark.asyncio
-async def test_get_executor_singleton():
-    e1 = get_executor()
-    e2 = get_executor()
-    assert e1 is e2
+    ex = BrokenExecutor()
+    ctx = ExecutionContext(task_id="t6", payload={})
+    result = await ex.run(ctx)
+    assert result.success is False
+    assert "forced error" in result.error
