@@ -1,5 +1,7 @@
 """
 Tests for domains/practice.
+All emails use @example.com — pydantic rejects .local/.test TLDs.
+Passwords meet the 8-char / uppercase / digit policy.
 """
 from __future__ import annotations
 
@@ -10,11 +12,11 @@ from httpx import AsyncClient
 async def _auth_headers(client: AsyncClient) -> dict:
     await client.post(
         "/api/v1/auth/register",
-        json={"email": "p@rigpa.local", "username": "puser", "password": "pw"},
+        json={"email": "practice@example.com", "username": "puser", "password": "Rigpa2025!"},
     )
     r = await client.post(
         "/api/v1/auth/login",
-        json={"email": "p@rigpa.local", "password": "pw"},
+        json={"email": "practice@example.com", "password": "Rigpa2025!"},
     )
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

@@ -1,16 +1,20 @@
 """
 rigpa.domains.auth.schemas — Pydantic v2 request/response models.
 
-Provides both the minimal ``UserCreate`` used by the router and the richer
-``UserRegisterRequest`` expected by the domain unit tests, plus ``UserUpdate``,
-``AuthError``-friendly ``TokenWithUser``, and the standard ``TokenResponse``.
+All validation rules are enforced here so the router stays thin.
+Password rules:
+  - minimum 8 characters
+  - at least one uppercase letter
+  - at least one digit
+Username rules:
+  - minimum 3 characters
 """
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 
 
 class UserCreate(BaseModel):
@@ -19,6 +23,24 @@ class UserCreate(BaseModel):
     username: str = ""
     display_name: str = ""
     password: str
+
+    @field_validator("password")
+    @classmethod
+    def password_strength(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        if not any(c.isupper() for c in v):
+            raise ValueError("Password must contain at least one uppercase letter")
+        if not any(c.isdigit() for c in v):
+            raise ValueError("Password must contain at least one digit")
+        return v
+
+    @field_validator("username")
+    @classmethod
+    def username_length(cls, v: str) -> str:
+        if v and len(v) < 3:
+            raise ValueError("Username must be at least 3 characters")
+        return v
 
 
 # Alias expected by domain unit tests
@@ -57,3 +79,39 @@ class LoginRequest(BaseModel):
 
 class RefreshRequest(BaseModel):
     token: str
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def password_strength(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        if not any(c.isupper() for c in v):
+            raise ValueError("Password must contain at least one uppercase letter")
+        if not any(c.isdigit() for c in v):
+            raise ValueError("Password must contain at least one digit")
+        return v
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def password_strength(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        if not any(c.isupper() for c in v):
+            raise ValueError("Password must contain at least one uppercase letter")
+        if not any(c.isdigit() for c in v):
+            raise ValueError("Password must contain at least one digit")
+        return v
