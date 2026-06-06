@@ -1,126 +1,88 @@
-"""Goal executor — migrated from v2 tektos/executor.py.
+"""Goals executor — migrated from tektos/executor.py.
 
-Responsible for running goal pipelines asynchronously.
-All imports use rigpa.domains.goals namespace (v2 tektos.* removed).
+Provides the async task execution contract used by the simulation
+and goal-processing pipelines.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-import uuid
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Callable, Coroutine, Optional
+from datetime import datetime, timezone
+from typing import Any
 
-from rigpa.core.config import settings
-from rigpa.core.resilience import (
-    CircuitBreaker,
-    RetryPolicy,
-    retry,
-    timeout,
-)
+from rigpa.core.resilience import RetryPolicy, retry_async, with_timeout
 
 logger = logging.getLogger(__name__)
 
 
-class ExecutionStatus(str, Enum):
-    PENDING = "pending"
-    RUNNING = "running"
-    COMPLETED = "completed"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
+@dataclass
+class ExecutionContext:
+    task_id: str
+    payload: dict[str, Any]
+    metadata: dict[str, Any] = field(default_factory=dict)
+    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 @dataclass
-class ExecutionContext:
-    """Runtime context for a single goal execution."""
-
-    execution_id: uuid.UUID = field(default_factory=uuid.uuid4)
-    goal_id: Optional[uuid.UUID] = None
-    parameters: dict[str, Any] = field(default_factory=dict)
-    status: ExecutionStatus = ExecutionStatus.PENDING
-    result: Optional[dict[str, Any]] = None
-    error: Optional[str] = None
-    metadata: dict[str, Any] = field(default_factory=dict)
+class ExecutionResult:
+    task_id: str
+    success: bool
+    output: Any
+    error: str | None = None
+    duration_ms: float = 0.0
+    completed_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
-class GoalExecutor:
-    """Executes goal pipelines with resilience wrapping.
+class BaseExecutor(ABC):
+    """Abstract base for all domain executors."""
 
-    Integrates circuit breaker, retry, and timeout from core.resilience.
-    This is the canonical executor — replaces all tektos.executor references.
-    """
+    name: str = "base"
+    retry_policy: RetryPolicy = field(default_factory=RetryPolicy)  # type: ignore[assignment]
+    timeout_seconds: float = 30.0
 
-    def __init__(
-        self,
-        circuit_breaker: Optional[CircuitBreaker] = None,
-        retry_policy: Optional[RetryPolicy] = None,
-        execution_timeout: float = 60.0,
-    ) -> None:
-        self._cb = circuit_breaker or CircuitBreaker(
-            name="goal_executor",
-            failure_threshold=5,
-            reset_timeout=30.0,
-        )
-        self._retry_policy = retry_policy or RetryPolicy(max_attempts=3, base_delay=1.0)
-        self._timeout_secs = execution_timeout
-        self._active: dict[uuid.UUID, asyncio.Task[Any]] = {}
+    @abstractmethod
+    async def execute(self, ctx: ExecutionContext) -> ExecutionResult:
+        """Perform the actual work.  Must be overridden."""
+        ...
 
-    async def execute(
-        self,
-        handler: Callable[[ExecutionContext], Coroutine[Any, Any, dict[str, Any]]],
-        context: ExecutionContext,
-    ) -> ExecutionContext:
-        """Run *handler* with the given *context* under resilience wrappers."""
-        context.status = ExecutionStatus.RUNNING
-        logger.info(
-            "Executing goal %s (exec_id=%s)", context.goal_id, context.execution_id
-        )
+    async def run(self, ctx: ExecutionContext) -> ExecutionResult:
+        """Execute with retry + timeout wrapping."""
+        import time
 
-        # Build a one-shot wrapped coroutine using decorator factories.
-        # timeout wraps retry wraps circuit-breaker call.
-        @retry(self._retry_policy)
-        @timeout(self._timeout_secs)
-        async def _run() -> dict[str, Any]:
-            return await self._cb.call(handler, context)
-
-        task = asyncio.ensure_future(_run())
-        self._active[context.execution_id] = task
+        t0 = time.monotonic()
         try:
-            context.result = await task
-            context.status = ExecutionStatus.COMPLETED
-        except asyncio.CancelledError:
-            context.status = ExecutionStatus.CANCELLED
-            context.error = "Execution cancelled"
-        except Exception as exc:  # noqa: BLE001
-            context.status = ExecutionStatus.FAILED
-            context.error = str(exc)
-            logger.exception("Goal execution failed: %s", exc)
-        finally:
-            self._active.pop(context.execution_id, None)
-
-        return context
-
-    async def cancel(self, execution_id: uuid.UUID) -> bool:
-        """Cancel an in-progress execution. Returns True if found."""
-        task = self._active.get(execution_id)
-        if task and not task.done():
-            task.cancel()
-            return True
-        return False
-
-    @property
-    def active_executions(self) -> list[uuid.UUID]:
-        return list(self._active.keys())
+            result = await with_timeout(
+                retry_async,
+                self.execute,
+                ctx,
+                policy=getattr(self, "retry_policy", RetryPolicy()),
+                timeout=self.timeout_seconds,
+            )
+        except Exception as exc:
+            duration = (time.monotonic() - t0) * 1000
+            logger.exception("Executor '%s' failed for task %s", self.name, ctx.task_id)
+            return ExecutionResult(
+                task_id=ctx.task_id,
+                success=False,
+                output=None,
+                error=str(exc),
+                duration_ms=duration,
+            )
+        duration = (time.monotonic() - t0) * 1000
+        result.duration_ms = duration
+        return result
 
 
-# Module-level singleton — use this in routers and services.
-_default_executor: Optional[GoalExecutor] = None
+class NoOpExecutor(BaseExecutor):
+    """Pass-through executor used in tests and as a placeholder."""
 
+    name = "noop"
 
-def get_executor() -> GoalExecutor:
-    """FastAPI dependency: returns the module-level GoalExecutor singleton."""
-    global _default_executor
-    if _default_executor is None:
-        _default_executor = GoalExecutor()
-    return _default_executor
+    async def execute(self, ctx: ExecutionContext) -> ExecutionResult:
+        return ExecutionResult(
+            task_id=ctx.task_id,
+            success=True,
+            output={"noop": True, "payload": ctx.payload},
+        )

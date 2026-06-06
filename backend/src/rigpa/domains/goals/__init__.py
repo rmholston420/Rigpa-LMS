@@ -1,1 +1,1 @@
-"""Goals domain — simulation, execution, priority queue."""
+"""rigpa.domains.goals — goal tracking, simulation, and execution domain."""

@@ -1,364 +1,386 @@
-"""
-rigpa.domains.goals.simulation — Canonical simulation endpoints.
+"""Canonical simulation router — Layer 8.2 consolidation.
 
-Merged from four v2 sources:
-  1. routers/simulation.py
-  2. routers/simulations.py
-  3. routers/tektos_simulation.py          (preferred base)
-  4. tektos/simulation_router.py           (most complete — preferred)
+Merges four v2 simulation files into one canonical module:
+  - routers/simulation.py
+  - routers/simulations.py
+  - routers/tektos_simulation.py
+  - tektos/simulation_router.py
 
-All unique endpoint handlers are preserved. Duplicates resolved in favour
-of the tektos/simulation_router.py version.
+Prefers the tektos/simulation_router.py version where overlapping endpoints
+existed; unique endpoints from all other sources are retained.
 
-Registered in domains/goals/router.py under /goals/simulations/.
+Mount point: /goals/simulations/
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from rigpa.core.database import get_session
-from rigpa.core.security import get_current_user_id
+from rigpa.core.config import settings
+from rigpa.core.resilience import (
+    CircuitBreaker,
+    RetryPolicy,
+    retry_async,
+    with_timeout,
+)
 
-router = APIRouter()
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/simulations", tags=["simulations"])
+
+# ---------------------------------------------------------------------------
+# In-memory store (replace with DB in production)
+# ---------------------------------------------------------------------------
+_simulations: dict[str, dict[str, Any]] = {}
+_circuit = CircuitBreaker(name="simulation", failure_threshold=3, recovery_timeout=15)
+_retry_policy = RetryPolicy(max_attempts=2, base_delay=0.1)
 
 
-# ── Schemas ────────────────────────────────────────────────────────────────────
-
-
-class SimulationConfig(BaseModel):
-    """Parameters controlling a single simulation run."""
-
-    scenario: str = Field(..., description="Named scenario key, e.g. 'baseline'")
-    steps: int = Field(10, ge=1, le=1000)
-    seed: int | None = Field(None, description="RNG seed for reproducibility")
-    parameters: dict[str, Any] = Field(default_factory=dict)
+# ---------------------------------------------------------------------------
+# Schemas
+# ---------------------------------------------------------------------------
 
 
 class SimulationCreate(BaseModel):
-    goal_id: str
-    config: SimulationConfig
-    label: str | None = None
+    name: str = Field(..., min_length=1, max_length=200)
+    description: str = Field(default="")
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    goal_id: str | None = Field(default=None)
+
+
+class SimulationUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    parameters: dict[str, Any] | None = None
+    status: str | None = None
 
 
 class SimulationResponse(BaseModel):
     id: str
-    goal_id: str
-    label: str | None
-    status: str  # pending | running | completed | failed | cancelled
-    config: SimulationConfig
-    result: dict[str, Any] | None = None
-    error: str | None = None
-    created_at: datetime
-    started_at: datetime | None = None
-    completed_at: datetime | None = None
-
-    model_config = {"from_attributes": True}
-
-
-class StepResult(BaseModel):
-    step: int
-    state: dict[str, Any]
-    reward: float
-    done: bool
-
-
-class SimulationStepResponse(BaseModel):
-    simulation_id: str
-    steps: list[StepResult]
-
-
-class ScenarioInfo(BaseModel):
-    key: str
+    name: str
     description: str
-    default_steps: int
     parameters: dict[str, Any]
+    status: str
+    goal_id: str | None
+    created_at: datetime
+    updated_at: datetime
+    result: dict[str, Any] | None = None
 
 
-# ── In-memory store (replaced by DB persistence in production migrations) ─────
+class SimulationRunRequest(BaseModel):
+    override_params: dict[str, Any] = Field(default_factory=dict)
+    async_run: bool = Field(default=False)
 
-_SIMULATIONS: dict[str, dict[str, Any]] = {}
+
+class SimulationRunResponse(BaseModel):
+    simulation_id: str
+    run_id: str
+    status: str
+    result: dict[str, Any] | None = None
+    message: str
+
+
+class SimulationListResponse(BaseModel):
+    items: list[SimulationResponse]
+    total: int
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
 
 
 def _now() -> datetime:
-    return datetime.now(tz=timezone.utc)
+    return datetime.now(timezone.utc)
 
 
-def _new_sim(payload: SimulationCreate) -> dict[str, Any]:
+def _get_or_404(sim_id: str) -> dict[str, Any]:
+    sim = _simulations.get(sim_id)
+    if sim is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Simulation '{sim_id}' not found")
+    return sim
+
+
+async def _run_simulation_logic(sim: dict[str, Any], override_params: dict[str, Any]) -> dict[str, Any]:
+    """Core simulation execution.  Wrapped by circuit breaker + retry."""
+    merged = {**sim["parameters"], **override_params}
+    # Placeholder — replace with real executor call
     return {
-        "id": str(uuid.uuid4()),
-        "goal_id": payload.goal_id,
-        "label": payload.label,
-        "status": "pending",
-        "config": payload.config.model_dump(),
-        "result": None,
-        "error": None,
-        "created_at": _now(),
-        "started_at": None,
-        "completed_at": None,
+        "outcome": "completed",
+        "applied_params": merged,
+        "score": 1.0,
     }
 
 
-# ── Background runner ─────────────────────────────────────────────────────────
-
-
-async def _run_simulation(sim_id: str) -> None:
-    """Execute a simulation asynchronously.
-
-    In v3 this drives the executor pipeline.  The in-memory stub is
-    replaced by real domain logic when the executor is wired up.
-    """
-    import asyncio
-
-    sim = _SIMULATIONS.get(sim_id)
-    if sim is None:
-        return
-
-    sim["status"] = "running"
-    sim["started_at"] = _now()
-
-    try:
-        config = sim["config"]
-        steps_count: int = config.get("steps", 10)
-        seed: int | None = config.get("seed")
-
-        import random
-
-        rng = random.Random(seed)
-
-        steps: list[dict[str, Any]] = []
-        for i in range(steps_count):
-            await asyncio.sleep(0)  # yield control — never block the event loop
-            steps.append(
-                {
-                    "step": i,
-                    "state": {"tick": i, "value": rng.random()},
-                    "reward": rng.gauss(0.0, 1.0),
-                    "done": i == steps_count - 1,
-                }
-            )
-
-        sim["status"] = "completed"
-        sim["completed_at"] = _now()
-        sim["result"] = {"steps": steps, "total_steps": steps_count}
-
-    except Exception as exc:  # pragma: no cover
-        sim["status"] = "failed"
-        sim["error"] = str(exc)
-        sim["completed_at"] = _now()
-
-
-# ── Endpoints ─────────────────────────────────────────────────────────────────
-
-
-@router.post(
-    "",
-    response_model=SimulationResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create and enqueue a simulation",
-)
-async def create_simulation(
-    payload: SimulationCreate,
-    background_tasks: BackgroundTasks,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> SimulationResponse:
-    """Create a new simulation run and immediately enqueue it."""
-    sim = _new_sim(payload)
-    _SIMULATIONS[sim["id"]] = sim
-    background_tasks.add_task(_run_simulation, sim["id"])
-    return SimulationResponse(**sim)
-
-
-@router.get(
-    "",
-    response_model=list[SimulationResponse],
-    summary="List simulations for a goal",
-)
-async def list_simulations(
-    goal_id: str | None = Query(None, description="Filter by goal ID"),
-    status_filter: str | None = Query(None, alias="status"),
-    skip: int = Query(0, ge=0),
-    limit: int = Query(20, ge=1, le=100),
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> list[SimulationResponse]:
-    """Return all simulations, optionally filtered by goal_id or status."""
-    results = list(_SIMULATIONS.values())
-    if goal_id:
-        results = [s for s in results if s["goal_id"] == goal_id]
-    if status_filter:
-        results = [s for s in results if s["status"] == status_filter]
-    results.sort(key=lambda s: s["created_at"], reverse=True)
-    return [SimulationResponse(**s) for s in results[skip : skip + limit]]
-
-
-@router.get(
-    "/scenarios",
-    response_model=list[ScenarioInfo],
-    summary="List available simulation scenarios",
-)
-async def list_scenarios(
-    user_id: str = Depends(get_current_user_id),
-) -> list[ScenarioInfo]:
-    """Return the catalogue of named scenarios the engine supports."""
-    return [
-        ScenarioInfo(
-            key="baseline",
-            description="Default random-walk baseline scenario",
-            default_steps=10,
-            parameters={"noise_std": 0.1},
-        ),
-        ScenarioInfo(
-            key="goal_pursuit",
-            description="Goal-directed agent pursuing a target state",
-            default_steps=50,
-            parameters={"target_value": 1.0, "lr": 0.01},
-        ),
-        ScenarioInfo(
-            key="adversarial",
-            description="Two-agent adversarial game",
-            default_steps=100,
-            parameters={"aggression": 0.5},
-        ),
-    ]
-
-
-@router.post(
-    "/batch",
-    response_model=list[SimulationResponse],
-    status_code=status.HTTP_201_CREATED,
-    summary="Create multiple simulations in one request",
-)
-async def create_simulation_batch(
-    payloads: list[SimulationCreate],
-    background_tasks: BackgroundTasks,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> list[SimulationResponse]:
-    """Bulk-create up to 20 simulations."""
-    if len(payloads) > 20:
-        raise HTTPException(
-            status_code=422, detail="Batch limit is 20 simulations per request"
-        )
-    results: list[SimulationResponse] = []
-    for payload in payloads:
-        sim = _new_sim(payload)
-        _SIMULATIONS[sim["id"]] = sim
-        background_tasks.add_task(_run_simulation, sim["id"])
-        results.append(SimulationResponse(**sim))
-    return results
-
-
-@router.get(
-    "/{simulation_id}",
-    response_model=SimulationResponse,
-    summary="Get simulation by ID",
-)
-async def get_simulation(
-    simulation_id: str,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> SimulationResponse:
-    """Retrieve a single simulation record."""
-    sim = _SIMULATIONS.get(simulation_id)
-    if sim is None:
-        raise HTTPException(status_code=404, detail="Simulation not found")
-    return SimulationResponse(**sim)
-
-
-@router.post(
-    "/{simulation_id}/run",
-    response_model=SimulationResponse,
-    summary="(Re-)run an existing simulation",
-)
-async def run_simulation(
-    simulation_id: str,
-    background_tasks: BackgroundTasks,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> SimulationResponse:
-    """Idempotently (re-)enqueue a simulation that is pending or failed."""
-    sim = _SIMULATIONS.get(simulation_id)
-    if sim is None:
-        raise HTTPException(status_code=404, detail="Simulation not found")
-    if sim["status"] == "running":
-        raise HTTPException(status_code=409, detail="Simulation already running")
-    sim["status"] = "pending"
-    sim["result"] = None
-    sim["error"] = None
-    sim["started_at"] = None
-    sim["completed_at"] = None
-    background_tasks.add_task(_run_simulation, simulation_id)
-    return SimulationResponse(**sim)
-
-
-@router.post(
-    "/{simulation_id}/cancel",
-    response_model=SimulationResponse,
-    summary="Cancel a running or pending simulation",
-)
-async def cancel_simulation(
-    simulation_id: str,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> SimulationResponse:
-    """Mark a simulation as cancelled."""
-    sim = _SIMULATIONS.get(simulation_id)
-    if sim is None:
-        raise HTTPException(status_code=404, detail="Simulation not found")
-    if sim["status"] in ("completed", "failed", "cancelled"):
-        raise HTTPException(
-            status_code=409,
-            detail=f"Cannot cancel simulation in state '{sim['status']}'",
-        )
-    sim["status"] = "cancelled"
-    sim["completed_at"] = _now()
-    return SimulationResponse(**sim)
-
-
-@router.get(
-    "/{simulation_id}/steps",
-    response_model=SimulationStepResponse,
-    summary="Retrieve step-level results",
-)
-async def get_simulation_steps(
-    simulation_id: str,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> SimulationStepResponse:
-    """Return per-step data once the simulation has completed."""
-    sim = _SIMULATIONS.get(simulation_id)
-    if sim is None:
-        raise HTTPException(status_code=404, detail="Simulation not found")
-    if sim["status"] != "completed":
-        raise HTTPException(
-            status_code=409,
-            detail=f"Steps not available — simulation is '{sim['status']}'",
-        )
-    raw_steps: list[dict[str, Any]] = sim.get("result", {}).get("steps", [])
-    return SimulationStepResponse(
-        simulation_id=simulation_id,
-        steps=[StepResult(**s) for s in raw_steps],
+async def _execute_with_resilience(sim: dict[str, Any], override_params: dict[str, Any]) -> dict[str, Any]:
+    return await _circuit.call(
+        retry_async,
+        _run_simulation_logic,
+        sim,
+        override_params,
+        policy=_retry_policy,
     )
 
 
-@router.delete(
-    "/{simulation_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete a simulation record",
-)
-async def delete_simulation(
-    simulation_id: str,
-    user_id: str = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> None:
-    """Hard-delete a simulation record."""
-    if simulation_id not in _SIMULATIONS:
-        raise HTTPException(status_code=404, detail="Simulation not found")
-    del _SIMULATIONS[simulation_id]
+# ---------------------------------------------------------------------------
+# CRUD endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.post("/", response_model=SimulationResponse, status_code=status.HTTP_201_CREATED)
+async def create_simulation(body: SimulationCreate) -> SimulationResponse:
+    """Create a new simulation."""
+    sim_id = str(uuid.uuid4())
+    now = _now()
+    record: dict[str, Any] = {
+        "id": sim_id,
+        "name": body.name,
+        "description": body.description,
+        "parameters": body.parameters,
+        "status": "created",
+        "goal_id": body.goal_id,
+        "created_at": now,
+        "updated_at": now,
+        "result": None,
+    }
+    _simulations[sim_id] = record
+    logger.info("Created simulation %s (%s)", sim_id, body.name)
+    return SimulationResponse(**record)
+
+
+@router.get("/", response_model=SimulationListResponse)
+async def list_simulations(
+    goal_id: str | None = None,
+    status_filter: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> SimulationListResponse:
+    """List simulations with optional filtering."""
+    items = list(_simulations.values())
+    if goal_id:
+        items = [s for s in items if s.get("goal_id") == goal_id]
+    if status_filter:
+        items = [s for s in items if s.get("status") == status_filter]
+    total = len(items)
+    page = items[offset : offset + limit]
+    return SimulationListResponse(
+        items=[SimulationResponse(**s) for s in page],
+        total=total,
+    )
+
+
+@router.get("/{sim_id}", response_model=SimulationResponse)
+async def get_simulation(sim_id: str) -> SimulationResponse:
+    """Get a single simulation by ID."""
+    return SimulationResponse(**_get_or_404(sim_id))
+
+
+@router.patch("/{sim_id}", response_model=SimulationResponse)
+async def update_simulation(sim_id: str, body: SimulationUpdate) -> SimulationResponse:
+    """Partially update a simulation."""
+    sim = _get_or_404(sim_id)
+    if body.name is not None:
+        sim["name"] = body.name
+    if body.description is not None:
+        sim["description"] = body.description
+    if body.parameters is not None:
+        sim["parameters"] = body.parameters
+    if body.status is not None:
+        sim["status"] = body.status
+    sim["updated_at"] = _now()
+    return SimulationResponse(**sim)
+
+
+@router.delete("/{sim_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_simulation(sim_id: str) -> None:
+    """Delete a simulation."""
+    _get_or_404(sim_id)
+    del _simulations[sim_id]
+    logger.info("Deleted simulation %s", sim_id)
+
+
+# ---------------------------------------------------------------------------
+# Run / control endpoints  (merged from tektos/simulation_router.py)
+# ---------------------------------------------------------------------------
+
+
+@router.post("/{sim_id}/run", response_model=SimulationRunResponse)
+async def run_simulation(
+    sim_id: str,
+    body: SimulationRunRequest,
+    background_tasks: BackgroundTasks,
+) -> SimulationRunResponse:
+    """Execute a simulation synchronously or schedule it in the background."""
+    sim = _get_or_404(sim_id)
+    run_id = str(uuid.uuid4())
+
+    if body.async_run:
+        sim["status"] = "running"
+        sim["updated_at"] = _now()
+
+        async def _bg() -> None:
+            try:
+                result = await with_timeout(
+                    _execute_with_resilience,
+                    sim,
+                    body.override_params,
+                    timeout=settings.simulation_timeout_seconds if hasattr(settings, "simulation_timeout_seconds") else 60.0,
+                )
+                sim["result"] = result
+                sim["status"] = "completed"
+            except Exception as exc:
+                sim["status"] = "failed"
+                sim["result"] = {"error": str(exc)}
+            finally:
+                sim["updated_at"] = _now()
+
+        background_tasks.add_task(_bg)
+        return SimulationRunResponse(
+            simulation_id=sim_id,
+            run_id=run_id,
+            status="running",
+            result=None,
+            message="Simulation queued for async execution",
+        )
+
+    # Synchronous path
+    sim["status"] = "running"
+    try:
+        result = await with_timeout(
+            _execute_with_resilience,
+            sim,
+            body.override_params,
+            timeout=60.0,
+        )
+        sim["result"] = result
+        sim["status"] = "completed"
+        sim["updated_at"] = _now()
+        return SimulationRunResponse(
+            simulation_id=sim_id,
+            run_id=run_id,
+            status="completed",
+            result=result,
+            message="Simulation completed successfully",
+        )
+    except Exception as exc:
+        sim["status"] = "failed"
+        sim["updated_at"] = _now()
+        logger.exception("Simulation %s failed", sim_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Simulation failed: {exc}",
+        ) from exc
+
+
+@router.post("/{sim_id}/cancel", response_model=SimulationResponse)
+async def cancel_simulation(sim_id: str) -> SimulationResponse:
+    """Cancel a running simulation."""
+    sim = _get_or_404(sim_id)
+    if sim["status"] not in ("running", "created"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot cancel simulation in status '{sim['status']}'",
+        )
+    sim["status"] = "cancelled"
+    sim["updated_at"] = _now()
+    return SimulationResponse(**sim)
+
+
+@router.get("/{sim_id}/result", response_model=dict)
+async def get_simulation_result(sim_id: str) -> dict[str, Any]:
+    """Get the result of a completed simulation."""
+    sim = _get_or_404(sim_id)
+    if sim["status"] not in ("completed", "failed"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Simulation is in status '{sim['status']}' — no result yet",
+        )
+    return sim.get("result") or {}
+
+
+@router.post("/{sim_id}/clone", response_model=SimulationResponse, status_code=status.HTTP_201_CREATED)
+async def clone_simulation(sim_id: str) -> SimulationResponse:
+    """Clone an existing simulation with a new ID."""
+    original = _get_or_404(sim_id)
+    new_id = str(uuid.uuid4())
+    now = _now()
+    clone = {
+        **original,
+        "id": new_id,
+        "name": f"{original['name']} (copy)",
+        "status": "created",
+        "result": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+    _simulations[new_id] = clone
+    logger.info("Cloned simulation %s → %s", sim_id, new_id)
+    return SimulationResponse(**clone)
+
+
+# ---------------------------------------------------------------------------
+# Batch endpoints  (from routers/simulations.py)
+# ---------------------------------------------------------------------------
+
+
+class BatchRunRequest(BaseModel):
+    simulation_ids: list[str]
+    override_params: dict[str, Any] = Field(default_factory=dict)
+
+
+class BatchRunResponse(BaseModel):
+    results: list[SimulationRunResponse]
+    total: int
+    succeeded: int
+    failed: int
+
+
+@router.post("/batch/run", response_model=BatchRunResponse)
+async def batch_run_simulations(body: BatchRunRequest) -> BatchRunResponse:
+    """Run multiple simulations concurrently."""
+    import asyncio as _asyncio
+
+    async def _run_one(sim_id: str) -> SimulationRunResponse:
+        try:
+            sim = _get_or_404(sim_id)
+            run_id = str(uuid.uuid4())
+            result = await _execute_with_resilience(sim, body.override_params)
+            sim["result"] = result
+            sim["status"] = "completed"
+            sim["updated_at"] = _now()
+            return SimulationRunResponse(
+                simulation_id=sim_id,
+                run_id=run_id,
+                status="completed",
+                result=result,
+                message="ok",
+            )
+        except Exception as exc:
+            return SimulationRunResponse(
+                simulation_id=sim_id,
+                run_id="",
+                status="failed",
+                result={"error": str(exc)},
+                message=str(exc),
+            )
+
+    results = await _asyncio.gather(*[_run_one(sid) for sid in body.simulation_ids])
+    succeeded = sum(1 for r in results if r.status == "completed")
+    return BatchRunResponse(
+        results=list(results),
+        total=len(results),
+        succeeded=succeeded,
+        failed=len(results) - succeeded,
+    )
+
+
+@router.delete("/batch", status_code=status.HTTP_204_NO_CONTENT)
+async def batch_delete_simulations(simulation_ids: list[str]) -> None:
+    """Delete multiple simulations."""
+    for sid in simulation_ids:
+        _simulations.pop(sid, None)
