@@ -42,17 +42,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ---------------------------------------------------------------------------
-# Helper: jq-free JSON field extractor (same as configure.sh)
+# Helper: reliable JSON field extractor via python3
+# (python3 is guaranteed on Ubuntu 22.04+; avoids grep/sed MAC-address bugs)
 # ---------------------------------------------------------------------------
-json_get() {
-  local key="$1"
-  local json="$2"
-  echo "$json" \
-    | grep -o "\"${key}\"[[:space:]]*:[[:space:]]*[^,}]*" \
-    | head -n1 \
-    | sed 's/.*:[[:space:]]*//' \
-    | tr -d '"' \
-    | tr -d ' \t\r\n'
+json_get_str() {
+  local key="$1" json="$2"
+  printf '%s' "$json" | python3 -c \
+    "import sys,json; d=json.load(sys.stdin); print(d.get('${key}','unknown'),end='')"
 }
 
 # ===========================================================================
@@ -61,7 +57,6 @@ json_get() {
 if [ "$FLAG_SKIP_SYS" = false ]; then
   info "Installing system packages..."
 
-  # Add Podman 5.x from the kubic OBS repo (Ubuntu 22.04 only)
   UBUNTU_CODENAME=$(lsb_release -cs 2>/dev/null || echo "")
   if [ "$UBUNTU_CODENAME" = "jammy" ]; then
     KUBIC_REPO="https://download.opensuse.org/repositories/home:/alvistack/xUbuntu_22.04/Release.key"
@@ -78,19 +73,9 @@ if [ "$FLAG_SKIP_SYS" = false ]; then
 
   sudo apt-get update -qq
   sudo apt-get install -y --no-install-recommends \
-    podman \
-    podman-compose \
-    uidmap \
-    slirp4netns \
-    fuse-overlayfs \
-    python3.12 \
-    python3.12-venv \
-    python3.12-dev \
-    bluez \
-    bluetooth \
-    curl \
-    openssl \
-    git
+    podman podman-compose uidmap slirp4netns fuse-overlayfs \
+    python3.12 python3.12-venv python3.12-dev \
+    bluez bluetooth curl openssl git
   info "System packages installed."
 else
   warn "--skip-system-packages: skipping apt-get steps."
@@ -102,7 +87,6 @@ fi
 if ! command -v uv &>/dev/null; then
   info "Installing uv (Astral)..."
   curl -LsSf https://astral.sh/uv/install.sh | sh
-  # Make uv available in the current shell session
   export PATH="$HOME/.cargo/bin:$PATH"
   info "uv installed: $(uv --version)"
 else
@@ -114,19 +98,18 @@ fi
 # ===========================================================================
 info "Running hardware detection..."
 HW_PROFILE=$("$SCRIPT_DIR/detect_hardware.sh")
-echo "$HW_PROFILE" | python3 -m json.tool > /dev/null 2>&1 \
+printf '%s' "$HW_PROFILE" | python3 -m json.tool > /dev/null 2>&1 \
   && info "Hardware probe succeeded." \
   || warn "Hardware probe output may be malformed; proceeding anyway."
 
 info "Generating .env from hardware profile..."
-# Write the profile to a temp file so configure.sh can consume it
 HW_PROFILE_TMP=$(mktemp /tmp/rigpa-hw-profile.XXXXXX.json)
 trap 'rm -f "$HW_PROFILE_TMP"' EXIT
-echo "$HW_PROFILE" > "$HW_PROFILE_TMP"
+printf '%s' "$HW_PROFILE" > "$HW_PROFILE_TMP"
 
 "$SCRIPT_DIR/configure.sh" --profile "$HW_PROFILE_TMP"
 
-GPU_VENDOR=$(json_get 'gpu_vendor' "$HW_PROFILE")
+GPU_VENDOR=$(json_get_str 'gpu_vendor' "$HW_PROFILE")
 
 # ===========================================================================
 # STEP 4 — NVIDIA CDI (conditional)
@@ -148,10 +131,8 @@ if [ "$GPU_VENDOR" = "nvidia" ]; then
   info "Generating CDI spec..."
   sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml 2>/dev/null || \
     warn "nvidia-ctk cdi generate failed — GPU may not be available inside containers."
-
   sudo nvidia-ctk runtime configure --runtime=crun 2>/dev/null || true
 
-  # Add current user to video group (idempotent)
   if ! groups | grep -qw video; then
     sudo usermod -aG video "$USER"
     warn "Added $USER to 'video' group — log out and back in for group to take effect."
@@ -180,19 +161,39 @@ fi
 # ===========================================================================
 # STEP 6 — Database migrations
 # ===========================================================================
+# compose.dev.yml uses static dev credentials (not the generated .env ones).
+# We export a DATABASE_URL override so alembic connects to the dev container.
+#
+#   User:     rigpa          (POSTGRES_USER in compose.dev.yml)
+#   Password: rigpa-dev      (POSTGRES_PASSWORD in compose.dev.yml)
+#   DB:       rigpa          (POSTGRES_DB in compose.dev.yml)
+#
 info "Running database migrations..."
 pushd "$REPO_ROOT" > /dev/null
 
-# Start only postgres; wait for it to be healthy
 podman-compose -f compose.dev.yml up -d postgres
-info "Waiting 8 s for PostgreSQL to initialise..."
-sleep 8
+
+info "Waiting for PostgreSQL to be ready (up to 30 s)..."
+for i in $(seq 1 30); do
+  if podman exec rigpa-postgres-dev \
+       pg_isready -U rigpa -d rigpa -q 2>/dev/null; then
+    info "PostgreSQL is ready (${i}s)."
+    break
+  fi
+  sleep 1
+  if [ "$i" -eq 30 ]; then
+    err "PostgreSQL did not become ready in 30 s — aborting migrations."
+    podman-compose -f compose.dev.yml down
+    exit 1
+  fi
+done
 
 pushd "$REPO_ROOT/backend" > /dev/null
+export DATABASE_URL="postgresql+asyncpg://rigpa:rigpa-dev@127.0.0.1:5432/rigpa"
 uv run alembic upgrade head
+unset DATABASE_URL
 popd > /dev/null
 
-# Tear down the temporary postgres container
 podman-compose -f compose.dev.yml down
 popd > /dev/null
 info "Migrations complete."
@@ -205,7 +206,6 @@ QUADLET_SRC="$REPO_ROOT/infra/quadlet"
 QUADLET_DEST="$HOME/.config/containers/systemd"
 mkdir -p "$QUADLET_DEST"
 
-# Copy every Quadlet file (*.container, *.network, *.volume, *.target)
 for f in "$QUADLET_SRC"/*.container \
          "$QUADLET_SRC"/*.network   \
          "$QUADLET_SRC"/*.volume    \
@@ -219,7 +219,6 @@ done
 systemctl --user daemon-reload
 info "systemd user daemon reloaded."
 
-# Enable linger so units survive user logout
 if command -v loginctl &>/dev/null; then
   loginctl enable-linger "$USER" 2>/dev/null || true
   info "loginctl linger enabled for $USER."
@@ -235,7 +234,6 @@ else
   info "Ollama already installed: $(ollama --version 2>/dev/null || echo 'unknown version')"
 fi
 
-# Install the Ollama systemd user service
 OLLAMA_SERVICE_SRC="$REPO_ROOT/infra/quadlet/ollama.service"
 OLLAMA_SYSTEMD_DIR="$HOME/.config/systemd/user"
 mkdir -p "$OLLAMA_SYSTEMD_DIR"
@@ -249,10 +247,9 @@ else
   warn "infra/quadlet/ollama.service not found — skipping Ollama service install."
 fi
 
-# Pull the model selected by configure.sh
 if [ -f "$REPO_ROOT/.env" ]; then
-  # shellcheck disable=SC1090
   set -a
+  # shellcheck disable=SC1090
   source "$REPO_ROOT/.env"
   set +a
   OLLAMA_MODEL="${OLLAMA_DEFAULT_MODEL:-phi3:mini}"
@@ -273,8 +270,7 @@ if [ ! -f "$LSL_CFG" ]; then
     cp "$LSL_TEMPLATE" "$LSL_CFG"
     info "lsl_api.cfg created from template."
   else
-    warn "Neither lsl_api.cfg nor lsl_api.cfg.template found." \
-      "LSL multicast may not work in rootless containers."
+    warn "Neither lsl_api.cfg nor lsl_api.cfg.template found — LSL multicast may not work."
   fi
 else
   info "lsl_api.cfg already present — no change."
