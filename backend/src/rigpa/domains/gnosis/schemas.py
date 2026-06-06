@@ -36,3 +36,7 @@ class ResearchJobResponse(BaseModel):
     error_message: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+# Aliases used by pipeline.py and any other internal references
+ResearchJob = ResearchJobResponse

@@ -5,10 +5,9 @@ Merges tektos/gitnexus.py and tektos/git_ops.py.
 from __future__ import annotations
 
 import asyncio
-import logging
-import os
-import shlex
+import re
 from pathlib import Path
+import logging
 
 from rigpa.core.config import settings
 from rigpa.domains.integrations.schemas import (
@@ -23,9 +22,8 @@ logger = logging.getLogger(__name__)
 
 async def _git(*args: str, cwd: str | None = None) -> str:
     """Run a git sub-command and return stdout."""
-    cmd = ["git", *args]
     proc = await asyncio.create_subprocess_exec(
-        *cmd,
+        "git", *args,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd=cwd,
@@ -35,6 +33,47 @@ async def _git(*args: str, cwd: str | None = None) -> str:
         raise RuntimeError(f"git {' '.join(args)} failed: {stderr.decode().strip()}")
     return stdout.decode().strip()
 
+
+class GitHubNexus:
+    """Class interface for git/GitHub operations."""
+
+    async def clone_repo(self, url: str, dest: str | None = None, branch: str = "main", depth: int = 1) -> str:
+        req = GitCloneRequest(url=url, branch=branch, depth=depth)
+        result = await clone_repo(req)
+        return result.path
+
+    async def commit_and_push(
+        self,
+        repo_path: str,
+        message: str,
+        files: list[str] | None = None,
+        branch: str | None = None,
+        push: bool = True,
+        remote: str = "origin",
+    ) -> str:
+        req = GitCommitRequest(
+            repo_path=repo_path,
+            message=message,
+            files=files or [],
+            branch=branch,
+            push=push,
+            remote=remote,
+        )
+        return await commit_and_push(req)
+
+    async def create_branch(self, repo_path: str, branch_name: str, base: str = "HEAD") -> str:
+        return await create_branch(repo_path, branch_name, base)
+
+    async def diff(self, repo_path: str, base: str = "HEAD", head: str = "") -> GitDiffResponse:
+        return await diff(repo_path, base, head)
+
+    async def worktree_create(self, repo_path: str, worktree_path: str, branch: str) -> str:
+        return await worktree_create(repo_path, worktree_path, branch)
+
+
+# ---------------------------------------------------------------------------
+# Module-level function implementations (used by the class above)
+# ---------------------------------------------------------------------------
 
 async def clone_repo(req: GitCloneRequest) -> GitCloneResponse:
     repo_name = req.url.rstrip("/").split("/")[-1].removesuffix(".git")
@@ -74,8 +113,6 @@ async def diff(repo_path: str, base: str = "HEAD", head: str = "") -> GitDiffRes
         diff_args.append(head)
     diff_text = await _git(*diff_args, cwd=repo_path)
 
-    # Parse stats line: "N files changed, X insertions(+), Y deletions(-)"
-    import re
     files = int(m.group(1)) if (m := re.search(r"(\d+) file", stat)) else 0
     insertions = int(m.group(1)) if (m := re.search(r"(\d+) insertion", stat)) else 0
     deletions = int(m.group(1)) if (m := re.search(r"(\d+) deletion", stat)) else 0
