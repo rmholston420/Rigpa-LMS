@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 import httpx
@@ -42,7 +41,7 @@ async def _decompose(question: str) -> List[str]:
     try:
         start = raw.index("[")
         end = raw.rindex("]") + 1
-        return json.loads(raw[start:end])
+        return json.loads(raw[start:end])  # type: ignore[no-any-return]
     except Exception:
         return [question]
 
@@ -56,7 +55,7 @@ async def _search_one(sub_q: str) -> List[Dict[str, Any]]:
                 params={"q": sub_q, "format": "json", "num_results": 3},
             )
             r.raise_for_status()
-            return r.json().get("results", [])
+            return r.json().get("results", [])  # type: ignore[no-any-return]
     except Exception as exc:
         log.warning("gnosis_search_failed", sub_q=sub_q, error=str(exc))
         return []
@@ -73,7 +72,7 @@ async def _synthesize(question: str, search_results: List[Dict[str, Any]]) -> st
         f"Given the following research snippets, write a comprehensive synthesis "
         f"answering: {question}\n\nSnippets:\n{snippets}"
     )
-    return await client.generate(prompt=prompt, model=settings.ollama_default_model)
+    return await client.generate(prompt=prompt, model=settings.ollama_default_model)  # type: ignore[no-any-return]
 
 
 async def _verify(synthesis: str, user_id: str) -> List[str]:

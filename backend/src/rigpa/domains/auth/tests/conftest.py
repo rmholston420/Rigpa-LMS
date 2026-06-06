@@ -3,18 +3,14 @@ backend/src/rigpa/domains/auth/tests/conftest.py
 ────────────────────────────────────────────────
 Shared async pytest fixtures for the auth domain.
 All tests run against SQLite in-memory via aiosqlite.
-
-Notes:
-- All email addresses use @example.com — pydantic email-validator rejects
-  reserved/special-use TLDs like .local and .test.
-- existing_user is inserted via the same engine that http_client uses so
-  both see the same in-memory database.
 """
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from rigpa.db.base import Base
 from rigpa.domains.auth.models import User
@@ -24,7 +20,7 @@ SQLITE_URL = "sqlite+aiosqlite:///:memory:"
 
 
 @pytest.fixture(scope="function")
-async def db_engine():
+async def db_engine() -> AsyncGenerator[AsyncEngine, None]:
     """Fresh SQLite in-memory engine per test function."""
     engine = create_async_engine(
         SQLITE_URL,
@@ -40,7 +36,7 @@ async def db_engine():
 
 
 @pytest.fixture(scope="function")
-async def db_session(db_engine) -> AsyncSession:
+async def db_session(db_engine: AsyncEngine) -> AsyncGenerator[AsyncSession, None]:
     """Async session bound to the in-memory SQLite engine."""
     factory = async_sessionmaker(
         bind=db_engine,
@@ -54,10 +50,9 @@ async def db_session(db_engine) -> AsyncSession:
 
 
 @pytest.fixture(scope="function")
-async def http_client(db_engine):
+async def http_client(db_engine: AsyncEngine) -> AsyncGenerator[AsyncClient, None]:
     """
     HTTPX AsyncClient wired to the FastAPI app with the SQLite DB overridden.
-    Uses the same db_engine as existing_user so inserts are visible to the app.
     """
     from rigpa.main import create_app
     from rigpa.core.database import get_session
@@ -72,7 +67,7 @@ async def http_client(db_engine):
         autocommit=False,
     )
 
-    async def override_get_session():
+    async def override_get_session() -> AsyncGenerator[AsyncSession, None]:
         async with factory() as session:
             try:
                 yield session
@@ -92,12 +87,9 @@ async def http_client(db_engine):
 
 
 @pytest.fixture(scope="function")
-async def existing_user(db_engine) -> User:
+async def existing_user(db_engine: AsyncEngine) -> User:
     """
     A pre-existing active user inserted directly into the DB.
-    Uses db_engine (not db_session) so it is committed and visible to
-    the http_client fixture which shares the same engine.
-
     Email uses @example.com — pydantic rejects .test/.local TLDs.
     """
     factory = async_sessionmaker(
@@ -120,7 +112,9 @@ async def existing_user(db_engine) -> User:
 
 
 @pytest.fixture(scope="function")
-async def auth_headers(http_client, existing_user) -> dict[str, str]:
+async def auth_headers(
+    http_client: AsyncClient, existing_user: User
+) -> dict[str, str]:
     """Bearer token headers for the existing_user fixture."""
     resp = await http_client.post(
         "/api/v1/auth/login",

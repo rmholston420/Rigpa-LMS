@@ -4,6 +4,7 @@ rigpa.domains.gnosis.schemas — Pydantic v2 models for the Gnosis research pipe
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass, field as dc_field
 from datetime import datetime
 from enum import Enum
 from typing import Any
@@ -38,5 +39,15 @@ class ResearchJobResponse(BaseModel):
     updated_at: datetime
 
 
-# Aliases used by pipeline.py and any other internal references
-ResearchJob = ResearchJobResponse
+@dataclass
+class ResearchJob:
+    """Internal mutable pipeline job state — not the API response schema."""
+
+    id: str
+    user_id: str
+    question: str
+    status: ResearchStatus = ResearchStatus.pending
+    sub_questions: list[str] = dc_field(default_factory=list)
+    synthesis: str = ""
+    verified_claims: list[str] = dc_field(default_factory=list)
+    error: str = ""

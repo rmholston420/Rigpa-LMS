@@ -35,33 +35,13 @@ async def readiness(request: Request) -> JSONResponse:
     Readiness probe — checks all critical dependencies.
 
     Returns 200 if all checks pass, 503 if any check fails.
-    Body example::
-
-        {
-            "status": "ok",
-            "checks": {
-                "database": true,
-                "redis": true,
-                "plugins": {
-                    "neurolink": {
-                        "status": "ok",
-                        "hardware_connected": true,
-                        "adapter": "MockAdapter"
-                    }
-                }
-            }
-        }
     """
     db_ok = await check_db_health()
     redis_ok = await check_redis_health()
 
-    # Collect plugin health from the PluginRegistry stored on app.state.
-    # plugin.health_check() returns a dict — store it verbatim so the
-    # full plugin status is visible.  A plugin is considered healthy when
-    # its dict contains {"status": "ok"} or when it returns True.
     from rigpa.plugins.registry import PluginRegistry  # avoid circular at module level
 
-    registry: PluginRegistry = getattr(request.app.state, "plugin_registry", None)
+    registry: PluginRegistry | None = getattr(request.app.state, "plugin_registry", None)
     plugin_details: dict[str, object] = {}
     plugins_ok: bool = True
 
@@ -70,7 +50,6 @@ async def readiness(request: Request) -> JSONResponse:
             try:
                 result = await plugin.health_check()
                 plugin_details[plugin.name] = result
-                # A plugin is healthy if its status field is "ok" (or result is True)
                 if isinstance(result, dict):
                     if result.get("status") not in ("ok", "degraded"):
                         plugins_ok = False

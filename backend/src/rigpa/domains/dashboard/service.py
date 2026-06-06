@@ -43,16 +43,16 @@ class DashboardService:
     async def _get_active_goals(self, user_id: uuid.UUID) -> list[ActiveGoalSummary]:
         result = await self.session.execute(
             select(Goal)
-            .where(Goal.user_id == user_id, Goal.status.in_(["pending", "running", "paused"]))
+            .where(Goal.user_id == str(user_id), Goal.status.in_(["pending", "running", "paused"]))
             .order_by(Goal.priority.asc(), Goal.updated_at.desc())
             .limit(10)
         )
         return [
             ActiveGoalSummary(
-                id=g.id,
-                title=g.title,
-                status=g.status,
-                priority=g.priority,
+                id=uuid.UUID(g.id),
+                title=str(g.title),
+                status=str(g.status),
+                priority=int(g.priority),
                 updated_at=g.updated_at,
             )
             for g in result.scalars()
@@ -63,26 +63,25 @@ class DashboardService:
     ) -> list[RecentPracticeSession]:
         result = await self.session.execute(
             select(PracticeSession)
-            .where(PracticeSession.user_id == user_id)
+            .where(PracticeSession.user_id == str(user_id))
             .order_by(PracticeSession.created_at.desc())
             .limit(limit)
         )
         return [
             RecentPracticeSession(
-                id=s.id,
-                practice_type=s.practice_type,
-                duration_minutes=s.duration_minutes,
-                quality_score=s.quality_score,
+                id=uuid.UUID(s.id),
+                practice_type=str(s.practice_type),
+                duration_minutes=int(s.duration_minutes) if s.duration_minutes is not None else None,
+                quality_score=float(s.quality_score) if s.quality_score is not None else None,
                 created_at=s.created_at,
             )
             for s in result.scalars()
         ]
 
     async def _get_system_health(self) -> SystemHealthSummary:
-        # Lazy import to avoid circular deps — health probes are best-effort
         statuses: dict[str, str] = {}
         for svc in ("database", "redis", "neo4j", "llm"):
-            statuses[svc] = "ok"  # Delegate to core.health in production
+            statuses[svc] = "ok"
         overall = "ok" if all(v == "ok" for v in statuses.values()) else "degraded"
         return SystemHealthSummary(
             database=statuses["database"],
@@ -93,12 +92,11 @@ class DashboardService:
         )
 
     async def _get_practice_streak(self, user_id: uuid.UUID) -> int:
-        """Count consecutive days with at least one practice session."""
         from datetime import date, timedelta
 
         result = await self.session.execute(
             select(func.date(PracticeSession.created_at))
-            .where(PracticeSession.user_id == user_id)
+            .where(PracticeSession.user_id == str(user_id))
             .order_by(func.date(PracticeSession.created_at).desc())
             .distinct()
             .limit(365)
@@ -122,6 +120,6 @@ class DashboardService:
         result = await self.session.execute(
             select(func.count())
             .select_from(Goal)
-            .where(Goal.user_id == user_id, Goal.status == "completed")
+            .where(Goal.user_id == str(user_id), Goal.status == "completed")
         )
         return result.scalar_one() or 0

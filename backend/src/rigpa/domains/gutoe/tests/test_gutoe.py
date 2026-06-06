@@ -28,7 +28,7 @@ def test_all_axiom_ids_unique() -> None:
 # ── Verifier tests ─────────────────────────────────────────────────────────────────
 
 class MockLLMClient:
-    async def generate(self, prompt: str) -> str:
+    async def generate(self, prompt: str, **kwargs: object) -> str:
         import json
         return json.dumps({
             "score": 0.85,
@@ -41,8 +41,6 @@ class MockLLMClient:
 
 @pytest.mark.asyncio
 async def test_verifier_with_mock_llm(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Patch the name as it exists inside the verifiers module (not in llm module)
-    # because verifiers.py uses `from rigpa.core.llm import get_llm_client`
     import rigpa.domains.gutoe.verifiers as verifiers_mod
     monkeypatch.setattr(verifiers_mod, "get_llm_client", lambda: MockLLMClient())
 

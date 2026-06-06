@@ -6,24 +6,22 @@ Import these into any domain router that needs authentication.
 """
 from __future__ import annotations
 
-import uuid
-
 from fastapi import Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rigpa.core.database import get_db
+from rigpa.core.database import get_session
 from rigpa.core.security import get_current_user_id
 from rigpa.domains.auth.models import User
-from rigpa.domains.auth.service import AuthService
 
 
 async def get_current_user(
     user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_session),
 ) -> User:
     """Resolve the JWT subject to a live User ORM object."""
-    svc = AuthService(db)
-    user = await svc.get_by_id(uuid.UUID(user_id))
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalars().first()
     if user is None or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rigpa.core.database import get_session
@@ -15,7 +15,10 @@ from rigpa.domains.admin import schemas, service
 router = APIRouter()
 
 
-async def _superuser(user_id: str = Depends(get_current_user_id), session: AsyncSession = Depends(get_session)) -> str:
+async def _superuser(
+    user_id: str = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> str:
     svc = service.AdminService(session)
     await svc.assert_superuser(user_id)
     return user_id
@@ -54,8 +57,9 @@ async def system_stats(
 @router.get("/flags", response_model=list[schemas.FeatureFlag])
 async def list_flags(
     user_id: str = Depends(_superuser),
+    session: AsyncSession = Depends(get_session),
 ) -> list[schemas.FeatureFlag]:
-    return service.AdminService.get_feature_flags()
+    return service.AdminService(session).list_feature_flags()
 
 
 @router.patch("/flags/{name}", response_model=schemas.FeatureFlag)
@@ -63,12 +67,20 @@ async def update_flag(
     name: str,
     payload: schemas.FeatureFlagUpdate,
     user_id: str = Depends(_superuser),
+    session: AsyncSession = Depends(get_session),
 ) -> schemas.FeatureFlag:
-    return service.AdminService.set_feature_flag(name, payload.enabled)
+    result = service.AdminService(session).update_feature_flag(name, payload)
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Feature flag {name!r} not found.",
+        )
+    return result
 
 
 @router.post("/cache/flush", status_code=204)
 async def flush_cache(
     user_id: str = Depends(_superuser),
+    session: AsyncSession = Depends(get_session),
 ) -> None:
-    await service.AdminService.flush_cache()
+    await service.AdminService(session).flush_cache()

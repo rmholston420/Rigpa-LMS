@@ -15,6 +15,7 @@ class Axiom:
     statement: str
     domain: str = "universal"
     weight: float = 1.0
+    is_immutable: bool = True
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
@@ -51,9 +52,19 @@ AXIOM_REGISTRY: dict[str, Axiom] = {
         domain="meta",
         weight=0.8,
     ),
+    "information": Axiom(
+        id="information",
+        name="Principle of Information",
+        statement="Information is the fundamental substrate of reality.",
+        domain="physics",
+        weight=0.75,
+    ),
 }
 
-# Private alias — tests reference _AXIOM_REGISTRY directly to inspect registry state
+# Flat list alias — tests reference AXIOMS directly
+AXIOMS: list[Axiom] = list(AXIOM_REGISTRY.values())
+
+# Private alias for legacy internal inspection
 _AXIOM_REGISTRY = AXIOM_REGISTRY
 
 
@@ -77,21 +88,20 @@ def list_axioms() -> list[Axiom]:
     return list(AXIOM_REGISTRY.values())
 
 
+def get_axioms_for_domain(domain: str) -> list[Axiom]:
+    """Return all axioms matching *domain* plus all universal/meta axioms."""
+    return [
+        a for a in AXIOM_REGISTRY.values()
+        if a.domain in (domain, "meta", "universal")
+    ]
+
+
 def register_axiom_set(
     axioms: dict[str, Axiom],
     *,
     overwrite: bool = False,
 ) -> None:
-    """Register a set of axioms into the global registry.
-
-    Args:
-        axioms:    Mapping of ``axiom_id -> Axiom`` to register.
-        overwrite: If ``False`` (default), raises ``ValueError`` when a key
-                   already exists.  Set ``True`` to silently replace.
-
-    Raises:
-        ValueError: If any key already exists and *overwrite* is ``False``.
-    """
+    """Register a set of axioms into the global registry."""
     conflicts = set(axioms) & set(AXIOM_REGISTRY)
     if conflicts and not overwrite:
         raise ValueError(
@@ -99,24 +109,28 @@ def register_axiom_set(
             f"{sorted(conflicts)}"
         )
     AXIOM_REGISTRY.update(axioms)
+    # Keep flat list in sync
+    AXIOMS.clear()
+    AXIOMS.extend(AXIOM_REGISTRY.values())
 
 
 def unregister_axiom(axiom_id: str) -> Axiom:
-    """Remove and return an axiom from the registry.
-
-    Raises:
-        KeyError: If *axiom_id* is not registered.
-    """
+    """Remove and return an axiom from the registry."""
     if axiom_id not in AXIOM_REGISTRY:
         raise KeyError(f"Cannot unregister unknown axiom: {axiom_id!r}")
-    return AXIOM_REGISTRY.pop(axiom_id)
+    axiom = AXIOM_REGISTRY.pop(axiom_id)
+    AXIOMS.clear()
+    AXIOMS.extend(AXIOM_REGISTRY.values())
+    return axiom
 
 
 __all__ = [
     "Axiom",
+    "AXIOMS",
     "AXIOM_REGISTRY",
     "_AXIOM_REGISTRY",
     "get_axiom",
+    "get_axioms_for_domain",
     "list_axioms",
     "register_axiom_set",
     "unregister_axiom",

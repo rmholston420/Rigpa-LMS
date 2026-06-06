@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -26,16 +26,30 @@ async def test_dashboard_service_returns_payload(mock_session: AsyncMock) -> Non
     user_id = uuid.uuid4()
     svc = DashboardService(mock_session)
 
-    # Patch internal methods to avoid DB
-    svc._get_active_goals = AsyncMock(return_value=[])
-    svc._get_recent_sessions = AsyncMock(return_value=[])
-    svc._get_system_health = AsyncMock(
-        return_value=SystemHealthSummary(
+    # Monkeypatch bound methods via setattr on the instance
+    async def _mock_goals(_uid: uuid.UUID) -> list[ActiveGoalSummary]:
+        return []
+
+    async def _mock_sessions(_uid: uuid.UUID, limit: int = 5) -> list[RecentPracticeSession]:
+        return []
+
+    async def _mock_health() -> SystemHealthSummary:
+        return SystemHealthSummary(
             database="ok", redis="ok", neo4j="ok", llm="ok", overall="ok"
         )
-    )
-    svc._get_practice_streak = AsyncMock(return_value=7)
-    svc._count_completed_goals = AsyncMock(return_value=42)
+
+    async def _mock_streak(_uid: uuid.UUID) -> int:
+        return 7
+
+    async def _mock_count(_uid: uuid.UUID) -> int:
+        return 42
+
+    import types
+    svc._get_active_goals = types.MethodType(_mock_goals, svc)  # type: ignore[method-assign]
+    svc._get_recent_sessions = types.MethodType(_mock_sessions, svc)  # type: ignore[method-assign]
+    svc._get_system_health = types.MethodType(_mock_health, svc)  # type: ignore[method-assign]
+    svc._get_practice_streak = types.MethodType(_mock_streak, svc)  # type: ignore[method-assign]
+    svc._count_completed_goals = types.MethodType(_mock_count, svc)  # type: ignore[method-assign]
 
     payload = await svc.get_dashboard(user_id)
 

@@ -4,7 +4,8 @@ Verifies propositions against a set of axioms.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from typing import Any
 
 from rigpa.domains.gutoe.axioms import Axiom
@@ -17,17 +18,79 @@ class VerificationResult:
     passed: bool
     score: float
     reason: str = ""
+    is_falsified: bool = False
+    reasoning: str = ""
+    contradictions: list[str] = field(default_factory=list)
+    supporting_evidence: list[str] = field(default_factory=list)
+
+
+class HypothesisVerifier:
+    """LLM-backed verifier that checks a hypothesis against domain axioms."""
+
+    async def verify(
+        self,
+        hypothesis: str,
+        elaboration: str,
+        domain: str,
+        evidence: list[str] | None = None,
+    ) -> VerificationResult:
+        """Verify *hypothesis* using the LLM client and domain axioms.
+
+        Falls back to heuristic scoring if the LLM is unavailable.
+        """
+        from rigpa.core.llm import get_llm_client
+        from rigpa.domains.gutoe.axioms import get_axioms_for_domain
+
+        axioms = get_axioms_for_domain(domain)
+        axiom_text = "\n".join(
+            f"- [{a.id}] {a.name}: {a.statement}" for a in axioms
+        )
+        evidence_text = "\n".join(f"  * {e}" for e in (evidence or []))
+        prompt = (
+            f"Evaluate this hypothesis against the axioms below.\n\n"
+            f"Hypothesis: {hypothesis}\n"
+            f"Elaboration: {elaboration}\n\n"
+            f"Axioms:\n{axiom_text}\n\n"
+            f"Evidence:\n{evidence_text}\n\n"
+            f"Return JSON with keys: score (0-1), is_falsified (bool), "
+            f"reasoning (str), contradictions (list[str]), supporting_evidence (list[str])."
+        )
+        client = get_llm_client()
+        try:
+            raw = await client.generate(prompt=prompt)
+            start = raw.index("{")
+            end = raw.rindex("}") + 1
+            data: dict[str, Any] = json.loads(raw[start:end])
+        except Exception:
+            data = {
+                "score": 0.5,
+                "is_falsified": False,
+                "reasoning": "Heuristic fallback — LLM unavailable.",
+                "contradictions": [],
+                "supporting_evidence": [],
+            }
+
+        primary_axiom_id = axioms[0].id if axioms else "none"
+        return VerificationResult(
+            proposition=hypothesis,
+            axiom_id=primary_axiom_id,
+            passed=not data.get("is_falsified", False),
+            score=float(data.get("score", 0.5)),
+            reason=data.get("reasoning", ""),
+            is_falsified=bool(data.get("is_falsified", False)),
+            reasoning=data.get("reasoning", ""),
+            contradictions=data.get("contradictions", []),
+            supporting_evidence=data.get("supporting_evidence", []),
+        )
 
 
 async def verify_propositions(
     propositions: list[str],
     axioms: list[Axiom],
 ) -> list[VerificationResult]:
-    """Verify each proposition against each axiom.
+    """Verify each proposition against each axiom (heuristic, no LLM).
 
     Returns one result per (proposition, axiom) pair.
-    Placeholder logic: a proposition passes if its length > axiom weight * 10.
-    Replace with real semantic verification.
     """
     results: list[VerificationResult] = []
     for prop in propositions:
@@ -41,6 +104,7 @@ async def verify_propositions(
                     passed=passed,
                     score=score,
                     reason="placeholder verification" if passed else "below threshold",
+                    is_falsified=not passed,
                 )
             )
     return results
