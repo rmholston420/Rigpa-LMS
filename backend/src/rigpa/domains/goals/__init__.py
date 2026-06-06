@@ -1,1 +1,1 @@
-"""rigpa.domains.goals — Goal Execution Engine (Tektos migration)."""
+"""Goals domain — simulation, execution, priority queue."""

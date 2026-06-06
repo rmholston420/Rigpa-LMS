@@ -1,140 +1,117 @@
-"""
-rigpa.domains.goals.executor — GoalExecutor.
+"""Goal executor — migrated from v2 tektos/executor.py.
 
-Ports v2 tektos/goal_executor.py. EEG gate is a soft dependency:
-provide eeg_hub=None (the default) and _check_eeg_gate() is a no-op.
+Responsible for running goal pipelines asynchronously.
+All imports use rigpa.domains.goals namespace (v2 tektos.* removed).
 """
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+import logging
+import uuid
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Callable, Coroutine, Optional
 
-import structlog
-from sqlalchemy.ext.asyncio import AsyncSession
+from rigpa.core.config import settings
+from rigpa.core.resilience import CircuitBreaker, retry, RetryPolicy, timeout
 
-from rigpa.core.resilience.decorators import RetryConfig, TimeoutConfig, resilient
-from rigpa.domains.goals.adapters import ADAPTER_REGISTRY, BaseAdapter, get_adapter
-from rigpa.domains.goals.models import Goal, GoalStep
-from rigpa.domains.goals.schemas import GoalStatus, StepResult
+logger = logging.getLogger(__name__)
 
-if TYPE_CHECKING:
-    pass  # EEGHub imported lazily to avoid hard neurolink dependency
 
-log = structlog.get_logger(__name__)
+class ExecutionStatus(str, Enum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+@dataclass
+class ExecutionContext:
+    """Runtime context for a single goal execution."""
+
+    execution_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    goal_id: Optional[uuid.UUID] = None
+    parameters: dict[str, Any] = field(default_factory=dict)
+    status: ExecutionStatus = ExecutionStatus.PENDING
+    result: Optional[dict[str, Any]] = None
+    error: Optional[str] = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class GoalExecutor:
-    """
-    Drives execution of a single Goal through its ordered GoalStep list.
+    """Executes goal pipelines with resilience wrapping.
 
-    Parameters
-    ----------
-    goal_id:
-        UUID string of the Goal row.
-    session:
-        An active AsyncSession (caller manages lifetime).
-    eeg_hub:
-        Optional EEGHub instance.  When None, EEG gating is skipped.
+    Integrates circuit breaker, retry, and timeout from core.resilience.
+    This is the canonical executor — replaces all tektos.executor references.
     """
 
     def __init__(
         self,
-        goal_id: str,
-        session: AsyncSession,
-        eeg_hub: Optional[Any] = None,
+        circuit_breaker: Optional[CircuitBreaker] = None,
+        retry_policy: Optional[RetryPolicy] = None,
+        execution_timeout: float = 60.0,
     ) -> None:
-        self.goal_id = goal_id
-        self.session = session
-        self.eeg_hub = eeg_hub
-        self._paused = asyncio.Event()
-        self._paused.set()  # not paused initially
-        self._cancelled = False
-
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
-    async def execute(self) -> None:
-        """Run all pending steps in order."""
-        from sqlalchemy import select
-
-        result = await self.session.execute(
-            select(Goal).where(Goal.id == self.goal_id)
+        self._cb = circuit_breaker or CircuitBreaker(
+            name="goal_executor",
+            failure_threshold=5,
+            reset_timeout=30.0,
         )
-        goal: Optional[Goal] = result.scalars().first()
-        if goal is None:
-            log.error("goal_not_found", goal_id=self.goal_id)
-            return
+        self._retry_policy = retry_policy or RetryPolicy(max_attempts=3, base_delay=1.0)
+        self._timeout = execution_timeout
+        self._active: dict[uuid.UUID, asyncio.Task[Any]] = {}
 
-        goal.status = GoalStatus.running.value
-        await self.session.flush()
+    async def execute(
+        self,
+        handler: Callable[[ExecutionContext], Coroutine[Any, Any, dict[str, Any]]],
+        context: ExecutionContext,
+    ) -> ExecutionContext:
+        """Run *handler* with the given *context* under resilience wrappers."""
+        context.status = ExecutionStatus.RUNNING
+        logger.info("Executing goal %s (exec_id=%s)", context.goal_id, context.execution_id)
 
-        steps_result = await self.session.execute(
-            select(GoalStep)
-            .where(GoalStep.goal_id == self.goal_id)
-            .order_by(GoalStep.step_number)
-        )
-        steps: List[GoalStep] = list(steps_result.scalars().all())
+        @retry(self._retry_policy)
+        @timeout(self._timeout)
+        async def _run() -> dict[str, Any]:
+            return await self._cb.call(handler, context)
 
-        for step in steps:
-            if self._cancelled:
-                break
-            await self._paused.wait()  # blocks if paused
-
-            await self._check_eeg_gate()
-            await self._run_step(step)
-            await self.session.flush()
-
-        if not self._cancelled:
-            goal.status = GoalStatus.completed.value
-        else:
-            goal.status = GoalStatus.failed.value
-        await self.session.flush()
-        log.info("goal_execution_finished", goal_id=self.goal_id, status=goal.status)
-
-    def pause(self) -> None:
-        self._paused.clear()
-        log.info("goal_paused", goal_id=self.goal_id)
-
-    def resume(self) -> None:
-        self._paused.set()
-        log.info("goal_resumed", goal_id=self.goal_id)
-
-    def cancel(self) -> None:
-        self._cancelled = True
-        self._paused.set()  # unblock if waiting
-        log.info("goal_cancelled", goal_id=self.goal_id)
-
-    # ------------------------------------------------------------------
-    # Internal helpers
-    # ------------------------------------------------------------------
-
-    async def _check_eeg_gate(self) -> None:
-        """Skip EEG gate when eeg_hub is None (plugin not installed)."""
-        if self.eeg_hub is None:
-            return
-        # Delegate to the hub; raises if quality threshold not met
-        await self.eeg_hub.check_readiness()
-
-    @resilient(
-        retry=RetryConfig(max_attempts=3, backoff="exponential"),
-        timeout=TimeoutConfig(seconds=120),
-    )
-    async def _run_step(self, step: GoalStep) -> None:
-        step.status = "running"
-        await self.session.flush()
+        task = asyncio.ensure_future(_run())
+        self._active[context.execution_id] = task
         try:
-            adapter: BaseAdapter = get_adapter(step.adapter_name)
-            output = await adapter.run(step.input_json or {})
-            step.status = "completed"
-            step.output_json = output
-        except Exception as exc:
-            step.status = "failed"
-            step.error_message = str(exc)
-            log.error(
-                "goal_step_failed",
-                goal_id=self.goal_id,
-                step=step.step_number,
-                error=str(exc),
-            )
-            raise
+            context.result = await task
+            context.status = ExecutionStatus.COMPLETED
+        except asyncio.CancelledError:
+            context.status = ExecutionStatus.CANCELLED
+            context.error = "Execution cancelled"
+        except Exception as exc:  # noqa: BLE001
+            context.status = ExecutionStatus.FAILED
+            context.error = str(exc)
+            logger.exception("Goal execution failed: %s", exc)
+        finally:
+            self._active.pop(context.execution_id, None)
+
+        return context
+
+    async def cancel(self, execution_id: uuid.UUID) -> bool:
+        """Cancel an in-progress execution. Returns True if found."""
+        task = self._active.get(execution_id)
+        if task and not task.done():
+            task.cancel()
+            return True
+        return False
+
+    @property
+    def active_executions(self) -> list[uuid.UUID]:
+        return list(self._active.keys())
+
+
+# Module-level singleton — use this in routers and services.
+_default_executor: Optional[GoalExecutor] = None
+
+
+def get_executor() -> GoalExecutor:
+    """FastAPI dependency: returns the module-level GoalExecutor singleton."""
+    global _default_executor
+    if _default_executor is None:
+        _default_executor = GoalExecutor()
+    return _default_executor
