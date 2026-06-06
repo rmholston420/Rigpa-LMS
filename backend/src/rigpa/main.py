@@ -12,7 +12,6 @@ by tests.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from importlib.metadata import entry_points
 from typing import AsyncGenerator
 
 import structlog
@@ -31,53 +30,43 @@ from rigpa.core.logging import configure_logging
 from rigpa.core.neo4j import close_neo4j_driver
 from rigpa.core.qdrant import close_qdrant_client
 from rigpa.core.redis import close_redis
+from rigpa.plugins.loader import discover_plugins, setup_plugins, teardown_plugins
+from rigpa.plugins.registry import PluginRegistry
 
 log = structlog.get_logger(__name__)
-
-
-def _load_plugins() -> dict[str, object]:
-    """
-    Discover plugins registered under the ``rigpa.plugins`` entry-point group.
-    Returns a registry dict keyed by entry-point name.
-    """
-    registry: dict[str, object] = {}
-    eps = entry_points(group="rigpa.plugins")
-    for ep in eps:
-        try:
-            plugin_cls = ep.load()
-            instance = plugin_cls()
-            registry[ep.name] = instance
-            log.info("plugin_loaded", name=ep.name)
-        except Exception as exc:  # noqa: BLE001
-            log.error("plugin_load_failed", name=ep.name, error=str(exc))
-    return registry
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan — startup then shutdown."""
-    # ── Startup ────────────────────────────────────────────────────────────
+    # ── Startup ──────────────────────────────────────────────────────────────────────────
     configure_logging(json_logs=settings.is_production)
     log.info("rigpa_starting", env=settings.rigpa_env)
 
-    # Plugin discovery
-    app.state.plugin_registry = _load_plugins()
+    # ── Plugin lifecycle ──────────────────────────────────────────────────────────────
+    registry = PluginRegistry()
+    discover_plugins(registry)          # load entry points, never raises
+    await setup_plugins(registry, app)  # call plugin.setup(app) for each
+    app.state.plugin_registry = registry
 
-    # Publish startup event
+    # ── Publish startup event ────────────────────────────────────────────────────────
     bus = get_event_bus()
     await bus.publish(APP_STARTED, {"env": settings.rigpa_env})
 
     log.info(
         "rigpa_started",
         env=settings.rigpa_env,
-        plugins=list(app.state.plugin_registry.keys()),
+        plugins=registry.names(),
     )
 
     yield
 
-    # ── Shutdown ───────────────────────────────────────────────────────────
+    # ── Shutdown ───────────────────────────────────────────────────────────────────────
     log.info("rigpa_stopping")
     await bus.publish(APP_STOPPING, {})
+
+    # Tear down plugins in LIFO order before closing shared connections
+    await teardown_plugins(registry)
 
     # Close connections in reverse dependency order
     await close_redis()
@@ -111,7 +100,7 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(JWTMiddleware)
 
-    # ── Routers ────────────────────────────────────────────────────────────
+    # ── Routers ───────────────────────────────────────────────────────────────────────
     app.include_router(health_router)
     app.include_router(v1_router, prefix="/api/v1")
 
