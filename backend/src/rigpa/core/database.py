@@ -2,11 +2,12 @@
 rigpa.core.database — Async SQLAlchemy engine and session factory.
 
 Provides:
-    - ``engine``        async engine singleton
-    - ``AsyncSessionLocal`` sessionmaker
-    - ``get_session()`` FastAPI dependency (yields an AsyncSession)
-    - ``check_db_health()`` liveness probe used by /health
-    - ``close_engine()`` called on app shutdown
+    - ``engine``                async engine singleton
+    - ``AsyncSessionLocal``     sessionmaker
+    - ``get_session()``         FastAPI dependency (yields an AsyncSession)
+    - ``get_session_factory()`` returns the sessionmaker for background tasks
+    - ``check_db_health()``     liveness probe used by /health
+    - ``close_engine()``        called on app shutdown
 """
 
 from __future__ import annotations
@@ -72,6 +73,20 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
         except Exception:
             await session.rollback()
             raise
+
+
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    """Return the sessionmaker for use in background tasks.
+
+    Background tasks cannot use the ``get_session`` FastAPI dependency
+    because they run outside the request/response lifecycle.  Instead,
+    they should call this function and open their own session::
+
+        factory = get_session_factory()
+        async with factory() as session:
+            ...
+    """
+    return AsyncSessionLocal
 
 
 # ---------------------------------------------------------------------------
