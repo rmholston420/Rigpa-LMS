@@ -83,5 +83,9 @@ down:
 logs:
 	journalctl --user -u rigpa-backend -f
 
+# install-neurolink: install core rigpa package first, then the plugin.
+# The plugin imports rigpa.plugins.base at module load time so core must
+# be present in the venv before the plugin editable install runs.
 install-neurolink:
+	uv pip install -e backend/ --project backend
 	cd plugins/neurolink && uv pip install -e . --project ../../backend
