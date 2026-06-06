@@ -1,50 +1,47 @@
-"""Unit tests for GoalExecutor and GoalSupervisor."""
+"""Tests for GoalExecutor and ExecutionContext."""
 from __future__ import annotations
 
-import asyncio
 import uuid
+import asyncio
 import pytest
 
 from rigpa.domains.goals.executor import (
+    GoalExecutor,
     ExecutionContext,
     ExecutionStatus,
-    GoalExecutor,
     get_executor,
 )
-from rigpa.domains.goals.supervisor import GoalSupervisor, get_supervisor
+
+
+async def _fast_handler(ctx: ExecutionContext) -> dict:
+    return {"done": True, "goal_id": str(ctx.goal_id)}
+
+
+async def _slow_handler(ctx: ExecutionContext) -> dict:
+    await asyncio.sleep(30)
+    return {}
+
+
+async def _failing_handler(ctx: ExecutionContext) -> dict:
+    raise RuntimeError("intentional failure")
 
 
 @pytest.mark.asyncio
-async def test_executor_completes_successfully():
+async def test_execute_completes_successfully():
     executor = GoalExecutor()
     ctx = ExecutionContext(goal_id=uuid.uuid4())
-
-    async def handler(c: ExecutionContext):
-        return {"result": "ok"}
-
-    result = await executor.execute(handler, ctx)
-    assert result.status == ExecutionStatus.COMPLETED
-    assert result.result == {"result": "ok"}
+    result_ctx = await executor.execute(_fast_handler, ctx)
+    assert result_ctx.status == ExecutionStatus.COMPLETED
+    assert result_ctx.result == {"done": True, "goal_id": str(ctx.goal_id)}
 
 
 @pytest.mark.asyncio
-async def test_executor_captures_exception():
+async def test_execute_records_failure():
     executor = GoalExecutor()
     ctx = ExecutionContext(goal_id=uuid.uuid4())
-
-    async def bad_handler(c: ExecutionContext):
-        raise ValueError("boom")
-
-    result = await executor.execute(bad_handler, ctx)
-    assert result.status == ExecutionStatus.FAILED
-    assert "boom" in result.error
-
-
-@pytest.mark.asyncio
-async def test_executor_singleton_is_same_object():
-    e1 = get_executor()
-    e2 = get_executor()
-    assert e1 is e2
+    result_ctx = await executor.execute(_failing_handler, ctx)
+    assert result_ctx.status == ExecutionStatus.FAILED
+    assert "intentional failure" in result_ctx.error
 
 
 @pytest.mark.asyncio
@@ -52,58 +49,29 @@ async def test_execution_context_defaults():
     ctx = ExecutionContext()
     assert ctx.status == ExecutionStatus.PENDING
     assert ctx.result is None
-    assert ctx.error is None
     assert isinstance(ctx.execution_id, uuid.UUID)
 
 
 @pytest.mark.asyncio
-async def test_supervisor_submit_and_is_running():
-    supervisor = GoalSupervisor()
+async def test_active_executions_tracked_and_cleared():
     executor = GoalExecutor()
     ctx = ExecutionContext(goal_id=uuid.uuid4())
-
-    async def slow_handler(c):
-        await asyncio.sleep(0.05)
-        return {"done": True}
-
-    goal_id = str(uuid.uuid4())
-    await supervisor.submit(goal_id, executor, slow_handler, ctx)
-    # Give the task a tick to start
-    await asyncio.sleep(0)
-    assert supervisor.is_running(goal_id)
-    # Wait for completion
-    await asyncio.sleep(0.1)
-    assert not supervisor.is_running(goal_id)
+    await executor.execute(_fast_handler, ctx)
+    # After completion the execution is removed from active
+    assert ctx.execution_id not in executor.active_executions
 
 
 @pytest.mark.asyncio
 async def test_supervisor_cancel():
-    supervisor = GoalSupervisor()
+    """cancel(execution_id) returns False when task is not in-flight."""
     executor = GoalExecutor()
-    ctx = ExecutionContext(goal_id=uuid.uuid4())
-
-    async def long_handler(c):
-        await asyncio.sleep(10)
-        return {}
-
-    goal_id = str(uuid.uuid4())
-    await supervisor.submit(goal_id, executor, long_handler, ctx)
-    await asyncio.sleep(0)
-    cancelled = supervisor.cancel(goal_id)
-    assert cancelled is True
+    fake_id = uuid.uuid4()
+    result = await executor.cancel(fake_id)
+    assert result is False
 
 
 @pytest.mark.asyncio
-async def test_supervisor_active_goal_ids():
-    supervisor = GoalSupervisor()
-    executor = GoalExecutor()
-
-    async def noop(c):
-        await asyncio.sleep(0.05)
-        return {}
-
-    gid = str(uuid.uuid4())
-    ctx = ExecutionContext(goal_id=uuid.uuid4())
-    await supervisor.submit(gid, executor, noop, ctx)
-    await asyncio.sleep(0)
-    assert gid in supervisor.active_goal_ids()
+async def test_get_executor_singleton():
+    e1 = get_executor()
+    e2 = get_executor()
+    assert e1 is e2

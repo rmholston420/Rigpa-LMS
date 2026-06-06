@@ -1,8 +1,7 @@
 """Tests for plugins/ — loader, registry, base.
 
-Does NOT import rigpa.core.plugins directly to avoid the entry-point
-discovery path; tests the plugins/ package (loader, registry, base) which
-is what the coverage report shows as uncovered.
+discover_plugins(registry) takes a PluginRegistry and returns None.
+With no entry points installed in the test env, it is a no-op.
 """
 from __future__ import annotations
 
@@ -60,15 +59,17 @@ def test_registry_names_returns_name_list():
     assert "myplugin" in reg.names()
 
 
-def test_discover_plugins_returns_list():
-    result = discover_plugins()
-    assert isinstance(result, list)
+def test_discover_plugins_returns_none():
+    """With no rigpa.plugins entry points installed, discover_plugins is a no-op."""
+    reg = PluginRegistry()
+    result = discover_plugins(reg)
+    assert result is None
 
 
-def test_discover_plugins_elements_have_name():
-    result = discover_plugins()
-    for plugin in result:
-        assert hasattr(plugin, "name")
+def test_discover_plugins_registry_unchanged_when_no_eps():
+    reg = PluginRegistry()
+    discover_plugins(reg)
+    assert reg.names() == []
 
 
 def test_rigpa_plugin_base_importable():
@@ -76,8 +77,7 @@ def test_rigpa_plugin_base_importable():
 
 
 def test_core_plugins_importable():
-    """core/plugins.py must import cleanly after get_logger fix."""
+    """core/plugins.py must import cleanly after structlog fix."""
     from rigpa.core import plugins as cp
-    assert cp is not None
     assert hasattr(cp, "load_plugins")
     assert hasattr(cp, "PluginRegistry")

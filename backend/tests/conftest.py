@@ -3,8 +3,14 @@
 All fixtures here are available to every test file under backend/tests/.
 The test database is SQLite in-memory (aiosqlite) — no PostgreSQL required.
 External services (Neo4j, Redis) are configured but will fail gracefully.
+
+Password policy (from UserCreate validator):
+  - min 8 chars, at least one uppercase, at least one digit.
+All fixture passwords use the canonical: TestPass1!
 """
 from __future__ import annotations
+
+import uuid
 
 import pytest
 import pytest_asyncio
@@ -17,31 +23,24 @@ from rigpa.core.database import get_session
 from rigpa.db.base import Base
 
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
+TEST_PASSWORD = "TestPass1!"
 
 
 @pytest.fixture(scope="session")
 def test_settings():
-    """Override Settings for the test session — SQLite, no real hardware."""
     from rigpa.core.config import Settings
-
     return Settings(
         database_url=TEST_DB_URL,
         secret_key="test-secret-key-32-chars-minimum!!",
         rigpa_env="test",
         rigpa_plugin_neurolink_enabled=False,
-        neo4j_uri="bolt://localhost:7687",   # graceful failure expected
-        redis_url="redis://localhost:6379",   # graceful failure expected
+        neo4j_uri="bolt://localhost:7687",
+        redis_url="redis://localhost:6379",
     )
 
 
 @pytest_asyncio.fixture(scope="session")
 async def test_engine(test_settings):  # noqa: ARG001
-    """Session-scoped async engine backed by SQLite :memory:.
-
-    Creates all tables once per test session and drops them at teardown.
-    Using StaticPool ensures the same in-memory database is shared across
-    all connections within the session.
-    """
     engine = create_async_engine(
         TEST_DB_URL,
         connect_args={"check_same_thread": False},
@@ -57,11 +56,6 @@ async def test_engine(test_settings):  # noqa: ARG001
 
 @pytest_asyncio.fixture
 async def db_session(test_engine):
-    """Function-scoped async SQLAlchemy session.
-
-    Each test gets a fresh session. expire_on_commit=False prevents
-    lazy-load errors when accessing attributes after session close.
-    """
     async_session = async_sessionmaker(test_engine, expire_on_commit=False)
     async with async_session() as session:
         yield session
@@ -69,13 +63,7 @@ async def db_session(test_engine):
 
 @pytest_asyncio.fixture
 async def client(test_settings, test_engine):
-    """Function-scoped HTTPX AsyncClient wired to the FastAPI test app.
-
-    The ``get_session`` dependency is overridden to use the in-memory SQLite
-    engine so that no live database is required.
-    """
     app = create_app()
-
     async_session = async_sessionmaker(test_engine, expire_on_commit=False)
 
     async def override_get_session():
@@ -95,24 +83,21 @@ async def client(test_settings, test_engine):
 async def auth_headers(client: AsyncClient) -> dict[str, str]:
     """Register a fresh test user and return valid Bearer auth headers.
 
-    Uses a unique email per invocation so parallel tests do not collide.
+    Password satisfies all three validators: len>=8, uppercase, digit.
     """
-    import uuid
-
     unique = uuid.uuid4().hex[:8]
     email = f"fixture-{unique}@test.local"
     username = f"fixture_{unique}"
-    password = "FixturePass!99"
 
     reg_resp = await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "username": username, "password": password},
+        json={"email": email, "username": username, "password": TEST_PASSWORD},
     )
     assert reg_resp.status_code == 201, f"Registration failed: {reg_resp.text}"
 
     login_resp = await client.post(
         "/api/v1/auth/login",
-        json={"email": email, "password": password},
+        json={"email": email, "password": TEST_PASSWORD},
     )
     assert login_resp.status_code == 200, f"Login failed: {login_resp.text}"
     token = login_resp.json()["access_token"]

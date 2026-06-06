@@ -1,54 +1,84 @@
-"""Tests for domains/integrations — Ollama, SearXNG, GitHub, browser."""
+"""Tests for domains/integrations — OllamaIntegration, SearXNGClient, GitHubNexus."""
 from __future__ import annotations
 
 import pytest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, patch, MagicMock
 from httpx import AsyncClient
 
-INT_URL = "/api/v1/integrations"
-
-
-@pytest.mark.asyncio
-async def test_integrations_status_requires_auth(client: AsyncClient):
-    resp = await client.get(f"{INT_URL}/status")
-    assert resp.status_code in (401, 404)
+from rigpa.domains.integrations.ollama import OllamaIntegration
+from rigpa.domains.integrations.searxng import SearXNGClient
+from rigpa.domains.integrations.github_nexus import GitHubNexus
+from rigpa.domains.integrations.schemas import (
+    OllamaModelsResponse,
+    SearchResponse,
+    OllamaModel,
+)
 
 
 @pytest.mark.asyncio
 async def test_ollama_generate_unit():
-    """OllamaClient.generate returns dict on mocked aiohttp response."""
-    from rigpa.domains.integrations.ollama import OllamaClient
-
-    client_obj = OllamaClient(base_url="http://localhost:11434")
-    mock_resp = {"response": "hi", "done": True}
-    with patch.object(client_obj, "generate", new=AsyncMock(return_value=mock_resp)):
-        result = await client_obj.generate("llama3", "Hello")
-        assert result["done"] is True
+    """OllamaIntegration.list_models delegates to list_models() module function."""
+    fake_models = OllamaModelsResponse(models=[OllamaModel(name="llama3")])
+    with patch(
+        "rigpa.domains.integrations.ollama.list_models",
+        new_callable=AsyncMock,
+        return_value=[OllamaModel(name="llama3")],
+    ):
+        integration = OllamaIntegration()
+        result = await integration.list_models()
+    assert len(result.models) == 1
+    assert result.models[0].name == "llama3"
 
 
 @pytest.mark.asyncio
 async def test_searxng_search_unit():
-    """SearXNG search returns list on mock."""
-    from rigpa.domains.integrations.searxng import SearXNGClient
-
-    sc = SearXNGClient(base_url="http://localhost:8080")
-    with patch.object(sc, "search", new=AsyncMock(return_value=[{"title": "r"}])):
-        results = await sc.search("test query")
-        assert isinstance(results, list)
+    """SearXNGClient.search delegates to the module-level search()."""
+    fake_response = SearchResponse(query="rigpa", results=[], total=0)
+    with patch(
+        "rigpa.domains.integrations.searxng.search",
+        new_callable=AsyncMock,
+        return_value=fake_response,
+    ):
+        client = SearXNGClient()
+        result = await client.search("rigpa")
+    assert result.query == "rigpa"
 
 
 @pytest.mark.asyncio
 async def test_github_nexus_unit():
-    """GitHubNexus is importable and instantiates."""
-    from rigpa.domains.integrations.github_nexus import GitHubNexus
-
-    gn = GitHubNexus(token="fake-token")
-    assert gn is not None
+    """GitHubNexus.create_branch delegates to module-level create_branch()."""
+    with patch(
+        "rigpa.domains.integrations.github_nexus.create_branch",
+        new_callable=AsyncMock,
+        return_value="feature/test",
+    ):
+        nexus = GitHubNexus()
+        branch = await nexus.create_branch("/tmp/repo", "feature/test")
+    assert branch == "feature/test"
 
 
 @pytest.mark.asyncio
-async def test_browser_agent_unit():
-    """BrowserAgent is importable."""
-    from rigpa.domains.integrations import browser_agent
+async def test_integrations_ollama_list_endpoint(client: AsyncClient, auth_headers: dict):
+    with patch(
+        "rigpa.domains.integrations.ollama.list_models",
+        new_callable=AsyncMock,
+        return_value=[],
+    ):
+        resp = await client.get("/api/v1/integrations/ollama/models", headers=auth_headers)
+    assert resp.status_code in (200, 404)
 
-    assert browser_agent is not None
+
+@pytest.mark.asyncio
+async def test_integrations_search_endpoint(client: AsyncClient, auth_headers: dict):
+    fake_response = SearchResponse(query="rigpa", results=[], total=0)
+    with patch(
+        "rigpa.domains.integrations.searxng.search",
+        new_callable=AsyncMock,
+        return_value=fake_response,
+    ):
+        resp = await client.post(
+            "/api/v1/integrations/search",
+            json={"query": "rigpa"},
+            headers=auth_headers,
+        )
+    assert resp.status_code in (200, 201, 404, 422)
