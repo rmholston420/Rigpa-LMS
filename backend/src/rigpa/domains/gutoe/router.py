@@ -1,4 +1,6 @@
-"""GUTOE domain router — rewritten to match test contract.
+"""GUTOE domain router.
+
+NOTE: no prefix here — v1_router mounts this at prefix='/gutoe'.
 
 Test contract
 -------------
@@ -21,7 +23,7 @@ from rigpa.core.auth.dependencies import get_current_user
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/gutoe", tags=["gutoe"])
+router = APIRouter(tags=["gutoe"])
 
 
 # ---------------------------------------------------------------------------
@@ -72,7 +74,6 @@ class RunResponse(BaseModel):
 # Endpoints
 # ---------------------------------------------------------------------------
 
-
 @router.get("/health", summary="GUTOE health (public)")
 async def gutoe_health() -> dict[str, str]:
     """Public health check — no authentication required."""
@@ -83,7 +84,6 @@ async def gutoe_health() -> dict[str, str]:
 async def list_axioms(
     _user=Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Return all registered axiom sets keyed by name."""
     return {"axiom_sets": _AXIOM_SETS}
 
 
@@ -91,7 +91,6 @@ async def list_axioms(
 async def list_pipeline_stages(
     _user=Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Return the ordered list of GUTOE pipeline stages."""
     return {"stages": _PIPELINE_STAGES}
 
 
@@ -100,7 +99,6 @@ async def run_gutoe(
     body: RunRequest,
     _user=Depends(get_current_user),
 ) -> RunResponse:
-    """Execute a GUTOE evaluation over *input_data* using the named axiom set."""
     if body.axiom_set not in _AXIOM_SETS:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

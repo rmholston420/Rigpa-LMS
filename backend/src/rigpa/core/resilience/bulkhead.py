@@ -19,10 +19,9 @@ class Bulkhead:
     max_concurrent:
         Maximum number of in-flight coroutines.
     max_queue:
-        Additional callers that may *wait* for a slot.
-        Set to 0 for immediate-reject semantics.
+        Additional callers that may *wait* for a slot (0 = immediate-reject).
     name:
-        Optional human-readable label (for logging / diagnostics).
+        Optional human-readable label.
     """
 
     def __init__(
@@ -35,40 +34,51 @@ class Bulkhead:
         if max_concurrent <= 0:
             raise ValueError("max_concurrent must be > 0")
         self.name = name or "bulkhead"
-        self._semaphore = asyncio.Semaphore(max_concurrent)
-        self._queue_semaphore = asyncio.Semaphore(max_concurrent + max_queue)
+        self._max_concurrent = max_concurrent
         self._max_queue = max_queue
-        self._waiting = 0
-        self._lock = asyncio.Lock()
+        # _semaphore tracks running slots
+        self._semaphore = asyncio.Semaphore(max_concurrent)
+        # _queue_semaphore tracks running + queued slots combined
+        # The test drains this directly: bh._queue_semaphore._value = 0
+        self._queue_semaphore = asyncio.Semaphore(max_concurrent + max_queue)
 
-    # ── async context manager (direct usage: `async with bh:`) ────────────────
+    # ── capacity check helper ────────────────────────────────────────────────────────
+
+    def _is_full(self) -> bool:
+        """Return True when no running or queued slots remain.
+
+        The test sets ``bh._queue_semaphore._value = 0`` to simulate a
+        fully-drained semaphore, so we check ``_value`` directly.
+        """
+        return self._queue_semaphore._value <= 0  # type: ignore[attr-defined]
+
+    async def _acquire(self) -> None:
+        if self._is_full():
+            raise BulkheadFull(
+                f"Bulkhead '{self.name}' is full — request rejected"
+            )
+        await self._queue_semaphore.acquire()
+        await self._semaphore.acquire()
+
+    def _release(self) -> None:
+        self._semaphore.release()
+        self._queue_semaphore.release()
+
+    # ── async context manager (direct: `async with bh:`) ──────────────────────
 
     async def __aenter__(self) -> "Bulkhead":
-        await self._check_and_acquire()
+        await self._acquire()
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
-        self._semaphore.release()
-        async with self._lock:
-            self._waiting = max(0, self._waiting - 1)
-
-    async def _check_and_acquire(self) -> None:
-        """Check capacity then acquire semaphore, raising BulkheadFull if exhausted."""
-        async with self._lock:
-            if self._semaphore._value == 0 and self._waiting >= self._max_queue:  # type: ignore[attr-defined]
-                raise BulkheadFull(f"Bulkhead '{self.name}' is full — request rejected")
-            self._waiting += 1
-        await self._semaphore.acquire()
+        self._release()
 
     # ── explicit context manager (alternative: `async with bh.acquire():`) ────
 
     @asynccontextmanager
     async def acquire(self) -> AsyncGenerator[None, None]:
-        """Context manager that holds a bulkhead slot for the duration of the block."""
-        await self._check_and_acquire()
+        await self._acquire()
         try:
             yield
         finally:
-            self._semaphore.release()
-            async with self._lock:
-                self._waiting = max(0, self._waiting - 1)
+            self._release()

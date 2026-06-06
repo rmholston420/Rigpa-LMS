@@ -1,9 +1,12 @@
-"""Goals domain router — full CRUD + simulation sub-router."""
+"""Goals domain router — full CRUD + simulation sub-router.
+
+NOTE: no prefix here — v1_router mounts this at prefix='/goals'.
+"""
 from __future__ import annotations
 
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rigpa.core.auth.dependencies import get_current_user
@@ -17,16 +20,15 @@ from rigpa.domains.goals.schemas import (
 )
 from rigpa.domains.goals.simulation import router as simulation_router
 
-router = APIRouter(prefix="/goals", tags=["goals"])
+router = APIRouter(tags=["goals"])
 
-# Mount simulation sub-router at /goals/simulations
-router.include_router(simulation_router)
+# Mount simulation sub-router at /simulations (relative to /goals)
+router.include_router(simulation_router, prefix="/simulations")
 
 
 # ---------------------------------------------------------------------------
 # CRUD endpoints
 # ---------------------------------------------------------------------------
-
 
 @router.post(
     "",

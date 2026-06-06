@@ -1,22 +1,22 @@
 """Canonical simulation router — Layer 8.2 consolidation.
 
-HTTP endpoint contract (test_simulation_router.py)
---------------------------------------------------
+NOTE: no prefix here — goals/router.py mounts this at prefix='/simulations'.
+
+HTTP endpoint contract (test_goals_simulation.py)
+-------------------------------------------------
 POST   /goals/simulations           body: {goal_id, config:{scenario,steps,seed,parameters}, label}
-                                    resp: SimRecord
 GET    /goals/simulations           resp: list[SimRecord]
-GET    /goals/simulations/scenarios resp: list[ScenarioInfo]
+GET    /goals/simulations/scenarios resp: list[{key, description}]
 GET    /goals/simulations/{id}      resp: SimRecord
 POST   /goals/simulations/batch     body: list[SimCreate] (max 20)
-                                    resp: list[SimRecord]
-POST   /goals/simulations/{id}/run  resp: SimRecord  (status=pending)
+POST   /goals/simulations/{id}/run  resp: SimRecord (status=pending)
 POST   /goals/simulations/{id}/cancel resp: SimRecord (status=cancelled)
-GET    /goals/simulations/{id}/steps resp: 409 if not completed, 404 if not found
+GET    /goals/simulations/{id}/steps resp: 409 if not completed
 DELETE /goals/simulations/{id}      resp: 204
 
 Schema contract (test_simulation_schemas.py)
 --------------------------------------------
-SimulationCreate   – name (1-200 chars, required), description="", parameters={}, goal_id=None
+SimulationCreate   – name (1-200 chars), description='', parameters={}, goal_id=None
 SimulationUpdate   – all Optional: name, description, parameters, status
 SimulationResponse – id, name, description, parameters, status, goal_id, created_at, updated_at, result
 SimulationRunRequest  – override_params={}, async_run=False
@@ -31,11 +31,11 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/simulations", tags=["simulations"])
+router = APIRouter(tags=["simulations"])
 
 # ---------------------------------------------------------------------------
 # Module-level store (keyed by sim id)
@@ -83,8 +83,6 @@ class ScenarioInfo(BaseModel):
 # ---------------------------------------------------------------------------
 
 class SimulationCreate(BaseModel):
-    """Schema for creating a simulation via the data-model layer (not the HTTP router)."""
-
     name: str = Field(..., min_length=1, max_length=200)
     description: str = ""
     parameters: dict[str, Any] = Field(default_factory=dict)
@@ -92,8 +90,6 @@ class SimulationCreate(BaseModel):
 
 
 class SimulationUpdate(BaseModel):
-    """Partial-update schema — all fields optional."""
-
     name: Optional[str] = None
     description: Optional[str] = None
     parameters: Optional[dict[str, Any]] = None
@@ -101,8 +97,6 @@ class SimulationUpdate(BaseModel):
 
 
 class SimulationResponse(BaseModel):
-    """Full simulation read-model returned to API consumers."""
-
     id: str
     name: str
     description: str
@@ -115,15 +109,11 @@ class SimulationResponse(BaseModel):
 
 
 class SimulationRunRequest(BaseModel):
-    """Request body for triggering a simulation run."""
-
     override_params: dict[str, Any] = Field(default_factory=dict)
     async_run: bool = False
 
 
 class SimulationRunResponse(BaseModel):
-    """Response returned after a simulation run completes or is enqueued."""
-
     simulation_id: str
     run_id: str
     status: str
@@ -132,8 +122,6 @@ class SimulationRunResponse(BaseModel):
 
 
 class SimulationListResponse(BaseModel):
-    """Paginated list wrapper for SimulationResponse."""
-
     items: list[SimulationResponse]
     total: int
 
@@ -165,15 +153,10 @@ def _get_or_404(sim_id: str) -> dict[str, Any]:
     return sim
 
 
-def _make_record(
-    goal_id: str,
-    config: SimConfig,
-    label: Optional[str],
-) -> dict[str, Any]:
-    sim_id = str(uuid.uuid4())
+def _make_record(goal_id: str, config: SimConfig, label: Optional[str]) -> dict[str, Any]:
     now = _now()
     return {
-        "id": sim_id,
+        "id": str(uuid.uuid4()),
         "goal_id": goal_id,
         "config": config.model_dump(),
         "label": label,
@@ -200,16 +183,16 @@ def _to_response(raw: dict[str, Any]) -> SimRecord:
 
 
 # ---------------------------------------------------------------------------
-# Scenarios  (declared BEFORE /{sim_id} routes — avoids path shadowing)
+# Scenarios  (BEFORE /{sim_id} to avoid path shadowing)
 # ---------------------------------------------------------------------------
 
-@router.get("/scenarios", response_model=list[ScenarioInfo], summary="List simulation scenarios")
+@router.get("/scenarios", response_model=list[ScenarioInfo], summary="List scenarios")
 async def list_scenarios() -> list[ScenarioInfo]:
     return [ScenarioInfo(**s) for s in _SCENARIOS]
 
 
 # ---------------------------------------------------------------------------
-# Batch  (declared BEFORE /{sim_id} routes)
+# Batch  (BEFORE /{sim_id} to avoid path shadowing)
 # ---------------------------------------------------------------------------
 
 @router.post(
@@ -229,7 +212,6 @@ async def batch_create(payloads: list[SimCreate]) -> list[SimRecord]:
         raw = _make_record(p.goal_id, p.config, p.label)
         _SIMULATIONS[raw["id"]] = raw
         records.append(_to_response(raw))
-    logger.info("Batch created %d simulations", len(records))
     return records
 
 
@@ -246,7 +228,6 @@ async def batch_create(payloads: list[SimCreate]) -> list[SimRecord]:
 async def create_simulation(body: SimCreate) -> SimRecord:
     raw = _make_record(body.goal_id, body.config, body.label)
     _SIMULATIONS[raw["id"]] = raw
-    logger.info("Created simulation %s", raw["id"])
     return _to_response(raw)
 
 
@@ -269,34 +250,18 @@ async def list_simulations(
     return [_to_response(s) for s in items[skip: skip + limit]]
 
 
-@router.get(
-    "/{sim_id}",
-    response_model=SimRecord,
-    summary="Get simulation",
-)
+@router.get("/{sim_id}", response_model=SimRecord, summary="Get simulation")
 async def get_simulation(sim_id: str) -> SimRecord:
     return _to_response(_get_or_404(sim_id))
 
 
-@router.delete(
-    "/{sim_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete simulation",
-)
+@router.delete("/{sim_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete simulation")
 async def delete_simulation(sim_id: str) -> None:
     _get_or_404(sim_id)
     del _SIMULATIONS[sim_id]
 
 
-# ---------------------------------------------------------------------------
-# Run / cancel / steps
-# ---------------------------------------------------------------------------
-
-@router.post(
-    "/{sim_id}/run",
-    response_model=SimRecord,
-    summary="Re-enqueue simulation",
-)
+@router.post("/{sim_id}/run", response_model=SimRecord, summary="Re-enqueue simulation")
 async def run_simulation(sim_id: str) -> SimRecord:
     sim = _get_or_404(sim_id)
     sim["status"] = "pending"
@@ -306,11 +271,7 @@ async def run_simulation(sim_id: str) -> SimRecord:
     return _to_response(sim)
 
 
-@router.post(
-    "/{sim_id}/cancel",
-    response_model=SimRecord,
-    summary="Cancel simulation",
-)
+@router.post("/{sim_id}/cancel", response_model=SimRecord, summary="Cancel simulation")
 async def cancel_simulation(sim_id: str) -> SimRecord:
     sim = _get_or_404(sim_id)
     if sim["status"] == "cancelled":
@@ -323,16 +284,12 @@ async def cancel_simulation(sim_id: str) -> SimRecord:
     return _to_response(sim)
 
 
-@router.get(
-    "/{sim_id}/steps",
-    response_model=list[dict],
-    summary="Get simulation steps",
-)
+@router.get("/{sim_id}/steps", response_model=list[dict], summary="Simulation steps")
 async def get_simulation_steps(sim_id: str) -> list[dict[str, Any]]:
     sim = _get_or_404(sim_id)
     if sim["status"] != "completed":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Simulation is in status '{sim['status']}' — steps only available after completion",
+            detail=f"Simulation status is '{sim['status']}' — steps only available after completion",
         )
     return sim.get("steps", [])
