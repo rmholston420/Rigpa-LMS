@@ -13,49 +13,16 @@ from rigpa.core.config import settings
 from rigpa.db.base import Base
 
 # ── Import ALL domain models so autogenerate can detect every table ──────────
-# Each import is wrapped so a bad name causes a clear error, not a silent miss.
+from rigpa.domains.auth.models import User  # noqa: F401
+from rigpa.domains.practice.models import PracticeSession, PracticeArc  # noqa: F401
+from rigpa.domains.goals.models import Goal, GoalStep  # noqa: F401
+from rigpa.domains.agents.models import AgentDefinition, AgentRun  # noqa: F401
+from rigpa.domains.magi.models import Deliberation  # noqa: F401
+from rigpa.domains.governance.models import ConstitutionRule, AuditEntry  # noqa: F401
+from rigpa.domains.gutoe.models import GutoeHypothesis, GuoteSynthesisJob  # noqa: F401
+from rigpa.domains.admin.models import AuditLog  # noqa: F401
 
-try:
-    from rigpa.domains.auth.models import User  # noqa: F401
-except ImportError as _e:
-    raise ImportError(f"[env.py] auth models: {_e}") from _e
-
-try:
-    from rigpa.domains.practice.models import PracticeSession, PracticeArc  # noqa: F401
-except ImportError as _e:
-    raise ImportError(f"[env.py] practice models: {_e}") from _e
-
-try:
-    from rigpa.domains.goals.models import Goal, GoalStep  # noqa: F401
-except ImportError as _e:
-    raise ImportError(f"[env.py] goals models: {_e}") from _e
-
-try:
-    from rigpa.domains.agents.models import AgentDefinition, AgentRun  # noqa: F401
-except ImportError as _e:
-    raise ImportError(f"[env.py] agents models: {_e}") from _e
-
-try:
-    from rigpa.domains.magi.models import Deliberation  # noqa: F401
-except ImportError as _e:
-    raise ImportError(f"[env.py] magi models: {_e}") from _e
-
-try:
-    from rigpa.domains.governance.models import ConstitutionRule, AuditLog  # noqa: F401
-except ImportError as _e:
-    raise ImportError(f"[env.py] governance models: {_e}") from _e
-
-try:
-    from rigpa.domains.gutoe.models import Hypothesis, GutoeSynthesisJob  # noqa: F401
-except ImportError as _e:
-    raise ImportError(f"[env.py] gutoe models: {_e}") from _e
-
-try:
-    from rigpa.domains.admin.models import AuditLog as AdminAuditLog  # noqa: F401
-except ImportError as _e:
-    raise ImportError(f"[env.py] admin models: {_e}") from _e
-
-# ── Alembic config ───────────────────────────────────────────────────────────────────
+# ── Alembic config ────────────────────────────────────────────────────────────────
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)
 
