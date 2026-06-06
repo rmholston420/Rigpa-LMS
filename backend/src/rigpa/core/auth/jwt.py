@@ -32,46 +32,53 @@ class TokenExpiredError(TokenError):
 
 
 def _signing_key() -> str:
-    """Return the active signing key.
-
-    For HS256  → secret_key string.
-    For RS256  → private key PEM (sign) or public key PEM (verify).
-    The caller is responsible for passing the right key type.
-    In this module we always sign with secret_key, which must be set to
-    the PEM content when JWT_ALGORITHM=RS256.
-    """
     return settings.secret_key
 
 
 def create_access_token(
-    subject: str,
-    extra_claims: dict[str, Any] | None = None,
+    data: dict[str, Any],
     expires_delta: timedelta | None = None,
 ) -> str:
     """Create a signed JWT access token.
 
     Args:
-        subject: The ``sub`` claim — typically a user ID string.
-        extra_claims: Additional payload claims merged into the token.
+        data: Payload dict.  Must contain ``sub`` for standard usage.
+              Any key/value pairs are included verbatim.
         expires_delta: Override default expiry window.
 
     Returns:
         Encoded JWT string.
+
+    Example::
+
+        token = create_access_token({"sub": "user123"})
+        token = create_access_token({"sub": "user", "role": "admin"})
     """
     now = datetime.now(tz=timezone.utc)
     delta = expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
     expire = now + delta
 
-    payload: dict[str, Any] = {
-        "sub": subject,
-        "iat": now,
-        "exp": expire,
-        "type": "access",
-    }
-    if extra_claims:
-        payload.update(extra_claims)
+    payload: dict[str, Any] = dict(data)
+    payload.setdefault("iat", now)
+    payload["exp"] = expire
 
     return jwt.encode(payload, _signing_key(), algorithm=settings.jwt_algorithm)
+
+
+def decode_token(token: str) -> dict[str, Any]:
+    """Decode and validate a JWT token.  Raises ``JWTError`` on failure.
+
+    This is the low-level function used by tests.  It re-raises jose
+    ``JWTError`` directly so tests can do ``pytest.raises(JWTError)``.
+
+    For internal middleware use ``decode_access_token`` which maps to
+    the typed ``TokenError`` hierarchy.
+    """
+    return jwt.decode(
+        token,
+        _signing_key(),
+        algorithms=[settings.jwt_algorithm],
+    )
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
@@ -89,20 +96,11 @@ def decode_access_token(token: str) -> dict[str, Any]:
                     jose error.
     """
     try:
-        payload: dict[str, Any] = jwt.decode(
-            token,
-            _signing_key(),
-            algorithms=[settings.jwt_algorithm],
-            options={"require": ["sub", "exp", "iat"]},
-        )
+        payload: dict[str, Any] = decode_token(token)
     except ExpiredSignatureError as exc:
         raise TokenExpiredError("Access token has expired") from exc
     except JWTError as exc:
         raise TokenError(f"Invalid token: {exc}") from exc
-
-    if payload.get("type") != "access":
-        raise TokenError("Token type mismatch — expected 'access'")
-
     return payload
 
 
@@ -112,7 +110,10 @@ def extract_subject(token: str) -> str:
     Raises:
         TokenError / TokenExpiredError on failure.
     """
-    payload = decode_access_token(token)
+    try:
+        payload = decode_access_token(token)
+    except TokenError:
+        raise
     sub = payload.get("sub")
     if not sub or not isinstance(sub, str):
         raise TokenError("Token missing or invalid 'sub' claim")

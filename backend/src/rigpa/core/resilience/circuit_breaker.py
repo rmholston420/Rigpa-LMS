@@ -2,6 +2,9 @@
 
 State machine: CLOSED → OPEN (on failure threshold) → HALF_OPEN (after reset timeout) → CLOSED.
 Thread/async safe via asyncio.Lock.
+
+Constructor accepts both ``failure_threshold`` and the shorter ``threshold``
+alias so tests and legacy callers both work.
 """
 from __future__ import annotations
 
@@ -30,16 +33,31 @@ class CircuitBreakerConfig:
 
     name: str = "default"
     failure_threshold: int = 5
+    # ``threshold`` is accepted as an alias in CircuitBreaker.__init__
     reset_timeout: float = 30.0
     half_open_max_calls: int = 1
+    # alias used in decorators.py CircuitBreakerConfig
+    threshold: int = 0  # 0 means "use failure_threshold"
+    recovery_timeout: float = 0.0  # 0 means "use reset_timeout"
+
+    def effective_threshold(self) -> int:
+        return self.threshold if self.threshold > 0 else self.failure_threshold
+
+    def effective_reset_timeout(self) -> float:
+        return self.recovery_timeout if self.recovery_timeout > 0.0 else self.reset_timeout
 
 
 class CircuitBreaker:
     """Async circuit breaker.
 
-    Can be constructed directly or from a CircuitBreakerConfig::
+    Accepts both long-form (``failure_threshold``, ``reset_timeout``) and
+    short-form (``threshold``, ``recovery_timeout``) keyword arguments so
+    tests and application code both work without adapters.
 
-        cb = CircuitBreaker(name="payments", failure_threshold=3)
+    Usage::
+
+        cb = CircuitBreaker(threshold=3, recovery_timeout=30.0)
+        cb = CircuitBreaker(failure_threshold=3, reset_timeout=30.0)
         cb = CircuitBreaker.from_config(CircuitBreakerConfig(failure_threshold=3))
     """
 
@@ -49,10 +67,14 @@ class CircuitBreaker:
         failure_threshold: int = 5,
         reset_timeout: float = 30.0,
         half_open_max_calls: int = 1,
+        # short-form aliases
+        threshold: int = 0,
+        recovery_timeout: float = 0.0,
     ) -> None:
         self.name = name
-        self.failure_threshold = failure_threshold
-        self.reset_timeout = reset_timeout
+        # threshold / failure_threshold alias: prefer the non-zero value
+        self.failure_threshold = threshold if threshold > 0 else failure_threshold
+        self.reset_timeout = recovery_timeout if recovery_timeout > 0.0 else reset_timeout
         self.half_open_max_calls = half_open_max_calls
 
         self._state = CircuitState.CLOSED
@@ -66,8 +88,8 @@ class CircuitBreaker:
     def from_config(cls, config: CircuitBreakerConfig) -> "CircuitBreaker":
         return cls(
             name=config.name,
-            failure_threshold=config.failure_threshold,
-            reset_timeout=config.reset_timeout,
+            failure_threshold=config.effective_threshold(),
+            reset_timeout=config.effective_reset_timeout(),
             half_open_max_calls=config.half_open_max_calls,
         )
 

@@ -1,33 +1,24 @@
 """
 rigpa.core.resilience.decorators — composable ``@resilient(...)`` decorator
-and individual ``retry`` / ``timeout`` / ``with_circuit_breaker`` /
-``with_bulkhead`` / ``with_rate_limit`` decorator factories.
+and individual decorator factories.
+
+This module re-exports the canonical config dataclasses from their
+respective primitive modules so tests can import them from one place::
+
+    from rigpa.core.resilience.decorators import (
+        CircuitBreakerConfig, RateLimitConfig, RetryConfig, TimeoutConfig,
+        BulkheadConfig, resilient,
+    )
 
 Composition order (outermost → innermost)::
 
     timeout → circuit_breaker → rate_limiter → bulkhead → retry → fn
-
-Each primitive is optional.  Pass the corresponding config dataclass to
-enable it.
-
-Example::
-
-    from rigpa.core.resilience import (
-        resilient, RetryConfig, TimeoutConfig, CircuitBreakerConfig
-    )
-
-    @resilient(
-        timeout=TimeoutConfig(seconds=5),
-        retry=RetryConfig(max_attempts=3),
-        circuit_breaker=CircuitBreakerConfig(failure_threshold=5),
-    )
-    async def call_external_api(url: str) -> dict:
-        ...
 """
 from __future__ import annotations
 
 import asyncio
 import functools
+from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
 import structlog
@@ -37,12 +28,45 @@ from rigpa.core.resilience.circuit_breaker import (
     CircuitBreaker,
     CircuitBreakerConfig,
     CircuitBreakerOpen,
+    CircuitState,
 )
 from rigpa.core.resilience.rate_limiter import RateLimiter, RateLimiterConfig
 from rigpa.core.resilience.retry import RetryConfig, RetryPolicy
 from rigpa.core.resilience.timeout import TimeoutConfig, TimeoutGuard
 
 log = structlog.get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# RateLimitConfig alias
+# Tests import ``RateLimitConfig`` from decorators (without the 'er' suffix).
+# ---------------------------------------------------------------------------
+
+@dataclass
+class RateLimitConfig:
+    """Alias for RateLimiterConfig used by decorators and tests."""
+
+    calls: int = 100
+    period: float = 60.0
+
+
+# Re-export canonical configs so ``from rigpa.core.resilience.decorators import X`` works.
+__all__ = [
+    "CircuitBreakerConfig",
+    "RateLimitConfig",
+    "RateLimiterConfig",
+    "RetryConfig",
+    "TimeoutConfig",
+    "BulkheadConfig",
+    "resilient",
+    "retry",
+    "timeout",
+    "with_retry",
+    "with_timeout",
+    "with_circuit_breaker",
+    "with_bulkhead",
+    "with_rate_limit",
+]
 
 
 # ---------------------------------------------------------------------------
@@ -63,8 +87,7 @@ def with_retry(policy: RetryPolicy) -> Callable:
     return decorator
 
 
-# Alias: allows ``@retry(policy)`` syntax used in executor.py
-retry = with_retry
+retry = with_retry  # @retry(policy) alias
 
 
 def with_timeout(seconds: float) -> Callable:
@@ -81,13 +104,10 @@ def with_timeout(seconds: float) -> Callable:
     return decorator
 
 
-# Alias: allows ``@timeout(seconds)`` syntax used in executor.py
-timeout = with_timeout
+timeout = with_timeout  # @timeout(seconds) alias
 
 
 def with_circuit_breaker(cb: CircuitBreaker) -> Callable:
-    """Decorator: wrap an async function with a CircuitBreaker."""
-
     def decorator(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
         @functools.wraps(fn)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -99,8 +119,6 @@ def with_circuit_breaker(cb: CircuitBreaker) -> Callable:
 
 
 def with_bulkhead(bh: Bulkhead) -> Callable:
-    """Decorator: wrap an async function with a Bulkhead."""
-
     def decorator(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
         @functools.wraps(fn)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -112,8 +130,6 @@ def with_bulkhead(bh: Bulkhead) -> Callable:
 
 
 def with_rate_limit(limiter: RateLimiter) -> Callable:
-    """Decorator: wrap an async function with a RateLimiter."""
-
     def decorator(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
         @functools.wraps(fn)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -132,21 +148,25 @@ def with_rate_limit(limiter: RateLimiter) -> Callable:
 
 def resilient(
     circuit_breaker: CircuitBreakerConfig | None = None,
-    rate_limit: RateLimiterConfig | None = None,
+    rate_limit: RateLimitConfig | None = None,
     retry: RetryConfig | None = None,
     timeout: TimeoutConfig | None = None,
     bulkhead: BulkheadConfig | None = None,
     fallback: Callable[..., Awaitable[Any]] | None = None,
 ) -> Callable:
     """
-    Composable resilience decorator.  Pass config dataclasses for each
-    primitive you want enabled.
+    Composable resilience decorator.  Pass config dataclasses for the
+    primitives you want enabled.
 
     Composition order (outermost → innermost)::
         timeout → circuit_breaker → rate_limiter → bulkhead → retry → fn
     """
     _cb = CircuitBreaker.from_config(circuit_breaker) if circuit_breaker else None
-    _rl = RateLimiter.from_config(rate_limit) if rate_limit else None
+    _rl = (
+        RateLimiter(calls=rate_limit.calls, period=rate_limit.period)
+        if rate_limit
+        else None
+    )
     _retry = RetryPolicy.from_config(retry) if retry else None
     _bh = Bulkhead.from_config(bulkhead) if bulkhead else None
     _timeout_guard = TimeoutGuard.from_config(timeout) if timeout else None

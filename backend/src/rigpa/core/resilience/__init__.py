@@ -7,24 +7,20 @@ Public API — import everything from here::
         # classes
         CircuitBreaker, CircuitBreakerConfig, CircuitBreakerOpen, CircuitState,
         RateLimiter, RateLimiterConfig, RateLimitExceeded,
-        RetryPolicy, RetryConfig, RetryExhausted,
-        TimeoutGuard, TimeoutConfig,
+        RetryPolicy, AsyncRetry, RetryConfig, RetryExhausted,
+        TimeoutGuard, AsyncTimeout, TimeoutConfig,
         Bulkhead, BulkheadConfig, BulkheadFull,
         DeadLetterQueue,
         # decorator factories
-        retry,           # @retry(policy)       alias for with_retry
-        timeout,         # @timeout(seconds)    alias for with_timeout
-        resilient,       # composable @resilient(...)
+        resilient,
+        retry,
+        timeout,
         with_circuit_breaker,
         with_retry,
         with_timeout,
         with_bulkhead,
         with_rate_limit,
     )
-
-Migration note (Layer 8 §8.5):
-    All former ``from tektos.circuit_breaker_service import ...`` usages
-    must be replaced with ``from rigpa.core.resilience import ...``.
 """
 from __future__ import annotations
 
@@ -37,6 +33,7 @@ from rigpa.core.resilience.circuit_breaker import (
 )
 from rigpa.core.resilience.dead_letter import DeadLetterQueue
 from rigpa.core.resilience.decorators import (
+    RateLimitConfig,
     resilient,
     retry,
     timeout,
@@ -51,8 +48,8 @@ from rigpa.core.resilience.rate_limiter import (
     RateLimiter,
     RateLimiterConfig,
 )
-from rigpa.core.resilience.retry import RetryConfig, RetryExhausted, RetryPolicy
-from rigpa.core.resilience.timeout import TimeoutConfig, TimeoutGuard
+from rigpa.core.resilience.retry import AsyncRetry, RetryConfig, RetryExhausted, RetryPolicy
+from rigpa.core.resilience.timeout import AsyncTimeout, TimeoutConfig, TimeoutGuard
 
 __all__ = [
     # circuit breaker
@@ -63,13 +60,16 @@ __all__ = [
     # rate limiter
     "RateLimiter",
     "RateLimiterConfig",
+    "RateLimitConfig",
     "RateLimitExceeded",
     # retry
     "RetryPolicy",
+    "AsyncRetry",
     "RetryConfig",
     "RetryExhausted",
     # timeout
     "TimeoutGuard",
+    "AsyncTimeout",
     "TimeoutConfig",
     # bulkhead
     "Bulkhead",
