@@ -80,10 +80,15 @@ async def test_login_wrong_password_fails(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_login_unknown_email_fails(client: AsyncClient):
-    """Logging in with an unknown email must return 401 (no user enumeration)."""
+    """Logging in with an unknown email must return 401 (no user enumeration).
+
+    Uses example.com — an IANA-reserved domain that Pydantic's EmailStr
+    accepts as syntactically valid, ensuring the request reaches the auth
+    handler (not rejected at 422 by the schema validator).
+    """
     resp = await client.post(
         LOGIN_URL,
-        json={"email": "nobody@nowhere.invalid", "password": "password"},
+        json={"email": "nobody@example.com", "password": "password"},
     )
     assert resp.status_code == 401, resp.text
 
