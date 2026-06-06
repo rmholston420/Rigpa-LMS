@@ -1,45 +1,42 @@
 """
-rigpa.domains.governance.router — governance API endpoints.
+rigpa.domains.governance.router — VSM governance & audit endpoints.
 """
 from __future__ import annotations
-
-from typing import List
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rigpa.core.database import get_session
 from rigpa.core.security import get_current_user_id
-from rigpa.domains.governance import schemas
-from rigpa.domains.governance.service import AuditService, ConstitutionService, VSMGovernanceService
+from rigpa.domains.governance import schemas, service
 
-router = APIRouter(prefix="/governance", tags=["governance"])
-
-_vsm = VSMGovernanceService()
-_constitution = ConstitutionService()
-_audit = AuditService()
+router = APIRouter()
 
 
 @router.get("/vsm/status", response_model=schemas.VSMStatusResponse)
-async def vsm_status() -> schemas.VSMStatusResponse:
-    return await _vsm.status()
+async def vsm_status(
+    session: AsyncSession = Depends(get_session),
+) -> schemas.VSMStatusResponse:
+    svc = service.VSMGovernanceService(session)
+    return await svc.get_status()
 
 
 @router.post("/constitution/rules", response_model=schemas.ConstitutionRuleResponse, status_code=201)
-async def create_rule(
+async def add_rule(
     payload: schemas.ConstitutionRuleCreate,
     user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session),
 ) -> schemas.ConstitutionRuleResponse:
-    result = await _constitution.create_rule(payload, db)
-    await _audit.log(user_id, "create_rule", payload.name, None, db)
-    return result
+    svc = service.ConstitutionService(session)
+    return await svc.add_rule(payload)
 
 
-@router.get("/audit/log", response_model=List[schemas.AuditEntryResponse])
+@router.get("/audit/log", response_model=list[schemas.AuditLogEntry])
 async def audit_log(
-    limit: int = 100,
+    skip: int = 0,
+    limit: int = 50,
     user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_session),
-) -> List[schemas.AuditEntryResponse]:
-    return await _audit.get_log(db, limit=limit)
+    session: AsyncSession = Depends(get_session),
+) -> list[schemas.AuditLogEntry]:
+    svc = service.AuditService(session)
+    return await svc.get_log(skip=skip, limit=limit)

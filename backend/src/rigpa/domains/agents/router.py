@@ -1,9 +1,9 @@
 """
-rigpa.domains.agents.router — agent registry API endpoints.
+rigpa.domains.agents.router — Agent registry endpoints.
 """
 from __future__ import annotations
 
-from typing import List
+from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,49 +12,46 @@ from rigpa.core.database import get_session
 from rigpa.core.security import get_current_user_id
 from rigpa.domains.agents import schemas, service
 
-router = APIRouter(prefix="/agents", tags=["agents"])
+router = APIRouter()
 
 
-@router.post("", response_model=schemas.AgentResponse, status_code=201)
-async def register(
-    payload: schemas.AgentCreate,
+@router.post("", response_model=schemas.AgentDefinitionResponse, status_code=201)
+async def register_agent(
+    payload: schemas.AgentDefinitionCreate,
     user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_session),
-) -> schemas.AgentResponse:
-    return await service.register_agent(payload, db)
+    session: AsyncSession = Depends(get_session),
+) -> schemas.AgentDefinitionResponse:
+    return await service.register_agent(payload, session)
 
 
-@router.get("", response_model=List[schemas.AgentResponse])
+@router.get("", response_model=list[schemas.AgentDefinitionResponse])
 async def list_agents(
-    user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_session),
-) -> List[schemas.AgentResponse]:
-    return await service.list_agents(db)
+    session: AsyncSession = Depends(get_session),
+) -> list[schemas.AgentDefinitionResponse]:
+    return await service.list_agents(session)
 
 
-@router.post("/{agent_id}/run", response_model=schemas.AgentRunResponse)
-async def run(
-    agent_id: str,
-    payload: schemas.AgentRunRequest,
+@router.post("/{agent_id}/run", response_model=schemas.AgentRunResponse, status_code=201)
+async def run_agent(
+    agent_id: UUID,
+    payload: schemas.AgentRunCreate,
     user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session),
 ) -> schemas.AgentRunResponse:
-    return await service.run_agent(agent_id, payload, db)
+    return await service.run_agent(agent_id, payload, session)
 
 
-@router.get("/{agent_id}/runs", response_model=List[schemas.AgentRunResponse])
+@router.get("/{agent_id}/runs", response_model=list[schemas.AgentRunResponse])
 async def list_runs(
-    agent_id: str,
-    user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_session),
-) -> List[schemas.AgentRunResponse]:
-    return await service.list_runs(agent_id, db)
+    agent_id: UUID,
+    session: AsyncSession = Depends(get_session),
+) -> list[schemas.AgentRunResponse]:
+    return await service.list_runs(agent_id, session)
 
 
 @router.get("/runs/{run_id}", response_model=schemas.AgentRunResponse)
 async def get_run(
-    run_id: str,
-    user_id: str = Depends(get_current_user_id),
-    db: AsyncSession = Depends(get_session),
+    run_id: UUID,
+    session: AsyncSession = Depends(get_session),
 ) -> schemas.AgentRunResponse:
-    return await service.get_run(run_id, db)
+    return await service.get_run(run_id, session)

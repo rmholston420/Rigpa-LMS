@@ -10,7 +10,7 @@ from rigpa.core.database import get_session
 from rigpa.core.security import get_current_user_id
 from rigpa.domains.auth import schemas, service
 
-router = APIRouter(prefix="/auth", tags=["auth"])
+router = APIRouter()
 
 
 @router.post("/register", response_model=schemas.UserResponse, status_code=201)

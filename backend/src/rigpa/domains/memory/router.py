@@ -1,65 +1,54 @@
 """
-rigpa.domains.memory.router — knowledge-graph memory API endpoints.
+rigpa.domains.memory.router — Neo4j knowledge graph endpoints.
 """
 from __future__ import annotations
+
+from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
 from rigpa.core.security import get_current_user_id
-from rigpa.domains.memory import schemas
-from rigpa.domains.memory.service import MemoryService
+from rigpa.domains.memory import schemas, service
 
-router = APIRouter(prefix="/memory", tags=["memory"])
-
-
-def _svc() -> MemoryService:
-    return MemoryService()
+router = APIRouter()
 
 
-@router.post("/store", response_model=schemas.MemoryStoreResponse, status_code=201)
-async def store(
-    payload: schemas.MemoryStoreRequest,
+@router.post("/store", response_model=schemas.MemoryResponse, status_code=201)
+async def store_memory(
+    payload: schemas.MemoryCreate,
     user_id: str = Depends(get_current_user_id),
-    svc: MemoryService = Depends(_svc),
-) -> schemas.MemoryStoreResponse:
-    memory_id = await svc.store_memory(user_id, payload.content, payload.metadata)
-    return schemas.MemoryStoreResponse(memory_id=memory_id)
+) -> schemas.MemoryResponse:
+    return await service.store(UUID(user_id), payload)
 
 
-@router.get("/query", response_model=schemas.MemoryQueryResponse)
-async def query(
+@router.get("/query", response_model=list[schemas.MemoryResponse])
+async def query_memories(
     q: str,
     limit: int = 10,
     user_id: str = Depends(get_current_user_id),
-    svc: MemoryService = Depends(_svc),
-) -> schemas.MemoryQueryResponse:
-    results = await svc.query_memories(user_id, q, limit)
-    return schemas.MemoryQueryResponse(results=results)
+) -> list[schemas.MemoryResponse]:
+    return await service.query(UUID(user_id), q, limit)
 
 
 @router.post("/link", status_code=204)
-async def link(
-    payload: schemas.MemoryLinkRequest,
+async def link_memories(
+    payload: schemas.MemoryLink,
     user_id: str = Depends(get_current_user_id),
-    svc: MemoryService = Depends(_svc),
 ) -> None:
-    await svc.link_memories(payload.source_id, payload.target_id, payload.relationship)
+    await service.link(UUID(user_id), payload)
 
 
-@router.get("/graph", response_model=schemas.MemoryGraphResponse)
-async def graph(
+@router.get("/graph", response_model=schemas.MemoryGraph)
+async def get_graph(
     depth: int = 2,
     user_id: str = Depends(get_current_user_id),
-    svc: MemoryService = Depends(_svc),
-) -> schemas.MemoryGraphResponse:
-    result = await svc.get_memory_graph(user_id, depth)
-    return schemas.MemoryGraphResponse(**result)
+) -> schemas.MemoryGraph:
+    return await service.get_graph(UUID(user_id), depth)
 
 
 @router.delete("/{memory_id}", status_code=204)
 async def delete_memory(
     memory_id: str,
     user_id: str = Depends(get_current_user_id),
-    svc: MemoryService = Depends(_svc),
 ) -> None:
-    await svc.delete_memory(memory_id)
+    await service.delete(UUID(user_id), memory_id)

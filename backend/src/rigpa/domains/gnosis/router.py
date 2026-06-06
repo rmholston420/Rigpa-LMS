@@ -1,74 +1,45 @@
 """
-rigpa.domains.gnosis.router — deep research API endpoints.
+rigpa.domains.gnosis.router — Deep research pipeline endpoints.
 """
 from __future__ import annotations
 
-import asyncio
-import json
-import uuid
-from datetime import datetime, timezone
+from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from rigpa.core.database import get_session
 from rigpa.core.security import get_current_user_id
-from rigpa.domains.gnosis import schemas
-from rigpa.domains.gnosis.pipeline import ResearchJob, ResearchStatus, _jobs, get_job, run_research_pipeline
+from rigpa.domains.gnosis import schemas, service
 
-router = APIRouter(prefix="/gnosis", tags=["gnosis"])
+router = APIRouter()
 
 
-@router.post("/research", status_code=202)
+@router.post("/research", response_model=schemas.ResearchJobResponse, status_code=202)
 async def start_research(
     payload: schemas.ResearchRequest,
-    background_tasks: BackgroundTasks,
     user_id: str = Depends(get_current_user_id),
-) -> dict:
-    job_id = str(uuid.uuid4())
-    job = ResearchJob(
-        job_id=job_id,
-        status=ResearchStatus.pending,
-        question=payload.question,
-        created_at=datetime.now(timezone.utc),
-    )
-    _jobs[job_id] = job
-    background_tasks.add_task(
-        run_research_pipeline,
-        job_id=job_id,
-        question=payload.question,
-        user_id=user_id,
-        store_to_memory=payload.store_to_memory,
-    )
-    return {"job_id": job_id, "status": "pending"}
+    session: AsyncSession = Depends(get_session),
+) -> schemas.ResearchJobResponse:
+    return await service.start_research(payload, UUID(user_id), session)
 
 
-@router.get("/research/{job_id}", response_model=schemas.ResearchJob)
+@router.get("/research/{job_id}", response_model=schemas.ResearchJobResponse)
 async def get_research(
-    job_id: str,
+    job_id: UUID,
     user_id: str = Depends(get_current_user_id),
-) -> schemas.ResearchJob:
-    job = get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Research job not found.")
-    return job
+    session: AsyncSession = Depends(get_session),
+) -> schemas.ResearchJobResponse:
+    return await service.get_research(job_id, UUID(user_id), session)
 
 
 @router.websocket("/research/{job_id}/stream")
 async def stream_research(
     websocket: WebSocket,
-    job_id: str,
+    job_id: UUID,
 ) -> None:
     await websocket.accept()
     try:
-        while True:
-            job = get_job(job_id)
-            if job is None:
-                await websocket.send_text(json.dumps({"error": "Job not found"}))
-                break
-            await websocket.send_text(job.model_dump_json())
-            if job.status in (ResearchStatus.completed, ResearchStatus.failed):
-                break
-            await asyncio.sleep(1)
+        await service.stream_research(job_id, websocket)
     except WebSocketDisconnect:
         pass
-    finally:
-        await websocket.close()
