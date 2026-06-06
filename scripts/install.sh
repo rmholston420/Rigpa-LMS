@@ -43,7 +43,6 @@ done
 
 # ---------------------------------------------------------------------------
 # Helper: reliable JSON field extractor via python3
-# (python3 is guaranteed on Ubuntu 22.04+; avoids grep/sed MAC-address bugs)
 # ---------------------------------------------------------------------------
 json_get_str() {
   local key="$1" json="$2"
@@ -162,12 +161,8 @@ fi
 # STEP 6 — Database migrations
 # ===========================================================================
 # compose.dev.yml uses static dev credentials (not the generated .env ones).
-# We export a DATABASE_URL override so alembic connects to the dev container.
-#
-#   User:     rigpa          (POSTGRES_USER in compose.dev.yml)
-#   Password: rigpa-dev      (POSTGRES_PASSWORD in compose.dev.yml)
-#   DB:       rigpa          (POSTGRES_DB in compose.dev.yml)
-#
+# Export DATABASE_URL override so alembic connects to the dev container:
+#   User: rigpa  Password: rigpa-dev  DB: rigpa
 info "Running database migrations..."
 pushd "$REPO_ROOT" > /dev/null
 
@@ -206,15 +201,18 @@ QUADLET_SRC="$REPO_ROOT/infra/quadlet"
 QUADLET_DEST="$HOME/.config/containers/systemd"
 mkdir -p "$QUADLET_DEST"
 
-for f in "$QUADLET_SRC"/*.container \
-         "$QUADLET_SRC"/*.network   \
-         "$QUADLET_SRC"/*.volume    \
-         "$QUADLET_SRC"/*.target    \
-         "$QUADLET_SRC"/*.kube 2>/dev/null; do
-  [ -f "$f" ] || continue
-  cp "$f" "$QUADLET_DEST/"
-  info "  Installed: $(basename "$f")"
-done
+# find handles missing extensions cleanly without bash glob/redirect issues
+if [ -d "$QUADLET_SRC" ]; then
+  while IFS= read -r f; do
+    cp "$f" "$QUADLET_DEST/"
+    info "  Installed: $(basename "$f")"
+  done < <(find "$QUADLET_SRC" -maxdepth 1 -type f \
+    \( -name '*.container' -o -name '*.network' -o -name '*.volume' \
+       -o -name '*.target'  -o -name '*.kube'   -o -name '*.service' \) \
+    | sort)
+else
+  warn "infra/quadlet/ directory not found — skipping Quadlet install."
+fi
 
 systemctl --user daemon-reload
 info "systemd user daemon reloaded."
