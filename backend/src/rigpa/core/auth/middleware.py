@@ -1,63 +1,70 @@
 """
-rigpa.core.auth.middleware — Starlette JWT authentication middleware.
+rigpa.core.auth.middleware — JWT authentication middleware.
 
-All routes are protected by default. Add a path to ``PUBLIC_PATHS``
-or prefix it with ``/api/v1/auth/`` to bypass token validation.
+Extracts the Bearer token from every request (except public paths),
+decodes it via rigpa.core.auth.jwt, and stores the subject in
+``request.state.user_id``.
+
+Downstream handlers use ``get_current_user_id`` from
+rigpa.core.security to retrieve the value.
+
+All JWT operations delegate to rigpa.core.auth.jwt — no hand-rolled
+Base64 parsing or signature verification anywhere in this file.
 """
-
 from __future__ import annotations
 
-import structlog
-from fastapi import Request, Response
-from fastapi.responses import JSONResponse
-from jose import JWTError
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.types import ASGIApp
 
-from rigpa.core.auth.jwt import decode_token
+from rigpa.core.auth.jwt import TokenError, TokenExpiredError, extract_subject
 
-log = structlog.get_logger(__name__)
-
-# Paths that never require a token
-PUBLIC_PATHS: frozenset[str] = frozenset({
+# ── Paths that never require authentication ───────────────────────────────────
+_PUBLIC_PREFIXES: tuple[str, ...] = (
     "/health",
-    "/healthz",
+    "/api/v1/auth/",
     "/docs",
     "/redoc",
     "/openapi.json",
-})
+)
+
+
+def _is_public(path: str) -> bool:
+    return any(path.startswith(prefix) for prefix in _PUBLIC_PREFIXES)
 
 
 class JWTMiddleware(BaseHTTPMiddleware):
-    """
-    Validate the ``Authorization: Bearer <token>`` header on every
-    non-public request. On success, stores the decoded payload at
-    ``request.state.user``.
-    """
+    """Validate Bearer JWT on every non-public request."""
 
-    async def dispatch(self, request: Request, call_next) -> Response:  # type: ignore[override]
-        path = request.url.path
+    def __init__(self, app: ASGIApp) -> None:
+        super().__init__(app)
 
-        # Allow public paths and the entire auth namespace through without a token
-        if path in PUBLIC_PATHS or path.startswith("/api/v1/auth/"):
+    async def dispatch(self, request: Request, call_next: any) -> Response:  # type: ignore[override]
+        if _is_public(request.url.path):
             return await call_next(request)
 
-        auth_header = request.headers.get("Authorization", "")
-        if not auth_header.startswith("Bearer "):
+        auth_header: str | None = request.headers.get("Authorization")
+        if not auth_header or not auth_header.startswith("Bearer "):
             return JSONResponse(
                 status_code=401,
-                content={"detail": "Missing Bearer token"},
+                content={"detail": "Missing or malformed Authorization header"},
             )
 
-        token = auth_header.removeprefix("Bearer ")
+        token = auth_header.removeprefix("Bearer ").strip()
+
         try:
-            payload = decode_token(token)
-            request.state.user = payload
-            log.debug("jwt_authenticated", sub=payload.get("sub"))
-        except JWTError as exc:
-            log.warning("jwt_invalid", error=str(exc), path=path)
+            subject = extract_subject(token)
+        except TokenExpiredError:
             return JSONResponse(
                 status_code=401,
-                content={"detail": "Invalid or expired token"},
+                content={"detail": "Token has expired"},
+            )
+        except TokenError as exc:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": str(exc)},
             )
 
+        request.state.user_id = subject
         return await call_next(request)

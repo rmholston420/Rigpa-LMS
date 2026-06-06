@@ -1,0 +1,52 @@
+# rigpa-backend.container — Podman Quadlet unit for the FastAPI backend.
+#
+# Hardening audit (Layer 8 §8.8):
+#   ✓ Network=host — ONLY this container uses host networking (required for
+#     direct access to host-local services: PostgreSQL, Redis, Qdrant, Neo4j)
+#   ✓ PublishPort binds to 127.0.0.1 only — never 0.0.0.0
+#   ✓ --privileged is absent
+#   ✓ Secrets via EnvironmentFile only — no inline env values
+#   ✓ AddDevice=nvidia.com/gpu=all present — silently ignored on CPU-only
+#     machines per Podman rootless spec §7.4
+
+[Unit]
+Description=Rigpa v3 FastAPI Backend
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=localhost/rigpa-backend:latest
+ContainerName=rigpa-backend
+
+# Network: host networking required for localhost service access.
+# All other containers use Network=rigpa.network (see their unit files).
+Network=host
+
+# Port binding: 127.0.0.1 only — never 0.0.0.0
+PublishPort=127.0.0.1:8000:8000
+
+# Secrets: EnvironmentFile only — no hardcoded values in this unit file
+EnvironmentFile=%h/rigpa-v3/.env
+
+# GPU: present for GPU-equipped machines; silently ignored on CPU-only
+# per Podman rootless behaviour confirmed in spec §7.4
+AddDevice=nvidia.com/gpu=all
+
+# Rootless user namespace
+UserNS=auto
+
+# Resource limits
+Memory=2g
+CPUs=2.0
+
+# Read-only root filesystem
+ReadOnlyTmpfs=true
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=60s
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,32 @@
+# rigpa-qdrant.container
+#
+# Hardening audit (Layer 8 §8.8):
+#   ✓ Network=rigpa.network (not host)
+#   ✓ PublishPort binds 127.0.0.1 only — never 0.0.0.0
+#   ✓ --privileged absent
+#   ✓ EnvironmentFile for secrets
+
+[Unit]
+Description=Rigpa v3 Qdrant Vector Store
+After=network-online.target
+
+[Container]
+Image=docker.io/qdrant/qdrant:latest
+ContainerName=rigpa-qdrant
+
+Network=rigpa.network
+
+PublishPort=127.0.0.1:6333:6333
+PublishPort=127.0.0.1:6334:6334
+
+EnvironmentFile=%h/rigpa-v3/.env
+
+UserNS=auto
+Memory=1g
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

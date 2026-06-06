@@ -1,0 +1,33 @@
+# rigpa-neo4j.container
+#
+# Hardening audit (Layer 8 §8.8):
+#   ✓ Network=rigpa.network (not host)
+#   ✓ PublishPort binds 127.0.0.1 only — never 0.0.0.0
+#   ✓ --privileged absent
+#   ✓ EnvironmentFile for secrets
+
+[Unit]
+Description=Rigpa v3 Neo4j Graph Database
+After=network-online.target
+
+[Container]
+Image=docker.io/neo4j:5-community
+ContainerName=rigpa-neo4j
+
+Network=rigpa.network
+
+PublishPort=127.0.0.1:7474:7474
+PublishPort=127.0.0.1:7687:7687
+
+EnvironmentFile=%h/rigpa-v3/.env
+
+UserNS=auto
+Memory=2g
+
+[Service]
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=120s
+
+[Install]
+WantedBy=default.target

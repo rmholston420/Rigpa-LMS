@@ -11,8 +11,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rigpa.core.database import get_session
 from rigpa.core.security import get_current_user_id
 from rigpa.domains.goals import schemas, service
+from rigpa.domains.goals.simulation import router as simulation_router
 
 router = APIRouter()
+
+# ── Simulation sub-router ───────────────────────────────────────────────────
+router.include_router(
+    simulation_router,
+    prefix="/simulations",
+    tags=["simulations"],
+)
+
+
+# ── Goal CRUD & lifecycle ───────────────────────────────────────────────────
 
 
 @router.post("", response_model=schemas.GoalResponse, status_code=201)
@@ -21,7 +32,6 @@ async def create_goal(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> schemas.GoalResponse:
-    # service.create_goal(user_id, payload, session)
     return await service.create_goal(str(user_id), payload, session)
 
 
@@ -33,7 +43,6 @@ async def list_goals(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> list[schemas.GoalResponse]:
-    # service.list_goals(user_id, session, status_filter=, skip=, limit=)
     return await service.list_goals(
         str(user_id), session, status_filter=status, skip=skip, limit=limit
     )
@@ -45,7 +54,6 @@ async def get_goal(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> schemas.GoalResponse:
-    # service.get_goal(user_id, goal_id, session)
     return await service.get_goal(str(user_id), str(goal_id), session)
 
 
@@ -56,7 +64,6 @@ async def execute_goal(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> schemas.GoalResponse:
-    # service.start_execution(user_id, goal_id, session)
     return await service.start_execution(str(user_id), str(goal_id), session)
 
 

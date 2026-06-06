@@ -1,0 +1,32 @@
+# rigpa-redis.container
+#
+# Hardening audit (Layer 8 §8.8):
+#   ✓ Network=rigpa.network (not host — only backend uses host)
+#   ✓ PublishPort binds 127.0.0.1 only — never 0.0.0.0
+#   ✓ --privileged absent
+#   ✓ EnvironmentFile for secrets
+
+[Unit]
+Description=Rigpa v3 Redis
+After=network-online.target
+
+[Container]
+Image=docker.io/redis:7-alpine
+ContainerName=rigpa-redis
+
+Network=rigpa.network
+
+PublishPort=127.0.0.1:6379:6379
+
+EnvironmentFile=%h/rigpa-v3/.env
+
+UserNS=auto
+Memory=512m
+ReadOnlyTmpfs=true
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

@@ -6,6 +6,21 @@ backend/test_errors*.txt
 backend/test_errors_digest*.txt
 backend/*.patch
 
+# ── Layer 8: v2 dead-code patterns (never re-add) ───────────────────────────
+# v2 stub routers
+routers/priorityqueue.py
+routers/tektos_*.py
+
+# v2 tektos duplicates
+tektos/hook_engine.py
+tektos/tektos_simulation_router.py
+tektos/tektos_context_loader.py
+tektos/git_ops.py
+
+# v2 legacy docs
+BUGFIX_LOG.md
+Memories.md
+
 # Build artifacts
 backend/dist/
 backend/.venv/
@@ -45,3 +60,6 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
+
+# RSA keys — never commit
+*.pem

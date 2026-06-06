@@ -8,7 +8,6 @@ The module exposes ``app`` at module level for uvicorn, but all wiring
 happens inside ``create_app()`` so the factory can be called independently
 by tests.
 """
-
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
@@ -39,47 +38,62 @@ log = structlog.get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan — startup then shutdown."""
-    # ── Startup ──────────────────────────────────────────────────────────────────────────
+    # ── Startup ──────────────────────────────────────────────────────────────
     configure_logging(json_logs=settings.is_production)
     log.info("rigpa_starting", env=settings.rigpa_env)
 
-    # ── Plugin lifecycle ──────────────────────────────────────────────────────────────
+    # ── Plugin lifecycle ──────────────────────────────────────────────────────
     registry = PluginRegistry()
-    discover_plugins(registry)          # load entry points, never raises
-    await setup_plugins(registry, app)  # call plugin.setup(app) for each
+    discover_plugins(registry)
+    await setup_plugins(registry, app)
     app.state.plugin_registry = registry
 
-    # ── Publish startup event ────────────────────────────────────────────────────────
     bus = get_event_bus()
     await bus.publish(APP_STARTED, {"env": settings.rigpa_env})
 
-    log.info(
-        "rigpa_started",
-        env=settings.rigpa_env,
-        plugins=registry.names(),
-    )
+    log.info("rigpa_started", env=settings.rigpa_env, plugins=registry.names())
 
     yield
 
-    # ── Shutdown ───────────────────────────────────────────────────────────────────────
+    # ── Shutdown ──────────────────────────────────────────────────────────────
     log.info("rigpa_stopping")
     await bus.publish(APP_STOPPING, {})
-
-    # Tear down plugins in LIFO order before closing shared connections
     await teardown_plugins(registry)
-
-    # Close connections in reverse dependency order
     await close_redis()
     await close_neo4j_driver()
     await close_qdrant_client()
     await close_ollama_client()
     await close_engine()
-
     log.info("rigpa_stopped")
 
 
 def create_app() -> FastAPI:
-    """Create and configure the FastAPI application."""
+    """Create and configure the FastAPI application.
+
+    CORS hardening
+    ──────────────
+    In development  → allow origins from settings.rigpa_cors_origins
+                      (defaults to ["http://localhost:5173"]).
+    In production   → allow ONLY the explicit list from settings.
+                      ["*"] is NEVER permitted in production.
+
+    The wildcard ["*"] is rejected at startup in production mode to
+    prevent accidental misconfiguration.
+    """
+    cors_origins: list[str] = list(settings.rigpa_cors_origins)
+
+    if settings.is_production:
+        # Hard guard: refuse to start if someone accidentally set ["*"] in prod.
+        if "*" in cors_origins or cors_origins == ["*"]:
+            raise RuntimeError(
+                "CORS wildcard ['*'] is not permitted in production. "
+                "Set RIGPA_CORS_ORIGINS to explicit allowed origins."
+            )
+    else:
+        # Development convenience — allow localhost variants if list is empty.
+        if not cors_origins:
+            cors_origins = ["http://localhost:5173", "http://localhost:3000"]
+
     app = FastAPI(
         title="Rigpa",
         version="3.0.0",
@@ -90,17 +104,17 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # ── Middleware (outermost → innermost = last added → first executed) ───
+    # ── Middleware (outermost → innermost = last added → first executed) ──────
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.rigpa_cors_origins,
+        allow_origins=cors_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
     app.add_middleware(JWTMiddleware)
 
-    # ── Routers ───────────────────────────────────────────────────────────────────────
+    # ── Routers ───────────────────────────────────────────────────────────────
     app.include_router(health_router)
     app.include_router(v1_router, prefix="/api/v1")
 
