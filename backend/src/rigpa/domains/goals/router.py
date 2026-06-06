@@ -21,7 +21,8 @@ async def create_goal(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> schemas.GoalResponse:
-    return await service.create_goal(payload, UUID(user_id), session)
+    # service.create_goal(user_id, payload, session)
+    return await service.create_goal(str(user_id), payload, session)
 
 
 @router.get("", response_model=list[schemas.GoalResponse])
@@ -32,7 +33,10 @@ async def list_goals(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> list[schemas.GoalResponse]:
-    return await service.list_goals(UUID(user_id), session, status=status, skip=skip, limit=limit)
+    # service.list_goals(user_id, session, status_filter=, skip=, limit=)
+    return await service.list_goals(
+        str(user_id), session, status_filter=status, skip=skip, limit=limit
+    )
 
 
 @router.get("/{goal_id}", response_model=schemas.GoalResponse)
@@ -41,7 +45,8 @@ async def get_goal(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> schemas.GoalResponse:
-    return await service.get_goal(goal_id, UUID(user_id), session)
+    # service.get_goal(user_id, goal_id, session)
+    return await service.get_goal(str(user_id), str(goal_id), session)
 
 
 @router.post("/{goal_id}/execute", response_model=schemas.GoalResponse)
@@ -51,7 +56,8 @@ async def execute_goal(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> schemas.GoalResponse:
-    return await service.start_execution(goal_id, UUID(user_id), session, background_tasks)
+    # service.start_execution(user_id, goal_id, session)
+    return await service.start_execution(str(user_id), str(goal_id), session)
 
 
 @router.post("/{goal_id}/pause", response_model=schemas.GoalResponse)
@@ -60,7 +66,7 @@ async def pause_goal(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> schemas.GoalResponse:
-    return await service.pause_goal(goal_id, UUID(user_id), session)
+    return await service.pause_goal(str(user_id), str(goal_id), session)
 
 
 @router.post("/{goal_id}/resume", response_model=schemas.GoalResponse)
@@ -69,7 +75,7 @@ async def resume_goal(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> schemas.GoalResponse:
-    return await service.resume_goal(goal_id, UUID(user_id), session)
+    return await service.resume_goal(str(user_id), str(goal_id), session)
 
 
 @router.delete("/{goal_id}", status_code=204)
@@ -78,7 +84,7 @@ async def delete_goal(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> None:
-    await service.delete_goal(goal_id, UUID(user_id), session)
+    await service.delete_goal(str(user_id), str(goal_id), session)
 
 
 @router.get("/{goal_id}/steps", response_model=list[schemas.GoalStepResponse])
@@ -87,7 +93,7 @@ async def list_steps(
     user_id: str = Depends(get_current_user_id),
     session: AsyncSession = Depends(get_session),
 ) -> list[schemas.GoalStepResponse]:
-    return await service.list_steps(goal_id, UUID(user_id), session)
+    return await service.list_steps(str(user_id), str(goal_id), session)
 
 
 @router.websocket("/{goal_id}/stream")
