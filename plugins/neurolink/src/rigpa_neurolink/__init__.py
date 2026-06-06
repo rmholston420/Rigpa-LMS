@@ -1,7 +1,9 @@
-"""Rigpa Neurolink plugin — EEG/BCI integration.
+"""rigpa-neurolink — EEG/BCI plugin for Rigpa-v3.
 
-Entry point declared in pyproject.toml:
-    [project.entry-points.'rigpa.plugins']
-    neurolink = 'rigpa_neurolink:plugin'
+Migrated from v2 neurolink/ directory.
+All hardware access is funnelled through MockAdapter in tests.
 """
-from rigpa_neurolink.plugin import NeurolinkPlugin as plugin  # noqa: F401
+from rigpa_neurolink.plugin import NeurolinkPlugin
+
+__all__ = ["NeurolinkPlugin"]
+__version__ = "0.1.0"

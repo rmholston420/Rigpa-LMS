@@ -5,15 +5,15 @@ build-backend = "hatchling.build"
 [project]
 name = "rigpa-neurolink"
 version = "0.1.0"
-description = "Rigpa Neurolink plugin — EEG/BCI integration"
+description = "EEG/BCI neurolink plugin for Rigpa-v3"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.110",
-    "pydantic>=2.6",
+    "fastapi>=0.115",
+    "pydantic>=2.0",
 ]
 
 [project.entry-points."rigpa.plugins"]
-neurolink = "rigpa_neurolink:plugin"
+neurolink = "rigpa_neurolink.plugin:NeurolinkPlugin"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/rigpa_neurolink"]

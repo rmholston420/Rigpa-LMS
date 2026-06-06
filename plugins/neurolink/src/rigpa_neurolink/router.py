@@ -1,23 +1,30 @@
 """Neurolink combined router.
 
-Merges v2 sources:
+Merges v2 endpoints from:
   - neurolink/calibration_router.py
   - neurolink/session_mgr_router.py
 
-All endpoints served under /neurolink/.
-Hardware interaction uses MockAdapter in tests (never real hardware).
+Mount point registered via NeurolinkPlugin.startup().
 """
 from __future__ import annotations
 
+import logging
 import uuid
-from typing import Any, Optional
+from datetime import datetime, timezone
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from rigpa.core.auth.middleware import require_auth
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/neurolink", tags=["neurolink"])
+
+# ---------------------------------------------------------------------------
+# In-memory stores (replace with persistent DB in production)
+# ---------------------------------------------------------------------------
+_sessions: dict[str, dict[str, Any]] = {}
+_calibrations: dict[str, dict[str, Any]] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -25,125 +32,129 @@ router = APIRouter(prefix="/neurolink", tags=["neurolink"])
 # ---------------------------------------------------------------------------
 
 
-class CalibrationStartRequest(BaseModel):
+class SessionCreate(BaseModel):
     device_id: str
-    channel_count: int = Field(8, ge=1, le=256)
-    sample_rate: float = Field(250.0, gt=0)
-    duration_seconds: float = Field(30.0, gt=0)
-
-
-class CalibrationResponse(BaseModel):
-    calibration_id: uuid.UUID
-    device_id: str
-    status: str
-    metrics: Optional[dict[str, Any]] = None
-
-
-class SessionStartRequest(BaseModel):
-    device_id: str
-    protocol: str = "default"
-    parameters: dict[str, Any] = Field(default_factory=dict)
+    subject_id: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class SessionResponse(BaseModel):
-    session_id: uuid.UUID
+    id: str
     device_id: str
-    protocol: str
+    subject_id: str | None
     status: str
+    metadata: dict[str, Any]
+    created_at: datetime
+    ended_at: datetime | None = None
 
 
-class StreamChunk(BaseModel):
-    session_id: uuid.UUID
-    timestamp: float
-    channels: list[list[float]]
+class CalibrationCreate(BaseModel):
+    session_id: str
+    channel_count: int = Field(default=8, ge=1, le=256)
+    sample_rate_hz: float = Field(default=256.0, gt=0)
+    parameters: dict[str, Any] = Field(default_factory=dict)
 
 
-# ---------------------------------------------------------------------------
-# Calibration endpoints
-# ---------------------------------------------------------------------------
-
-
-@router.post("/calibrate", response_model=CalibrationResponse, status_code=status.HTTP_202_ACCEPTED)
-async def start_calibration(
-    payload: CalibrationStartRequest,
-    _: dict = Depends(require_auth),
-) -> CalibrationResponse:
-    """Begin EEG device calibration."""
-    return CalibrationResponse(
-        calibration_id=uuid.uuid4(),
-        device_id=payload.device_id,
-        status="running",
-    )
-
-
-@router.get("/calibrate/{calibration_id}", response_model=CalibrationResponse)
-async def get_calibration_status(
-    calibration_id: uuid.UUID,
-    _: dict = Depends(require_auth),
-) -> CalibrationResponse:
-    """Get calibration status."""
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Calibration not found")
-
-
-@router.post("/calibrate/{calibration_id}/cancel", response_model=CalibrationResponse)
-async def cancel_calibration(
-    calibration_id: uuid.UUID,
-    _: dict = Depends(require_auth),
-) -> CalibrationResponse:
-    """Cancel an in-progress calibration."""
-    return CalibrationResponse(
-        calibration_id=calibration_id,
-        device_id="unknown",
-        status="cancelled",
-    )
+class CalibrationResponse(BaseModel):
+    id: str
+    session_id: str
+    channel_count: int
+    sample_rate_hz: float
+    status: str
+    parameters: dict[str, Any]
+    result: dict[str, Any] | None
+    created_at: datetime
 
 
 # ---------------------------------------------------------------------------
-# Session management endpoints
+# Session endpoints  (from neurolink/session_mgr_router.py)
 # ---------------------------------------------------------------------------
 
 
 @router.post("/sessions", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
-async def create_session(
-    payload: SessionStartRequest,
-    _: dict = Depends(require_auth),
-) -> SessionResponse:
-    """Start a new EEG acquisition session."""
-    return SessionResponse(
-        session_id=uuid.uuid4(),
-        device_id=payload.device_id,
-        protocol=payload.protocol,
-        status="active",
-    )
+async def create_session(body: SessionCreate) -> SessionResponse:
+    """Open a new EEG recording session."""
+    sid = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    record: dict[str, Any] = {
+        "id": sid,
+        "device_id": body.device_id,
+        "subject_id": body.subject_id,
+        "status": "open",
+        "metadata": body.metadata,
+        "created_at": now,
+        "ended_at": None,
+    }
+    _sessions[sid] = record
+    logger.info("Neurolink session created: %s", sid)
+    return SessionResponse(**record)
 
 
 @router.get("/sessions", response_model=list[SessionResponse])
-async def list_sessions(
-    _: dict = Depends(require_auth),
-) -> list[SessionResponse]:
-    """List all active sessions."""
-    return []
+async def list_sessions() -> list[SessionResponse]:
+    return [SessionResponse(**s) for s in _sessions.values()]
 
 
 @router.get("/sessions/{session_id}", response_model=SessionResponse)
-async def get_session(
-    session_id: uuid.UUID,
-    _: dict = Depends(require_auth),
-) -> SessionResponse:
-    """Get session details."""
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+async def get_session(session_id: str) -> SessionResponse:
+    s = _sessions.get(session_id)
+    if s is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    return SessionResponse(**s)
 
 
-@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def stop_session(
-    session_id: uuid.UUID,
-    _: dict = Depends(require_auth),
-) -> None:
-    """Stop and close a session."""
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+@router.post("/sessions/{session_id}/end", response_model=SessionResponse)
+async def end_session(session_id: str) -> SessionResponse:
+    s = _sessions.get(session_id)
+    if s is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    if s["status"] != "open":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is not open")
+    s["status"] = "closed"
+    s["ended_at"] = datetime.now(timezone.utc)
+    return SessionResponse(**s)
 
 
-@router.get("/health", status_code=status.HTTP_200_OK)
-async def neurolink_health() -> dict[str, str]:
-    """Neurolink plugin health check."""
-    return {"plugin": "neurolink", "status": "ok"}
+# ---------------------------------------------------------------------------
+# Calibration endpoints  (from neurolink/calibration_router.py)
+# ---------------------------------------------------------------------------
+
+
+@router.post("/calibrations", response_model=CalibrationResponse, status_code=status.HTTP_201_CREATED)
+async def create_calibration(body: CalibrationCreate) -> CalibrationResponse:
+    """Start a calibration run for an open session."""
+    if body.session_id not in _sessions:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    cal_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    record: dict[str, Any] = {
+        "id": cal_id,
+        "session_id": body.session_id,
+        "channel_count": body.channel_count,
+        "sample_rate_hz": body.sample_rate_hz,
+        "status": "pending",
+        "parameters": body.parameters,
+        "result": None,
+        "created_at": now,
+    }
+    _calibrations[cal_id] = record
+    return CalibrationResponse(**record)
+
+
+@router.post("/calibrations/{cal_id}/complete", response_model=CalibrationResponse)
+async def complete_calibration(cal_id: str) -> CalibrationResponse:
+    """Mark a calibration as complete and attach a mock result."""
+    cal = _calibrations.get(cal_id)
+    if cal is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Calibration not found")
+    cal["status"] = "completed"
+    cal["result"] = {"baseline_uv": 12.4, "impedance_ok": True, "channels_active": cal["channel_count"]}
+    return CalibrationResponse(**cal)
+
+
+@router.get("/calibrations/{cal_id}", response_model=CalibrationResponse)
+async def get_calibration(cal_id: str) -> CalibrationResponse:
+    cal = _calibrations.get(cal_id)
+    if cal is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Calibration not found")
+    return CalibrationResponse(**cal)

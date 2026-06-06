@@ -1,1 +1,1 @@
-"""Neurolink MCP server package."""
+"""MCP server package for rigpa-neurolink."""
