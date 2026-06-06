@@ -22,10 +22,12 @@ from starlette.types import ASGIApp
 
 from rigpa.core.auth.jwt import TokenError, TokenExpiredError, extract_subject
 
-# ── Paths that never require authentication ───────────────────────────────────
+# ── Paths that never require authentication ──────────────────────────────────────
 _PUBLIC_PREFIXES: tuple[str, ...] = (
     "/health",
     "/api/v1/auth/",
+    # VSM status is a public system-health endpoint (no auth dependency in router)
+    "/api/v1/governance/vsm/",
     "/docs",
     "/redoc",
     "/openapi.json",
@@ -36,7 +38,7 @@ def _is_public(path: str) -> bool:
     return any(path.startswith(prefix) for prefix in _PUBLIC_PREFIXES)
 
 
-# ── Starlette middleware ─────────────────────────────────────────────────────────
+# ── Starlette middleware ─────────────────────────────────────────────────────────────────
 
 
 class JWTMiddleware(BaseHTTPMiddleware):
@@ -78,7 +80,7 @@ class JWTMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
-# ── FastAPI dependency ──────────────────────────────────────────────────────────────
+# ── FastAPI dependency ──────────────────────────────────────────────────────────────────────
 
 _http_bearer = HTTPBearer(auto_error=True)
 
