@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import Column, JSON, String, Text
+from sqlalchemy import Column, JSON, String
 
 from rigpa.db.base import Base, TimestampMixin
 

@@ -16,7 +16,6 @@ from rigpa.domains.goals.schemas import (
     GoalCreate,
     GoalResponse,
     GoalStepResponse,
-    GoalUpdate,
 )
 from rigpa.domains.goals.simulation import router as simulation_router
 

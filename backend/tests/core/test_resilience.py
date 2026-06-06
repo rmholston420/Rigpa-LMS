@@ -21,7 +21,7 @@ from rigpa.core.resilience import (
 from rigpa.core.resilience.circuit_breaker import CircuitOpenError
 
 
-# ── CircuitBreaker ────────────────────────────────────────────────────────────
+# ── CircuitBreaker ─────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_circuit_breaker_starts_closed():
@@ -32,10 +32,10 @@ async def test_circuit_breaker_starts_closed():
 @pytest.mark.asyncio
 async def test_circuit_breaker_passes_success():
     cb = CircuitBreaker(name="cb-ok", failure_threshold=3, recovery_timeout=60.0)
-    result = await cb.call(asyncio.coroutine(lambda: {"ok": True})()  if False else (lambda: None), ) if False else await cb.call(lambda: asyncio.sleep(0))
-    # simpler approach:
+
     async def noop():
         return 42
+
     val = await cb.call(noop)
     assert val == 42
 
@@ -79,7 +79,7 @@ async def test_circuit_breaker_resets_on_success():
     assert cb._failure_count == 0
 
 
-# ── RateLimiter ───────────────────────────────────────────────────────────────
+# ── RateLimiter ───────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_rate_limiter_allows_within_limit():
@@ -96,7 +96,7 @@ async def test_rate_limiter_raises_when_exhausted():
         await rl.acquire()
 
 
-# ── RetryPolicy / retry_async ─────────────────────────────────────────────────
+# ── RetryPolicy / retry_async ───────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_retry_async_succeeds_first_try():
@@ -135,7 +135,7 @@ async def test_retry_async_raises_after_max_attempts():
         await retry_async(always_fail, policy=RetryPolicy(max_attempts=2, base_delay=0.0))
 
 
-# ── with_timeout ──────────────────────────────────────────────────────────────
+# ── with_timeout ────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_with_timeout_completes():
@@ -155,7 +155,7 @@ async def test_with_timeout_raises_on_exceed():
         await with_timeout(slow, timeout=0.01)
 
 
-# ── Bulkhead ──────────────────────────────────────────────────────────────────
+# ── Bulkhead ───────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_bulkhead_allows_within_capacity():
@@ -167,8 +167,7 @@ async def test_bulkhead_allows_within_capacity():
 @pytest.mark.asyncio
 async def test_bulkhead_raises_when_full():
     bh = Bulkhead(name="bh-full", max_concurrent=1, max_queue=0)
-    # drain the semaphore
-    acquired = []
+    # drain the semaphore to simulate exhaustion
     for _ in range(bh._queue_semaphore._value):
         bh._queue_semaphore._value = 0
         break
@@ -177,7 +176,7 @@ async def test_bulkhead_raises_when_full():
             pass
 
 
-# ── DeadLetterQueue ───────────────────────────────────────────────────────────
+# ── DeadLetterQueue ─────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_dead_letter_queue_enqueue_dequeue():

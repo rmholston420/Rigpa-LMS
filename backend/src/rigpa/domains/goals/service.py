@@ -3,7 +3,6 @@ rigpa.domains.goals.service — Goal CRUD and execution orchestration.
 """
 from __future__ import annotations
 
-import uuid as _uuid
 from typing import List, Optional
 
 import structlog
@@ -120,7 +119,6 @@ async def start_execution(
     if goal.status == GoalStatus.running.value:
         raise HTTPException(status_code=409, detail="Goal is already running.")
 
-    # Build a standard ExecutionContext (task_id + payload)
     ctx = ExecutionContext(
         task_id=str(goal_id),
         payload={"user_id": user_id, "goal_id": str(goal_id)},

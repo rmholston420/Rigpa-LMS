@@ -80,7 +80,7 @@ class CircuitBreaker:
 
         try:
             result = await func(*args, **kwargs)
-        except Exception as exc:
+        except Exception:
             async with self._lock:
                 self._on_failure()
             raise
