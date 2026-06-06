@@ -1,8 +1,5 @@
 """
 rigpa.domains.auth.service — authentication business logic.
-
-Exposes both the legacy bare-function API (used by the router) and the
-class-based ``AuthService`` API (used by domain unit tests).
 """
 from __future__ import annotations
 
@@ -11,6 +8,7 @@ from typing import Optional
 
 import structlog
 from fastapi import HTTPException, status
+from jose import JWTError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,8 +34,6 @@ log = structlog.get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 class AuthError(Exception):
-    """Raised by AuthService for authentication/authorisation failures."""
-
     def __init__(self, detail: str, status_code: int = 400) -> None:
         super().__init__(detail)
         self.detail = detail
@@ -45,7 +41,7 @@ class AuthError(Exception):
 
 
 # ---------------------------------------------------------------------------
-# Token response with embedded user (used by AuthService.login)
+# Return types
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -61,12 +57,10 @@ class MessageResult:
 
 
 # ---------------------------------------------------------------------------
-# Class-based service (consumed by domain tests)
+# Class-based service
 # ---------------------------------------------------------------------------
 
 class AuthService:
-    """Stateless service object — wraps an AsyncSession."""
-
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
@@ -79,7 +73,6 @@ class AuthService:
         )
         if existing.scalars().first():
             raise AuthError("Email or username already registered.", status_code=409)
-
         user = User(
             email=payload.email,
             username=payload.username or "",
@@ -94,7 +87,7 @@ class AuthService:
         return UserResponse.model_validate(user)
 
     async def login(self, username_or_email: str, password: str) -> TokenWithUser:
-        """Authenticate by username OR email, return token + user."""
+        """Authenticate by username OR email."""
         result = await self._session.execute(
             select(User).where(
                 (User.username == username_or_email)
@@ -113,10 +106,13 @@ class AuthService:
             user=UserResponse.model_validate(user),
         )
 
-    async def authenticate(self, email: str, password: str) -> TokenResponse:
-        """Authenticate by email only, return plain TokenResponse."""
+    async def authenticate(self, username_or_email: str, password: str) -> TokenResponse:
+        """Authenticate by username OR email, return plain TokenResponse."""
         result = await self._session.execute(
-            select(User).where(User.email == email)
+            select(User).where(
+                (User.username == username_or_email)
+                | (User.email == username_or_email)
+            )
         )
         user = result.scalars().first()
         if not user or not verify_password(password, user.hashed_password):
@@ -191,46 +187,98 @@ class AuthService:
 
 
 # ---------------------------------------------------------------------------
-# Legacy bare-function API (used by the router)
+# Bare-function API (used by router)
 # ---------------------------------------------------------------------------
 
-async def register_user(
-    payload: UserCreate,
-    session: AsyncSession,
-) -> UserResponse:
-    svc = AuthService(session)
+async def register_user(payload: UserCreate, session: AsyncSession) -> UserResponse:
     try:
-        return await svc.register(payload)
+        return await AuthService(session).register(payload)
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 async def authenticate_user(
-    email: str,
-    password: str,
-    session: AsyncSession,
+    username_or_email: str, password: str, session: AsyncSession
 ) -> TokenResponse:
-    return await AuthService(session).authenticate(email, password)
+    return await AuthService(session).authenticate(username_or_email, password)
 
 
-async def get_user_by_id(
-    user_id: str,
-    session: AsyncSession,
-) -> UserResponse:
+async def get_user_by_id(user_id: str, session: AsyncSession) -> UserResponse:
     try:
         return await AuthService(session).get_by_id(user_id)
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
-async def refresh_token(
-    token: str,
+async def change_user_password(
+    user_id: str,
+    current_password: str,
+    new_password: str,
     session: AsyncSession,
 ) -> TokenResponse:
+    """Verify current password, set new one, return a fresh token."""
+    svc = AuthService(session)
+    try:
+        await svc.change_password(user_id, current_password, new_password)
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    # Re-authenticate to return a fresh token
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalars().first()
+    token = create_access_token(subject=user.id)
+    return TokenResponse(access_token=token)
+
+
+async def request_password_reset(email: str, session: AsyncSession) -> None:
+    """
+    Silently no-ops when the email is unknown (prevents user enumeration).
+    In production this would dispatch an email with a signed reset token.
+    """
+    result = await session.execute(select(User).where(User.email == email))
+    user = result.scalars().first()
+    if user:
+        # Token stored on user or dispatched via email service.
+        # For now just log — the endpoint always returns 202.
+        log.info("password_reset_requested", user_id=user.id)
+
+
+async def confirm_password_reset(
+    token: str, new_password: str, session: AsyncSession
+) -> None:
+    """Validate the JWT reset token and update the user's password."""
+    try:
+        payload = decode_access_token(token)
+    except (JWTError, Exception) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token.",
+        ) from exc
+
+    user_id: str | None = payload.get("sub")
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid reset token.",
+        )
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalars().first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User not found.",
+        )
+    user.hashed_password = hash_password(new_password)
+    await session.commit()
+    log.info("password_reset_confirmed", user_id=user.id)
+
+
+async def refresh_token(token: str, session: AsyncSession) -> TokenResponse:
     payload = decode_access_token(token)
     user_id: str | None = payload.get("sub")
     if not user_id:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token."
+        )
     result = await session.execute(select(User).where(User.id == user_id))
     user = result.scalars().first()
     if not user or not user.is_active:
@@ -238,5 +286,4 @@ async def refresh_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User inactive or deleted.",
         )
-    new_token = create_access_token(subject=user.id)
-    return TokenResponse(access_token=new_token)
+    return TokenResponse(access_token=create_access_token(subject=user.id))

@@ -1,6 +1,7 @@
 """
 Unit tests for AuthService — called directly, no HTTP layer.
 All emails use @example.com (pydantic rejects .test/.local TLDs).
+Passwords meet the 8-char / uppercase / digit policy enforced by UserCreate.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ async def test_register_and_get_by_email(db_session):
             email="direct@example.com",
             username="directuser",
             display_name="Direct",
-            password="correct-horse-battery",
+            password="CorrectHorse1!",
         )
     )
     assert user_read.email == "direct@example.com"
@@ -34,7 +35,7 @@ async def test_duplicate_registration_raises_409(db_session):
         email="dupe@example.com",
         username="dupeuser",
         display_name="D",
-        password="correct-horse-battery",
+        password="CorrectHorse1!",
     )
     await svc.register(payload)
     with pytest.raises(AuthError) as exc_info:
@@ -50,10 +51,10 @@ async def test_authenticate_success(db_session):
             email="auth@example.com",
             username="authuser",
             display_name="Auth",
-            password="correct-horse-battery",
+            password="CorrectHorse1!",
         )
     )
-    token_resp = await svc.authenticate("auth@example.com", "correct-horse-battery")
+    token_resp = await svc.authenticate("auth@example.com", "CorrectHorse1!")
     assert token_resp.token_type == "bearer"
     assert len(token_resp.access_token) > 10
 
@@ -66,11 +67,11 @@ async def test_authenticate_wrong_password_raises_401(db_session):
             email="wrongpw@example.com",
             username="wrongpwuser",
             display_name="W",
-            password="correct-horse-battery",
+            password="CorrectHorse1!",
         )
     )
     with pytest.raises(Exception) as exc_info:
-        await svc.authenticate("wrongpw@example.com", "not-the-right-one")
+        await svc.authenticate("wrongpw@example.com", "NotTheRightOne1!")
     assert getattr(exc_info.value, "status_code", None) == 401
 
 
@@ -82,7 +83,7 @@ async def test_update_display_name(db_session):
             email="update@example.com",
             username="updateuser",
             display_name="Old Name",
-            password="correct-horse-battery",
+            password="CorrectHorse1!",
         )
     )
     updated = await svc.update(user_read.id, UserUpdate(display_name="New Name"))
@@ -97,10 +98,10 @@ async def test_deactivate_blocks_login(db_session):
             email="deact@example.com",
             username="deactuser",
             display_name="Deact",
-            password="correct-horse-battery",
+            password="CorrectHorse1!",
         )
     )
     await svc.deactivate(user_read.id)
     with pytest.raises(Exception) as exc_info:
-        await svc.authenticate("deact@example.com", "correct-horse-battery")
+        await svc.authenticate("deact@example.com", "CorrectHorse1!")
     assert getattr(exc_info.value, "status_code", None) == 403
