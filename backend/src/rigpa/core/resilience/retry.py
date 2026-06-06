@@ -1,103 +1,88 @@
+"""Retry with exponential back-off and jitter.
+
+Migrated from v2 tektos/retry_service.py.
 """
-rigpa.core.resilience.retry — Tenacity-backed async retry primitive.
-
-Supports three backoff strategies:
-    ``"exponential"``  Wait doubles with each attempt (jittered).
-    ``"linear"``       Wait increases linearly.
-    ``"fixed"``        Constant wait between attempts.
-
-Two usage styles::
-
-    # Style 1 — pass a callable (required for retry to re-invoke)
-    result = await AsyncRetry(max_attempts=3).execute(my_fn, arg1)
-
-    # Style 2 — .call() is an alias
-    result = await AsyncRetry(max_attempts=3).call(my_fn, arg1)
-"""
-
 from __future__ import annotations
 
-from typing import Any, Awaitable, Callable, Literal
+import asyncio
+import functools
+import logging
+import random
+from dataclasses import dataclass, field
+from typing import Any, Callable, Coroutine, Tuple, Type
 
-import structlog
-from tenacity import (
-    AsyncRetrying,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_fixed,
-    wait_random_exponential,
-)
-
-log = structlog.get_logger(__name__)
-
-BackoffStrategy = Literal["exponential", "linear", "fixed"]
+logger = logging.getLogger(__name__)
 
 
-class Retry:
-    """
-    Configurable async retry with pluggable backoff.
+@dataclass
+class RetryPolicy:
+    """Configuration for the retry decorator.
 
     Args:
-        max_attempts: Total attempts before giving up (includes first try).
-        backoff:      One of ``"exponential"``, ``"linear"``, ``"fixed"``.
-        wait_min:     Minimum wait between retries (seconds).
-        wait_max:     Maximum wait between retries (seconds).
-        retry_on:     Exception types that trigger a retry.
+        max_attempts: Total attempts including the first call.
+        base_delay: Initial back-off delay in seconds.
+        max_delay: Cap on back-off delay.
+        backoff_factor: Multiplier for each successive delay.
+        jitter: If True, add random jitter to avoid thundering herd.
+        retriable_exceptions: Exceptions that trigger a retry (defaults to all).
     """
 
-    def __init__(
-        self,
-        max_attempts: int = 3,
-        backoff: BackoffStrategy = "exponential",
-        wait_min: float = 1.0,
-        wait_max: float = 30.0,
-        retry_on: tuple[type[Exception], ...] = (Exception,),
-    ) -> None:
-        self.max_attempts = max_attempts
-        self.backoff = backoff
-        self.wait_min = wait_min
-        self.wait_max = wait_max
-        self.retry_on = retry_on
+    max_attempts: int = 3
+    base_delay: float = 0.5
+    max_delay: float = 30.0
+    backoff_factor: float = 2.0
+    jitter: bool = True
+    retriable_exceptions: Tuple[Type[BaseException], ...] = field(
+        default_factory=lambda: (Exception,)
+    )
 
-    def _build_wait(self):
-        if self.backoff == "exponential":
-            return wait_random_exponential(min=self.wait_min, max=self.wait_max)
-        # linear or fixed
-        return wait_fixed(self.wait_min)
-
-    async def execute(
-        self,
-        fn: Callable[..., Awaitable[Any]],
-        *args: Any,
-        **kwargs: Any,
-    ) -> Any:
-        """Execute *fn* with retry logic applied. *fn* must be a callable
-        (not a coroutine) so tenacity can re-invoke it on each attempt."""
-        attempt = 0
-        result: Any = None
-        async for attempt_ctx in AsyncRetrying(
-            stop=stop_after_attempt(self.max_attempts),
-            wait=self._build_wait(),
-            retry=retry_if_exception_type(self.retry_on),
-            reraise=True,
-        ):
-            with attempt_ctx:
-                attempt += 1
-                if attempt > 1:
-                    log.warning("retry_attempt", attempt=attempt, max=self.max_attempts)
-                result = await fn(*args, **kwargs)
-        return result
-
-    # .call() is an alias for .execute() for API consistency with other primitives
-    async def call(
-        self,
-        fn: Callable[..., Awaitable[Any]],
-        *args: Any,
-        **kwargs: Any,
-    ) -> Any:
-        """Alias for :meth:`execute`."""
-        return await self.execute(fn, *args, **kwargs)
+    def delay_for(self, attempt: int) -> float:
+        """Compute sleep duration for *attempt* (0-indexed)."""
+        delay = min(self.base_delay * (self.backoff_factor**attempt), self.max_delay)
+        if self.jitter:
+            delay *= random.uniform(0.5, 1.5)
+        return delay
 
 
-# Async-prefixed alias
-AsyncRetry = Retry
+_DEFAULT_POLICY = RetryPolicy()
+
+
+def retry(
+    policy: RetryPolicy = _DEFAULT_POLICY,
+) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Callable[..., Coroutine[Any, Any, Any]]]:
+    """Decorator — retry an async function according to *policy*.
+
+    Usage::
+
+        @retry(RetryPolicy(max_attempts=5, retriable_exceptions=(httpx.TransportError,)))
+        async def call_api() -> dict:
+            ...
+    """
+
+    def decorator(
+        fn: Callable[..., Coroutine[Any, Any, Any]],
+    ) -> Callable[..., Coroutine[Any, Any, Any]]:
+        @functools.wraps(fn)
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            last_exc: BaseException | None = None
+            for attempt in range(policy.max_attempts):
+                try:
+                    return await fn(*args, **kwargs)
+                except policy.retriable_exceptions as exc:  # type: ignore[misc]
+                    last_exc = exc
+                    if attempt < policy.max_attempts - 1:
+                        delay = policy.delay_for(attempt)
+                        logger.warning(
+                            "Retry %d/%d for %s in %.2fs — %s",
+                            attempt + 1,
+                            policy.max_attempts,
+                            fn.__qualname__,
+                            delay,
+                            exc,
+                        )
+                        await asyncio.sleep(delay)
+            raise last_exc  # type: ignore[misc]
+
+        return wrapper
+
+    return decorator

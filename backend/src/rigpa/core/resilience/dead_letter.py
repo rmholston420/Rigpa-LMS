@@ -1,81 +1,99 @@
-"""
-rigpa.core.resilience.dead_letter — Redis-backed dead-letter queue.
+"""Dead Letter Queue — stores failed messages for later inspection/replay.
 
-When a call fails after all retries are exhausted, the DeadLetterQueue
-writes a JSON record to a Redis list so the failure can be inspected,
-replayed, or alerted on later.
+Migrated from v2 tektos/dead_letter_service.py.
+In-memory implementation; can be replaced with a persistent backend.
 """
-
 from __future__ import annotations
 
-import json
+import asyncio
 import time
-from typing import Any, Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any, Callable, Coroutine, Generic, List, Optional, TypeVar
 
-import structlog
-
-from rigpa.core.redis import get_redis
-
-log = structlog.get_logger(__name__)
+T = TypeVar("T")
 
 
-class DeadLetterQueue:
-    """
-    Write failed call metadata to a Redis list.
+@dataclass
+class DeadLetter(Generic[T]):
+    """A single failed message."""
+
+    payload: T
+    error: str
+    attempts: int
+    enqueued_at: float = field(default_factory=time.time)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+class DeadLetterQueue(Generic[T]):
+    """Collects failed messages with optional replay capability.
 
     Args:
-        queue_name: Redis key for the list (e.g. ``"dlq:payments"``).
-        max_length: Maximum number of entries kept in the list (FIFO trim).
+        name: Queue identifier for logging.
+        max_size: Maximum retained dead letters (oldest discarded on overflow).
     """
 
-    def __init__(self, queue_name: str = "dlq:default", max_length: int = 1000) -> None:
-        self.queue_name = queue_name
-        self.max_length = max_length
+    def __init__(self, name: str = "dlq", max_size: int = 1000) -> None:
+        self.name = name
+        self.max_size = max_size
+        self._letters: List[DeadLetter[T]] = []
+        self._lock = asyncio.Lock()
 
-    async def write(
+    async def enqueue(
         self,
-        fn_name: str,
-        args: tuple[Any, ...],
-        kwargs: dict[str, Any],
-        exc: Exception,
-    ) -> None:
-        """Write a dead-letter entry to Redis."""
-        entry = {
-            "ts": time.time(),
-            "fn": fn_name,
-            "args": repr(args),
-            "kwargs": repr(kwargs),
-            "error": str(exc),
-            "error_type": type(exc).__name__,
-        }
-        try:
-            r = get_redis()
-            await r.rpush(self.queue_name, json.dumps(entry))
-            await r.ltrim(self.queue_name, -self.max_length, -1)
-            log.warning(
-                "dead_letter_written",
-                queue=self.queue_name,
-                fn=fn_name,
-                error=str(exc),
-            )
-        except Exception as redis_exc:
-            log.error(
-                "dead_letter_write_failed",
-                queue=self.queue_name,
-                error=str(redis_exc),
-            )
+        payload: T,
+        error: Exception,
+        attempts: int = 1,
+        metadata: Optional[dict[str, Any]] = None,
+    ) -> DeadLetter[T]:
+        """Add a failed message to the DLQ."""
+        letter: DeadLetter[T] = DeadLetter(
+            payload=payload,
+            error=str(error),
+            attempts=attempts,
+            metadata=metadata or {},
+        )
+        async with self._lock:
+            if len(self._letters) >= self.max_size:
+                self._letters.pop(0)
+            self._letters.append(letter)
+        return letter
 
-    async def call(
+    async def drain(self) -> List[DeadLetter[T]]:
+        """Remove and return all dead letters."""
+        async with self._lock:
+            letters, self._letters = self._letters[:], []
+        return letters
+
+    async def replay(
         self,
-        fn: Callable[..., Awaitable[Any]],
-        *args: Any,
-        **kwargs: Any,
-    ) -> Any:
+        handler: Callable[[T], Coroutine[Any, Any, Any]],
+        *,
+        remove_on_success: bool = True,
+    ) -> dict[str, int]:
+        """Replay all dead letters through *handler*.
+
+        Returns a summary ``{"replayed": N, "failed": M}``.
         """
-        Execute ``fn``; on failure write to DLQ and re-raise.
-        """
-        try:
-            return await fn(*args, **kwargs)
-        except Exception as exc:
-            await self.write(fn.__name__, args, kwargs, exc)
-            raise
+        letters = await self.drain()
+        replayed = failed = 0
+        for letter in letters:
+            try:
+                await handler(letter.payload)
+                replayed += 1
+            except Exception:
+                if not remove_on_success:
+                    await self.enqueue(
+                        letter.payload,
+                        Exception("replay failed"),
+                        attempts=letter.attempts + 1,
+                        metadata=letter.metadata,
+                    )
+                failed += 1
+        return {"replayed": replayed, "failed": failed}
+
+    @property
+    def size(self) -> int:
+        return len(self._letters)
+
+    def __repr__(self) -> str:
+        return f"DeadLetterQueue(name={self.name!r}, size={self.size})"

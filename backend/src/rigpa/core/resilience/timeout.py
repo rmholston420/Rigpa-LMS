@@ -1,77 +1,68 @@
-"""
-rigpa.core.resilience.timeout — asyncio.wait_for wrapper.
+"""Async timeout decorator / context manager.
 
-Public API expected by tests:
-    AsyncTimeout(seconds)          — .call(fn, *args) or .execute(coro)
-    TimeoutError (RigpaTimeoutError) — raised on expiry
+Migrated from v2 tektos/timeout_service.py.
+Wraps asyncio.wait_for with a cleaner interface.
 """
-
 from __future__ import annotations
 
 import asyncio
-import inspect
-from typing import Any, Awaitable, Callable, Coroutine, Union
-
-import structlog
-
-log = structlog.get_logger(__name__)
+import functools
+from typing import Any, Callable, Coroutine, Optional
 
 
-class TimeoutError(Exception):  # noqa: A001
-    """Raised when an async call exceeds its allowed duration."""
+class TimeoutError(asyncio.TimeoutError):  # noqa: A001
+    """Rigpa-scoped timeout — subclasses asyncio.TimeoutError."""
 
 
-RigpaTimeoutError = TimeoutError
+def timeout(
+    seconds: float,
+) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Callable[..., Coroutine[Any, Any, Any]]]:
+    """Decorator that cancels the wrapped coroutine after *seconds*.
+
+    Usage::
+
+        @timeout(5.0)
+        async def slow_operation() -> str:
+            ...
+    """
+
+    def decorator(
+        fn: Callable[..., Coroutine[Any, Any, Any]],
+    ) -> Callable[..., Coroutine[Any, Any, Any]]:
+        @functools.wraps(fn)
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return await asyncio.wait_for(fn(*args, **kwargs), timeout=seconds)
+            except asyncio.TimeoutError as exc:
+                raise TimeoutError(
+                    f"{fn.__qualname__} timed out after {seconds}s"
+                ) from exc
+
+        return wrapper
+
+    return decorator
 
 
 class AsyncTimeout:
-    """
-    Wraps a coroutine with ``asyncio.wait_for``.
+    """Async context manager alternative for ad-hoc timeout blocks."""
 
-    Two usage styles::
+    def __init__(self, seconds: float) -> None:
+        self._seconds = seconds
+        self._task: Optional[asyncio.Task[Any]] = None
 
-        # Style 1 — pass a callable + args (preferred for retryable calls)
-        result = await AsyncTimeout(2.0).call(fetch_data, url)
+    async def __aenter__(self) -> "AsyncTimeout":
+        self._task = asyncio.current_task()
+        self._handle = asyncio.get_event_loop().call_later(
+            self._seconds, self._cancel
+        )
+        return self
 
-        # Style 2 — pass a coroutine directly (convenient one-shot)
-        result = await AsyncTimeout(2.0).execute(fetch_data(url))
+    def _cancel(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
 
-    Args:
-        seconds: Maximum execution time.  Raises :class:`TimeoutError` on expiry.
-    """
-
-    def __init__(self, seconds: float = 30.0) -> None:
-        self.seconds = seconds
-
-    async def execute(
-        self,
-        coro: Coroutine[Any, Any, Any],
-    ) -> Any:
-        """Execute an already-created coroutine with the configured timeout."""
-        try:
-            return await asyncio.wait_for(coro, timeout=self.seconds)
-        except asyncio.TimeoutError as exc:
-            log.warning("timeout_exceeded", seconds=self.seconds)
-            raise TimeoutError(f"Call exceeded {self.seconds}s timeout") from exc
-
-    async def call(
-        self,
-        fn: Union[Callable[..., Awaitable[Any]], Coroutine[Any, Any, Any]],
-        *args: Any,
-        **kwargs: Any,
-    ) -> Any:
-        """Execute *fn* (callable or coroutine) with the configured timeout."""
-        if inspect.iscoroutine(fn):
-            # Passed a coroutine directly, args/kwargs are ignored
-            coro: Awaitable[Any] = fn  # type: ignore[assignment]
-        else:
-            coro = fn(*args, **kwargs)  # type: ignore[operator]
-        try:
-            return await asyncio.wait_for(coro, timeout=self.seconds)
-        except asyncio.TimeoutError as exc:
-            log.warning("timeout_exceeded", seconds=self.seconds)
-            raise TimeoutError(f"Call exceeded {self.seconds}s timeout") from exc
-
-
-# Backwards-compatible alias
-Timeout = AsyncTimeout
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+        self._handle.cancel()
+        if exc_type is asyncio.CancelledError:
+            raise TimeoutError(f"Block timed out after {self._seconds}s") from exc
+        return False

@@ -1,75 +1,65 @@
-"""
-rigpa.core.resilience.rate_limiter — Async sliding-window rate limiter.
+"""Rate Limiter — token bucket algorithm.
 
-Keeps a deque of call timestamps and rejects calls that would exceed
-the configured ``calls`` limit within the rolling ``period`` window.
+Migrated from v2 tektos/rate_limiter_service.py.
+Provides both a standalone async RateLimiter and a FastAPI dependency.
 """
-
 from __future__ import annotations
 
 import asyncio
 import time
-from collections import deque
-from typing import Any, Awaitable, Callable
-
-import structlog
-
-log = structlog.get_logger(__name__)
+from dataclasses import dataclass, field
+from typing import Optional
 
 
 class RateLimitExceeded(Exception):
-    """Raised when the rate limit is exceeded."""
-
-    def __init__(self, calls: int, period: float) -> None:
-        super().__init__(f"Rate limit exceeded: {calls} calls per {period}s")
+    """Raised when the rate limit bucket is exhausted."""
 
 
-# Error-suffixed alias so both names work:
-#   from rigpa.core.resilience.rate_limiter import RateLimitExceeded
-#   from rigpa.core.resilience.rate_limiter import RateLimitExceededError
-RateLimitExceededError = RateLimitExceeded
-
-
+@dataclass
 class RateLimiter:
-    """
-    Async sliding-window rate limiter.
+    """Token-bucket rate limiter.
 
     Args:
-        calls:  Maximum number of calls allowed within ``period``.
-        period: Window size in seconds.
+        rate: Tokens added per second.
+        capacity: Maximum token bucket size.
     """
 
-    def __init__(self, calls: int = 100, period: float = 60.0) -> None:
-        self.calls = calls
-        self.period = period
-        self._timestamps: deque[float] = deque()
-        self._lock = asyncio.Lock()
+    rate: float
+    capacity: float
+    _tokens: float = field(init=False)
+    _last_refill: float = field(init=False)
+    _lock: asyncio.Lock = field(init=False, default_factory=asyncio.Lock)
 
-    async def acquire(self) -> None:
-        """
-        Acquire a rate-limit slot.
+    def __post_init__(self) -> None:
+        self._tokens = self.capacity
+        self._last_refill = time.monotonic()
 
-        Raises:
-            RateLimitExceeded: If the limit has been reached.
-        """
+    def _refill(self) -> None:
+        now = time.monotonic()
+        elapsed = now - self._last_refill
+        self._tokens = min(self.capacity, self._tokens + elapsed * self.rate)
+        self._last_refill = now
+
+    async def acquire(self, tokens: float = 1.0) -> None:
+        """Acquire *tokens* from the bucket or raise RateLimitExceeded."""
         async with self._lock:
-            now = time.monotonic()
-            cutoff = now - self.period
-            # Evict stale timestamps outside the window
-            while self._timestamps and self._timestamps[0] <= cutoff:
-                self._timestamps.popleft()
+            self._refill()
+            if self._tokens < tokens:
+                raise RateLimitExceeded(
+                    f"Rate limit exceeded. Available: {self._tokens:.2f}/{tokens} tokens."
+                )
+            self._tokens -= tokens
 
-            if len(self._timestamps) >= self.calls:
-                raise RateLimitExceeded(self.calls, self.period)
-
-            self._timestamps.append(now)
-
-    async def call(
-        self,
-        fn: Callable[..., Awaitable[Any]],
-        *args: Any,
-        **kwargs: Any,
-    ) -> Any:
-        """Acquire a slot then execute ``fn``."""
-        await self.acquire()
-        return await fn(*args, **kwargs)
+    async def wait(self, tokens: float = 1.0, timeout: Optional[float] = None) -> None:
+        """Block until tokens are available or *timeout* elapses."""
+        deadline = time.monotonic() + timeout if timeout is not None else None
+        while True:
+            async with self._lock:
+                self._refill()
+                if self._tokens >= tokens:
+                    self._tokens -= tokens
+                    return
+                wait_for = (tokens - self._tokens) / self.rate
+            if deadline is not None and time.monotonic() + wait_for > deadline:
+                raise RateLimitExceeded("Rate limit wait timed out.")
+            await asyncio.sleep(min(wait_for, 0.05))

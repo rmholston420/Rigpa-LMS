@@ -1,25 +1,16 @@
-"""
-rigpa.core.resilience.circuit_breaker — Three-state async circuit breaker.
+"""Circuit Breaker — migrated from v2 tektos/circuit_breaker_service.py.
 
-States
-------
-CLOSED     Normal operation. Failures are counted.
-OPEN       Failure threshold exceeded. All calls raise CircuitBreakerOpen.
-HALF_OPEN  Recovery timeout elapsed. One probe call is allowed through.
-           Success → CLOSED; failure → OPEN (reset timer).
+State machine: CLOSED → OPEN (on failure threshold) → HALF_OPEN (after reset timeout) → CLOSED.
+Thread/async safe via asyncio.Lock.
 """
-
 from __future__ import annotations
 
 import asyncio
-import inspect
 import time
 from enum import Enum
-from typing import Any, Awaitable, Callable, Coroutine, Union
+from typing import Any, Callable, Coroutine, TypeVar
 
-import structlog
-
-log = structlog.get_logger(__name__)
+F = TypeVar("F")
 
 
 class CircuitState(str, Enum):
@@ -29,123 +20,87 @@ class CircuitState(str, Enum):
 
 
 class CircuitBreakerOpen(Exception):
-    """Raised when a call is attempted on an OPEN circuit breaker."""
-
-    def __init__(self, name: str, retry_after: float) -> None:
-        self.name = name
-        self.retry_after = retry_after
-        super().__init__(f"Circuit '{name}' is OPEN. Retry after {retry_after:.1f}s.")
-
-
-CircuitBreakerOpenError = CircuitBreakerOpen
+    """Raised when a call is attempted while the circuit is OPEN."""
 
 
 class CircuitBreaker:
-    """
-    Async circuit breaker.
-
-    Accepts both callables and already-created coroutines in .call()::
-
-        await cb.call(my_fn, arg1)   # callable
-        await cb.call(my_fn(arg1))   # coroutine
+    """Async circuit breaker.
 
     Args:
-        name:             Identifier used in log messages.
-        threshold:        Number of consecutive failures before opening.
-        recovery_timeout: Seconds to wait before moving to HALF_OPEN.
+        failure_threshold: Consecutive failures before tripping OPEN.
+        reset_timeout: Seconds to wait before entering HALF_OPEN.
+        half_open_max_calls: Max calls allowed in HALF_OPEN before deciding.
     """
 
     def __init__(
         self,
         name: str = "default",
-        threshold: int = 5,
-        recovery_timeout: float = 30.0,
+        failure_threshold: int = 5,
+        reset_timeout: float = 30.0,
+        half_open_max_calls: int = 1,
     ) -> None:
         self.name = name
-        self.threshold = threshold
-        self.recovery_timeout = recovery_timeout
+        self.failure_threshold = failure_threshold
+        self.reset_timeout = reset_timeout
+        self.half_open_max_calls = half_open_max_calls
 
-        self._state: CircuitState = CircuitState.CLOSED
-        self._failure_count: int = 0
-        self._opened_at: float | None = None
+        self._state = CircuitState.CLOSED
+        self._failure_count = 0
+        self._success_count = 0
+        self._last_failure_time: float = 0.0
+        self._half_open_calls = 0
         self._lock = asyncio.Lock()
 
     @property
     def state(self) -> CircuitState:
         return self._state
 
-    def _retry_after(self) -> float:
-        if self._opened_at is None:
-            return 0.0
-        elapsed = time.monotonic() - self._opened_at
-        return max(0.0, self.recovery_timeout - elapsed)
+    async def _check_state(self) -> None:
+        async with self._lock:
+            if self._state == CircuitState.OPEN:
+                if time.monotonic() - self._last_failure_time >= self.reset_timeout:
+                    self._state = CircuitState.HALF_OPEN
+                    self._half_open_calls = 0
+                else:
+                    raise CircuitBreakerOpen(
+                        f"Circuit '{self.name}' is OPEN. Retry after {self.reset_timeout}s."
+                    )
 
-    async def _transition(self, new_state: CircuitState) -> None:
-        old = self._state
-        self._state = new_state
-        log.info(
-            "circuit_breaker_state_change",
-            name=self.name,
-            old=old.value,
-            new=new_state.value,
-        )
+    async def _on_success(self) -> None:
+        async with self._lock:
+            self._failure_count = 0
+            if self._state == CircuitState.HALF_OPEN:
+                self._success_count += 1
+                if self._success_count >= self.half_open_max_calls:
+                    self._state = CircuitState.CLOSED
+                    self._success_count = 0
+
+    async def _on_failure(self) -> None:
+        async with self._lock:
+            self._failure_count += 1
+            self._last_failure_time = time.monotonic()
+            if (
+                self._state == CircuitState.HALF_OPEN
+                or self._failure_count >= self.failure_threshold
+            ):
+                self._state = CircuitState.OPEN
+                self._failure_count = 0
 
     async def call(
         self,
-        fn: Union[Callable[..., Awaitable[Any]], Coroutine[Any, Any, Any]],
+        coro_fn: Callable[..., Coroutine[Any, Any, Any]],
         *args: Any,
         **kwargs: Any,
     ) -> Any:
-        """
-        Execute *fn* through the circuit breaker.
-
-        Accepts a callable (``fn(*args, **kwargs)``) or a bare coroutine object.
-
-        Raises:
-            CircuitBreakerOpen: When the circuit is OPEN.
-            Any exception raised by *fn*.
-        """
-        async with self._lock:
-            if self._state == CircuitState.OPEN:
-                retry_after = self._retry_after()
-                if retry_after > 0:
-                    raise CircuitBreakerOpen(self.name, retry_after)
-                await self._transition(CircuitState.HALF_OPEN)
-
-        # Build the awaitable
-        if inspect.iscoroutine(fn):
-            coro: Awaitable[Any] = fn  # type: ignore[assignment]
-        else:
-            coro = fn(*args, **kwargs)  # type: ignore[operator]
-
+        """Execute *coro_fn* through the circuit breaker."""
+        await self._check_state()
         try:
-            result = await coro
-        except Exception as exc:
-            async with self._lock:
-                self._failure_count += 1
-                if self._state == CircuitState.HALF_OPEN:
-                    self._opened_at = time.monotonic()
-                    await self._transition(CircuitState.OPEN)
-                elif self._failure_count >= self.threshold:
-                    self._opened_at = time.monotonic()
-                    await self._transition(CircuitState.OPEN)
-                log.warning(
-                    "circuit_breaker_failure",
-                    name=self.name,
-                    failures=self._failure_count,
-                    error=str(exc),
-                )
+            result = await coro_fn(*args, **kwargs)
+            await self._on_success()
+            return result
+        except Exception:
+            await self._on_failure()
             raise
 
-        async with self._lock:
-            if self._state == CircuitState.HALF_OPEN:
-                await self._transition(CircuitState.CLOSED)
-            self._failure_count = 0
-
-        return result
-
-    def reset(self) -> None:
-        """Manually reset to CLOSED state (useful in tests)."""
-        self._state = CircuitState.CLOSED
-        self._failure_count = 0
-        self._opened_at = None
+    def __repr__(self) -> str:
+        return f"CircuitBreaker(name={self.name!r}, state={self._state})"
