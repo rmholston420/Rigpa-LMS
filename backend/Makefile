@@ -41,18 +41,18 @@ export
 # =============================================================================
 
 .PHONY: test
-test: ## Run full test suite (≥80% coverage required)
+test: ## Run full test suite (>=80% coverage required)
 	$(PYTEST) \
 		--cov=$(SRC)/rigpa \
 		--cov-report=term-missing \
 		--cov-report=html:htmlcov \
 		--cov-fail-under=$(COV_MIN) \
 		-v \
-		$(TESTS)
+		$(TESTS) $(SRC)
 
 .PHONY: test-fast
 test-fast: ## Run tests without coverage (faster)
-	$(PYTEST) -x -q $(TESTS)
+	$(PYTEST) -x -q $(TESTS) $(SRC)
 
 .PHONY: lint
 lint: ## ruff check + mypy (zero errors required)
@@ -106,8 +106,8 @@ db-up: ## Start all infrastructure containers via Podman
 		--network rigpa.network \
 		-p 127.0.0.1:5432:5432 \
 		-e POSTGRES_USER=$${POSTGRES_USER:-rigpa} \
-		-e POSTGRES_PASSWORD=$${POSTGRES_PASSWORD:-rigpa} \
-		-e POSTGRES_DB=$${POSTGRES_DB:-rigpa} \
+		-e POSTGRES_PASSWORD=$${POSTGRES_PASSWORD:-rigpa-dev} \
+		-e POSTGRES_DB=$${POSTGRES_DB:-rigpa_v3} \
 		postgres:16-alpine || true
 	$(PODMAN) run -d --rm \
 		--name rigpa-redis \
@@ -119,15 +119,15 @@ db-up: ## Start all infrastructure containers via Podman
 		--network rigpa.network \
 		-p 127.0.0.1:6333:6333 \
 		qdrant/qdrant:latest || true
-	@echo "\n✓ Infrastructure containers started on rigpa.network"
-	@echo "  postgres → 127.0.0.1:5432"
-	@echo "  redis    → 127.0.0.1:6379"
-	@echo "  qdrant   → 127.0.0.1:6333"
+	@echo "\n\xe2\x9c\x93 Infrastructure containers started on rigpa.network"
+	@echo "  postgres \xe2\x86\x92 127.0.0.1:5432"
+	@echo "  redis    \xe2\x86\x92 127.0.0.1:6379"
+	@echo "  qdrant   \xe2\x86\x92 127.0.0.1:6333"
 
 .PHONY: db-down
 db-down: ## Stop and remove infrastructure containers
 	$(PODMAN) stop rigpa-postgres rigpa-redis rigpa-qdrant 2>/dev/null || true
-	@echo "✓ Containers stopped"
+	@echo "\xe2\x9c\x93 Containers stopped"
 
 .PHONY: migrate
 migrate: ## Run alembic upgrade head
@@ -165,14 +165,14 @@ clean: ## Remove build artifacts and caches
 	find . -type d -name 'htmlcov' -exec rm -rf {} + 2>/dev/null || true
 	find . -name '*.pyc' -delete 2>/dev/null || true
 	rm -f .coverage coverage.xml
-	@echo "✓ Cleaned"
+	@echo "\xe2\x9c\x93 Cleaned"
 
 # =============================================================================
 # CI convenience
 # =============================================================================
 
 .PHONY: ci
-ci: install-dev lint test ## Full CI pipeline: install → lint → test
+ci: install-dev lint test ## Full CI pipeline: install -> lint -> test
 
 # =============================================================================
 # Help
@@ -181,5 +181,5 @@ ci: install-dev lint test ## Full CI pipeline: install → lint → test
 .PHONY: help
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' \
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \\033[36m%-18s\\033[0m %s\\n", $$1, $$2}' \
 		| sort
