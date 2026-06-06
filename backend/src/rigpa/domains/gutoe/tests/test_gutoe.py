@@ -7,7 +7,7 @@ from rigpa.domains.gutoe.axioms import AXIOMS, get_axioms_for_domain
 from rigpa.domains.gutoe.verifiers import HypothesisVerifier, VerificationResult
 
 
-# ── Axiom tests ───────────────────────────────────────────────────────────────────
+# ── Axiom tests ──────────────────────────────────────────────────────────────────────────────────
 
 def test_axioms_immutable() -> None:
     assert all(a.is_immutable for a in AXIOMS)
@@ -25,10 +25,10 @@ def test_all_axiom_ids_unique() -> None:
     assert len(ids) == len(set(ids))
 
 
-# ── Verifier tests ─────────────────────────────────────────────────────────────────
+# ── Verifier tests ──────────────────────────────────────────────────────────────────────────────────────
 
 class MockLLMClient:
-    async def generate(self, prompt: str, **kwargs: object) -> str:
+    async def generate_text(self, prompt: str, **kwargs: object) -> str:
         import json
         return json.dumps({
             "score": 0.85,
@@ -41,8 +41,9 @@ class MockLLMClient:
 
 @pytest.mark.asyncio
 async def test_verifier_with_mock_llm(monkeypatch: pytest.MonkeyPatch) -> None:
-    import rigpa.domains.gutoe.verifiers as verifiers_mod
-    monkeypatch.setattr(verifiers_mod, "get_llm_client", lambda: MockLLMClient())
+    # The import happens inside verify(), so patch the source module.
+    import rigpa.core.llm as llm_mod
+    monkeypatch.setattr(llm_mod, "get_llm_client", lambda: MockLLMClient())
 
     verifier = HypothesisVerifier()
     result = await verifier.verify(

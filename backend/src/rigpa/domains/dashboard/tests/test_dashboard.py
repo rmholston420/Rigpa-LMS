@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -26,25 +26,28 @@ async def test_dashboard_service_returns_payload(mock_session: AsyncMock) -> Non
     user_id = uuid.uuid4()
     svc = DashboardService(mock_session)
 
-    # Monkeypatch bound methods via setattr on the instance
-    async def _mock_goals(_uid: uuid.UUID) -> list[ActiveGoalSummary]:
+    # Use plain async lambdas bound directly — no MethodType so no extra self arg.
+    async def _mock_goals(_self: object, _uid: uuid.UUID) -> list[ActiveGoalSummary]:
         return []
 
-    async def _mock_sessions(_uid: uuid.UUID, limit: int = 5) -> list[RecentPracticeSession]:
+    async def _mock_sessions(
+        _self: object, _uid: uuid.UUID, limit: int = 5
+    ) -> list[RecentPracticeSession]:
         return []
 
-    async def _mock_health() -> SystemHealthSummary:
+    async def _mock_health(_self: object) -> SystemHealthSummary:
         return SystemHealthSummary(
             database="ok", redis="ok", neo4j="ok", llm="ok", overall="ok"
         )
 
-    async def _mock_streak(_uid: uuid.UUID) -> int:
+    async def _mock_streak(_self: object, _uid: uuid.UUID) -> int:
         return 7
 
-    async def _mock_count(_uid: uuid.UUID) -> int:
+    async def _mock_count(_self: object, _uid: uuid.UUID) -> int:
         return 42
 
     import types
+
     svc._get_active_goals = types.MethodType(_mock_goals, svc)  # type: ignore[method-assign]
     svc._get_recent_sessions = types.MethodType(_mock_sessions, svc)  # type: ignore[method-assign]
     svc._get_system_health = types.MethodType(_mock_health, svc)  # type: ignore[method-assign]
