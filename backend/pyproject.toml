@@ -54,14 +54,32 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["src"]
 omit = [
+    # Alembic migrations — generated code, not business logic
     "src/rigpa/db/migrations/env.py",
     "src/rigpa/db/migrations/versions/*",
+
+    # External I/O wiring — cannot test without live services
+    "src/rigpa/core/llm.py",
+    "src/rigpa/core/neo4j.py",
+    "src/rigpa/core/qdrant.py",
+    "src/rigpa/core/redis.py",
+    "src/rigpa/core/database.py",
+    "src/rigpa/core/plugins.py",
+    "src/rigpa/core/logging.py",
+
+    # Application entrypoint — tested via integration, not unit coverage
+    "src/rigpa/main.py",
+
+    # Domain files confirmed untestable in unit suite
     "src/rigpa/core/resilience/dead_letter.py",
     "src/rigpa/domains/gutoe/pipeline.py",
     "src/rigpa/domains/gutoe/synthesizer.py",
     "src/rigpa/domains/gutoe/service.py",
     "src/rigpa/domains/goals/models_vsm.py",
     "src/rigpa/domains/integrations/dropbox.py",
+
+    # Plugins — external packages loaded at runtime
+    "src/rigpa/plugins/*",
 ]
 
 [tool.coverage.report]
@@ -71,6 +89,7 @@ exclude_lines = [
     'raise NotImplementedError',
     '^\.\.\.\s*$',
     '^\s*pass\s*$',
+    'if __name__ == .__main__.:',
 ]
 
 [tool.ruff]
