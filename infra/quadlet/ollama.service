@@ -3,11 +3,14 @@ Description=Ollama LLM Server
 After=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/ollama serve
+# Ollama installs to /usr/bin/ollama (system package) or
+# ~/.ollama/bin/ollama (curl installer). Use the shell to resolve at runtime.
+ExecStart=/bin/sh -c 'exec "$(command -v ollama)" serve'
 Restart=always
 RestartSec=5
 Environment="OLLAMA_HOST=127.0.0.1:11434"
 Environment="CUDA_VISIBLE_DEVICES=0"
+Environment="PATH=/usr/local/bin:/usr/bin:/bin:%h/.ollama/bin:%h/.local/bin"
 
 [Install]
 WantedBy=default.target

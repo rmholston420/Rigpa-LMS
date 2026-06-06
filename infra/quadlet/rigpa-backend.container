@@ -3,17 +3,21 @@ Description=Rigpa Backend
 After=rigpa-postgres.service rigpa-redis.service rigpa-neo4j.service rigpa-qdrant.service
 
 [Container]
+# Image must be built locally before starting:
+#   cd ~/Rigpa-v3 && podman build -t localhost/rigpa-backend:latest -f backend/Dockerfile .
 Image=localhost/rigpa-backend:latest
 ContainerName=rigpa-backend
 Network=host
-EnvironmentFile=%h/rigpa-v3/.env
+# NOTE: path uses capital R to match ~/Rigpa-v3 on disk
+EnvironmentFile=%h/Rigpa-v3/.env
 AddDevice=nvidia.com/gpu=all
-Volume=%h/rigpa-v3/lsl_api.cfg:/etc/lsl_api.cfg:ro
+Volume=%h/Rigpa-v3/lsl_api.cfg:/etc/lsl_api.cfg:ro
 Volume=rigpa-lancedb.volume:/root/.rigpa/lancedb
 Volume=rigpa-worktrees.volume:/root/projects
 
 [Service]
-Restart=always
+Restart=on-failure
+RestartSec=10
 
 [Install]
 WantedBy=multi-user.target default.target
