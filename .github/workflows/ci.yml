@@ -1,0 +1,182 @@
+# .github/workflows/ci.yml
+# Rigpa-v3 CI/CD Pipeline (spec §16.1)
+#
+# Jobs:
+#   test     — lint + type-check + pytest with coverage gate (≥80%)
+#   build-container — podman build + smoke test
+#
+# Triggers: push to any branch, pull_request to main
+
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+env:
+  PYTHON_VERSION: "3.12"
+  UV_VERSION: "0.4.x"
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Job 1: Lint, type-check, and test
+  # ---------------------------------------------------------------------------
+  test:
+    name: Lint + Type-check + Test
+    runs-on: ubuntu-22.04
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: rigpa
+          POSTGRES_PASSWORD: rigpa-ci
+          POSTGRES_DB: rigpa_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rigpa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Override database URL so integration tests can target PostgreSQL
+      # when running full integration suite.  Unit tests still use SQLite.
+      DATABASE_URL: postgresql+asyncpg://rigpa:rigpa-ci@localhost:5432/rigpa_test
+      SECRET_KEY: "ci-secret-key-32-chars-minimum!!"
+      RIGPA_ENV: test
+      RIGPA_PLUGIN_NEUROLINK_ENABLED: "false"
+      NEO4J_URI: "bolt://localhost:7687"
+      REDIS_URL: "redis://localhost:6379"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v2
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        run: uv python install ${{ env.PYTHON_VERSION }}
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --dev
+
+      # --- Lint ---
+      - name: Ruff lint check
+        run: uv run ruff check .
+
+      # --- Type-check ---
+      - name: Mypy type check
+        run: uv run mypy backend/src
+
+      # --- Tests ---
+      - name: Run pytest with coverage
+        working-directory: backend
+        run: |
+          uv run pytest \
+            --cov=src \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml \
+            --cov-fail-under=80 \
+            -v \
+            tests/
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: backend/coverage.xml
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # Job 2: Build container image and smoke test
+  # ---------------------------------------------------------------------------
+  build-container:
+    name: Build Container (Podman)
+    runs-on: ubuntu-22.04
+    needs: test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Podman
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq podman
+
+      - name: Build backend container image
+        working-directory: backend
+        run: |
+          podman build \
+            --tag rigpa-backend:ci-${{ github.sha }} \
+            --tag rigpa-backend:latest \
+            -f Containerfile \
+            .
+
+      - name: Smoke test — verify image starts and /health responds
+        run: |
+          # Create minimal .env for smoke test
+          cat > /tmp/smoke.env <<'EOF'
+          DATABASE_URL=sqlite+aiosqlite:///tmp/smoke.db
+          SECRET_KEY=smoke-test-secret-key-minimum-32!!
+          RIGPA_ENV=test
+          RIGPA_PLUGIN_NEUROLINK_ENABLED=false
+          EOF
+
+          # Run container in background
+          CONTAINER_ID=$(podman run -d \
+            --env-file /tmp/smoke.env \
+            -p 18000:8000 \
+            rigpa-backend:latest)
+
+          echo "Container started: $CONTAINER_ID"
+
+          # Wait up to 30 seconds for /health to respond
+          TIMEOUT=30
+          ELAPSED=0
+          until curl -sf http://localhost:18000/health > /dev/null 2>&1; do
+            sleep 1
+            ELAPSED=$((ELAPSED + 1))
+            if [ $ELAPSED -ge $TIMEOUT ]; then
+              echo "ERROR: /health did not respond within ${TIMEOUT}s"
+              podman logs "$CONTAINER_ID"
+              podman stop "$CONTAINER_ID"
+              exit 1
+            fi
+          done
+
+          echo "Smoke test PASSED: /health responded in ${ELAPSED}s"
+
+          # Verify response content
+          HEALTH=$(curl -sf http://localhost:18000/health)
+          echo "Health response: $HEALTH"
+
+          if echo "$HEALTH" | grep -q '"status"'; then
+            echo "Status field present — OK"
+          else
+            echo "ERROR: 'status' field missing from health response"
+            podman stop "$CONTAINER_ID"
+            exit 1
+          fi
+
+          podman stop "$CONTAINER_ID"
+
+      - name: Save container image as artifact
+        run: |
+          podman save rigpa-backend:latest | gzip > rigpa-backend-image.tar.gz
+
+      - name: Upload container image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rigpa-backend-image
+          path: rigpa-backend-image.tar.gz
+          retention-days: 7
