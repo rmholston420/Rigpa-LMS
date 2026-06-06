@@ -4,12 +4,17 @@ rigpa.core.resilience — Resilience primitives.
 Public API — import everything from here::
 
     from rigpa.core.resilience import (
+        # classes
         CircuitBreaker, CircuitBreakerConfig, CircuitBreakerOpen, CircuitState,
         RateLimiter, RateLimiterConfig, RateLimitExceeded,
         RetryPolicy, RetryConfig, RetryExhausted,
         TimeoutGuard, TimeoutConfig,
         Bulkhead, BulkheadConfig, BulkheadFull,
         DeadLetterQueue,
+        # decorator factories
+        retry,           # @retry(policy)       alias for with_retry
+        timeout,         # @timeout(seconds)    alias for with_timeout
+        resilient,       # composable @resilient(...)
         with_circuit_breaker,
         with_retry,
         with_timeout,
@@ -32,6 +37,9 @@ from rigpa.core.resilience.circuit_breaker import (
 )
 from rigpa.core.resilience.dead_letter import DeadLetterQueue
 from rigpa.core.resilience.decorators import (
+    resilient,
+    retry,
+    timeout,
     with_bulkhead,
     with_circuit_breaker,
     with_rate_limit,
@@ -69,7 +77,10 @@ __all__ = [
     "BulkheadFull",
     # dead letter
     "DeadLetterQueue",
-    # decorators
+    # decorator factories
+    "resilient",
+    "retry",
+    "timeout",
     "with_circuit_breaker",
     "with_retry",
     "with_timeout",

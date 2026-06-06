@@ -1,148 +1,186 @@
 """
-rigpa.core.resilience.decorators — ``@resilient(...)`` composable decorator.
+rigpa.core.resilience.decorators — composable ``@resilient(...)`` decorator
+and individual ``retry`` / ``timeout`` / ``with_circuit_breaker`` /
+``with_bulkhead`` / ``with_rate_limit`` decorator factories.
 
-Wraps an async function with resilience primitives applied in this
-deterministic order:
+Composition order (outermost → innermost)::
 
-    timeout → circuit_breaker → rate_limiter → retry → (fallback on error)
+    timeout → circuit_breaker → rate_limiter → bulkhead → retry → fn
 
-Each primitive is optional. Pass the corresponding config dataclass to
+Each primitive is optional.  Pass the corresponding config dataclass to
 enable it.
 
 Example::
 
+    from rigpa.core.resilience import (
+        resilient, RetryConfig, TimeoutConfig, CircuitBreakerConfig
+    )
+
     @resilient(
         timeout=TimeoutConfig(seconds=5),
-        retry=RetryConfig(max_attempts=3, backoff="exponential"),
-        circuit_breaker=CircuitBreakerConfig(threshold=5),
+        retry=RetryConfig(max_attempts=3),
+        circuit_breaker=CircuitBreakerConfig(failure_threshold=5),
     )
     async def call_external_api(url: str) -> dict:
         ...
 """
-
 from __future__ import annotations
 
 import asyncio
 import functools
-from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 import structlog
 
-from rigpa.core.resilience.bulkhead import Bulkhead
-from rigpa.core.resilience.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
-from rigpa.core.resilience.rate_limiter import RateLimiter
-from rigpa.core.resilience.retry import Retry
+from rigpa.core.resilience.bulkhead import Bulkhead, BulkheadConfig
+from rigpa.core.resilience.circuit_breaker import (
+    CircuitBreaker,
+    CircuitBreakerConfig,
+    CircuitBreakerOpen,
+)
+from rigpa.core.resilience.rate_limiter import RateLimiter, RateLimiterConfig
+from rigpa.core.resilience.retry import RetryConfig, RetryPolicy
+from rigpa.core.resilience.timeout import TimeoutConfig, TimeoutGuard
 
 log = structlog.get_logger(__name__)
 
 
-@dataclass
-class CircuitBreakerConfig:
-    threshold: int = 5
-    recovery_timeout: float = 30.0
-    name: str = "default"
+# ---------------------------------------------------------------------------
+# Individual decorator factories
+# ---------------------------------------------------------------------------
 
 
-@dataclass
-class RateLimitConfig:
-    calls: int = 100
-    period: float = 60.0
+def with_retry(policy: RetryPolicy) -> Callable:
+    """Decorator: wrap an async function with a RetryPolicy."""
+
+    def decorator(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+        @functools.wraps(fn)
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            return await policy.execute(fn, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
-@dataclass
-class RetryConfig:
-    max_attempts: int = 3
-    backoff: str = "exponential"
-    wait_min: float = 1.0
-    wait_max: float = 30.0
+# Alias: allows ``@retry(policy)`` syntax used in executor.py
+retry = with_retry
 
 
-@dataclass
-class TimeoutConfig:
-    seconds: float = 30.0
+def with_timeout(seconds: float) -> Callable:
+    """Decorator: wrap an async function with a wall-clock deadline."""
+    guard = TimeoutGuard(seconds=seconds)
+
+    def decorator(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+        @functools.wraps(fn)
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            return await guard.call(fn, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
-@dataclass
-class BulkheadConfig:
-    max_concurrent: int = 10
+# Alias: allows ``@timeout(seconds)`` syntax used in executor.py
+timeout = with_timeout
+
+
+def with_circuit_breaker(cb: CircuitBreaker) -> Callable:
+    """Decorator: wrap an async function with a CircuitBreaker."""
+
+    def decorator(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+        @functools.wraps(fn)
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            return await cb.call(fn, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
+def with_bulkhead(bh: Bulkhead) -> Callable:
+    """Decorator: wrap an async function with a Bulkhead."""
+
+    def decorator(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+        @functools.wraps(fn)
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            return await bh.call(fn, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
+def with_rate_limit(limiter: RateLimiter) -> Callable:
+    """Decorator: wrap an async function with a RateLimiter."""
+
+    def decorator(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+        @functools.wraps(fn)
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            await limiter.acquire()
+            return await fn(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
+# ---------------------------------------------------------------------------
+# Composable @resilient(...) decorator
+# ---------------------------------------------------------------------------
 
 
 def resilient(
     circuit_breaker: CircuitBreakerConfig | None = None,
-    rate_limit: RateLimitConfig | None = None,
+    rate_limit: RateLimiterConfig | None = None,
     retry: RetryConfig | None = None,
     timeout: TimeoutConfig | None = None,
     bulkhead: BulkheadConfig | None = None,
     fallback: Callable[..., Awaitable[Any]] | None = None,
 ) -> Callable:
     """
-    Return a decorator that wraps an async function with the specified
-    resilience primitives.
+    Composable resilience decorator.  Pass config dataclasses for each
+    primitive you want enabled.
 
-    Composition order (outermost → innermost):
-        timeout → circuit_breaker → rate_limiter → retry → fn → fallback
+    Composition order (outermost → innermost)::
+        timeout → circuit_breaker → rate_limiter → bulkhead → retry → fn
     """
-    # Build primitive instances once at decoration time (not per call)
-    _cb = (
-        CircuitBreaker(
-            name=circuit_breaker.name,
-            threshold=circuit_breaker.threshold,
-            recovery_timeout=circuit_breaker.recovery_timeout,
-        )
-        if circuit_breaker
-        else None
-    )
-    _rl = (
-        RateLimiter(calls=rate_limit.calls, period=rate_limit.period)
-        if rate_limit
-        else None
-    )
-    _retry = (
-        Retry(
-            max_attempts=retry.max_attempts,
-            backoff=retry.backoff,  # type: ignore[arg-type]
-            wait_min=retry.wait_min,
-            wait_max=retry.wait_max,
-        )
-        if retry
-        else None
-    )
-    _bulkhead = (
-        Bulkhead(max_concurrent=bulkhead.max_concurrent) if bulkhead else None
-    )
-    _timeout_secs: float | None = timeout.seconds if timeout else None
+    _cb = CircuitBreaker.from_config(circuit_breaker) if circuit_breaker else None
+    _rl = RateLimiter.from_config(rate_limit) if rate_limit else None
+    _retry = RetryPolicy.from_config(retry) if retry else None
+    _bh = Bulkhead.from_config(bulkhead) if bulkhead else None
+    _timeout_guard = TimeoutGuard.from_config(timeout) if timeout else None
 
     def decorator(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
         @functools.wraps(fn)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
             async def _core() -> Any:
-                """The innermost call, optionally wrapped in retry."""
                 if _retry:
-                    return await _retry.call(fn, *args, **kwargs)
+                    return await _retry.execute(fn, *args, **kwargs)
                 return await fn(*args, **kwargs)
+
+            async def _with_bulkhead() -> Any:
+                if _bh:
+                    return await _bh.call(_core)
+                return await _core()
 
             async def _with_rate_limit() -> Any:
                 if _rl:
                     await _rl.acquire()
-                return await _core()
+                return await _with_bulkhead()
 
             async def _with_cb() -> Any:
                 if _cb:
                     return await _cb.call(_with_rate_limit)
                 return await _with_rate_limit()
 
-            async def _with_bulkhead() -> Any:
-                if _bulkhead:
-                    return await _bulkhead.call(_with_cb)
+            async def _run() -> Any:
+                if _timeout_guard:
+                    return await _timeout_guard.call(_with_cb)
                 return await _with_cb()
 
             try:
-                if _timeout_secs is not None:
-                    return await asyncio.wait_for(
-                        _with_bulkhead(), timeout=_timeout_secs
-                    )
-                return await _with_bulkhead()
+                return await _run()
             except Exception as exc:
                 if fallback:
                     log.warning(

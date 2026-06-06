@@ -13,7 +13,12 @@ from enum import Enum
 from typing import Any, Callable, Coroutine, Optional
 
 from rigpa.core.config import settings
-from rigpa.core.resilience import CircuitBreaker, retry, RetryPolicy, timeout
+from rigpa.core.resilience import (
+    CircuitBreaker,
+    RetryPolicy,
+    retry,
+    timeout,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +63,7 @@ class GoalExecutor:
             reset_timeout=30.0,
         )
         self._retry_policy = retry_policy or RetryPolicy(max_attempts=3, base_delay=1.0)
-        self._timeout = execution_timeout
+        self._timeout_secs = execution_timeout
         self._active: dict[uuid.UUID, asyncio.Task[Any]] = {}
 
     async def execute(
@@ -68,10 +73,14 @@ class GoalExecutor:
     ) -> ExecutionContext:
         """Run *handler* with the given *context* under resilience wrappers."""
         context.status = ExecutionStatus.RUNNING
-        logger.info("Executing goal %s (exec_id=%s)", context.goal_id, context.execution_id)
+        logger.info(
+            "Executing goal %s (exec_id=%s)", context.goal_id, context.execution_id
+        )
 
+        # Build a one-shot wrapped coroutine using decorator factories.
+        # timeout wraps retry wraps circuit-breaker call.
         @retry(self._retry_policy)
-        @timeout(self._timeout)
+        @timeout(self._timeout_secs)
         async def _run() -> dict[str, Any]:
             return await self._cb.call(handler, context)
 
