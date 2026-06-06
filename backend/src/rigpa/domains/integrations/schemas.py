@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
-# ── GitHub ────────────────────────────────────────────────────────────────────
+# ── GitHub ───────────────────────────────────────────────────────────────────────────────
 
 class GitCloneRequest(BaseModel):
     url: str
@@ -36,13 +36,17 @@ class GitDiffResponse(BaseModel):
     deletions: int
 
 
-# ── Ollama ────────────────────────────────────────────────────────────────────
+# ── Ollama ─────────────────────────────────────────────────────────────────────────────
 
 class OllamaModel(BaseModel):
     name: str
     size: int | None = None
     digest: str | None = None
     modified_at: str | None = None
+
+
+class OllamaModelsResponse(BaseModel):
+    models: list[OllamaModel]
 
 
 class OllamaPullRequest(BaseModel):
@@ -54,7 +58,7 @@ class OllamaDeleteRequest(BaseModel):
     model: str
 
 
-# ── SearXNG ───────────────────────────────────────────────────────────────────
+# ── SearXNG ───────────────────────────────────────────────────────────────────────────
 
 class SearchRequest(BaseModel):
     query: str
@@ -76,7 +80,7 @@ class SearchResponse(BaseModel):
     total: int
 
 
-# ── Browser Agent ─────────────────────────────────────────────────────────────
+# ── Browser Agent ─────────────────────────────────────────────────────────────────────
 
 class BrowseRequest(BaseModel):
     url: str
@@ -93,7 +97,7 @@ class BrowseResponse(BaseModel):
     status_code: int
 
 
-# ── Dropbox ───────────────────────────────────────────────────────────────────
+# ── Dropbox ──────────────────────────────────────────────────────────────────────────────
 
 class DropboxSyncRequest(BaseModel):
     local_path: str
