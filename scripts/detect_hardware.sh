@@ -30,12 +30,35 @@ clean() {
     | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
-# Ensure a value that will be used as a JSON *number* is a plain integer.
-# Returns 0 if the value is empty or non-numeric.
+# Ensure a value used as a JSON *number* is a plain non-negative integer.
 safe_int() {
-  local v="$1"
-  v=$(printf '%s' "$v" | tr -d '\r\n\t ' | grep -o '^[0-9]*' || true)
+  local v
+  v=$(printf '%s' "$1" | tr -d '\r\n\t ' | grep -o '^[0-9]*' || true)
   printf '%s' "${v:-0}"
+}
+
+# Run nvidia-smi query, capturing ONLY lines that look like the actual
+# csv value (no 'Failed'/'Error' prefix).  Both stdout and stderr are
+# captured; if the line contains any NVML error text we discard it.
+nvsmi_query() {
+  # $1 = --query-gpu field name
+  local result
+  result=$(nvidia-smi --query-gpu="$1" --format=csv,noheader 2>&1 \
+    | head -n1 \
+    | tr -d '\r\n' \
+    || true)
+  # If the result contains known NVML error phrases, return "nvml-error"
+  case "$result" in
+    *"Failed to initialize"*|*"NVML"*|*"Unable to"*|*"Error"*)
+      echo "nvml-error"
+      ;;
+    "")
+      echo "unknown"
+      ;;
+    *)
+      echo "$result"
+      ;;
+  esac
 }
 
 # ---------------------------------------------------------------------------
@@ -48,12 +71,14 @@ compute_capability="unknown"
 
 if cmd_exists nvidia-smi; then
   gpu_vendor="nvidia"
-  gpu_model=$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null \
-    | head -n1 | tr -d '\r\n' || echo "unknown")
-  cuda_driver=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader \
-    2>/dev/null | head -n1 | tr -d '\r\n' || echo "unknown")
-  compute_capability=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader \
-    2>/dev/null | head -n1 | tr -d '\r\n' || echo "unknown")
+  # NOTE: if you see "nvml-error" below, your kernel driver and userspace
+  # libcuda/libnvidia-ml are out of sync.  Fix with:
+  #   sudo apt-get install --reinstall nvidia-driver-<version>
+  # or reboot after a driver update.  The script still records vendor=nvidia
+  # so configure.sh will apply the correct GPU device flag.
+  gpu_model=$(nvsmi_query "name")
+  cuda_driver=$(nvsmi_query "driver_version")
+  compute_capability=$(nvsmi_query "compute_cap")
 elif cmd_exists rocm-smi; then
   gpu_vendor="amd"
   gpu_model=$(rocm-smi --showproductname 2>/dev/null \
@@ -75,8 +100,6 @@ if cmd_exists hciconfig; then
 fi
 
 if cmd_exists bluetoothctl; then
-  # --no-color suppresses ANSI codes; filter out [NEW]/[CHG] event lines
-  # that bluetoothctl emits on some systems before the Controller list
   _bt_name=$(bluetoothctl --no-color list 2>/dev/null \
     | grep -v '^\[' \
     | grep -i 'Controller' \
@@ -87,7 +110,6 @@ if cmd_exists bluetoothctl; then
   if [ -n "$_bt_name" ]; then
     bluetooth_adapter="$_bt_name"
   elif [ "$bluetooth_adapter" = "none" ] && cmd_exists hciconfig; then
-    # Fall back: if any hci device exists at all, mark adapter as present
     _hci=$(hciconfig 2>/dev/null | grep '^hci' | head -n1 | cut -d: -f1 || true)
     [ -n "$_hci" ] && bluetooth_adapter="$_hci"
   fi
