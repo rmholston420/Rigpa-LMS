@@ -9,7 +9,8 @@ PASSWORD = "TestPass1!"
 
 
 def _unique_email() -> str:
-    return f"svc-{uuid.uuid4().hex[:8]}@test.local"
+    # @example.com — IANA-reserved, always accepted by email-validator >=2.0
+    return f"svc-{uuid.uuid4().hex[:8]}@example.com"
 
 
 @pytest.mark.asyncio
@@ -17,7 +18,7 @@ async def test_register_and_me(client: AsyncClient):
     email = _unique_email()
     reg = await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "username": f"u_{email[:6]}", "password": PASSWORD},
+        json={"email": email, "username": f"u{uuid.uuid4().hex[:6]}", "password": PASSWORD},
     )
     assert reg.status_code == 201
     data = reg.json()
@@ -30,7 +31,7 @@ async def test_login_returns_token(client: AsyncClient):
     email = _unique_email()
     await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "username": f"u_{email[:6]}", "password": PASSWORD},
+        json={"email": email, "username": f"u{uuid.uuid4().hex[:6]}", "password": PASSWORD},
     )
     login = await client.post(
         "/api/v1/auth/login",
@@ -45,12 +46,13 @@ async def test_me_with_token(client: AsyncClient):
     email = _unique_email()
     await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "username": f"u_{email[:6]}", "password": PASSWORD},
+        json={"email": email, "username": f"u{uuid.uuid4().hex[:6]}", "password": PASSWORD},
     )
     login = await client.post(
         "/api/v1/auth/login",
         json={"email": email, "password": PASSWORD},
     )
+    assert login.status_code == 200, f"Login failed: {login.text}"
     token = login.json()["access_token"]
     me = await client.get(
         "/api/v1/auth/me",

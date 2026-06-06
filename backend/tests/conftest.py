@@ -7,6 +7,10 @@ External services (Neo4j, Redis) are configured but will fail gracefully.
 Password policy (from UserCreate validator):
   - min 8 chars, at least one uppercase, at least one digit.
 All fixture passwords use the canonical: TestPass1!
+
+Email domain: always @example.com — email-validator >=2.0 rejects .local TLDs
+by default (deliverability check).  example.com is an IANA-reserved domain
+that every compliant validator accepts unconditionally.
 """
 from __future__ import annotations
 
@@ -83,10 +87,11 @@ async def client(test_settings, test_engine):
 async def auth_headers(client: AsyncClient) -> dict[str, str]:
     """Register a fresh test user and return valid Bearer auth headers.
 
+    Uses @example.com — IANA-reserved, always accepted by email-validator.
     Password satisfies all three validators: len>=8, uppercase, digit.
     """
     unique = uuid.uuid4().hex[:8]
-    email = f"fixture-{unique}@test.local"
+    email = f"fixture-{unique}@example.com"
     username = f"fixture_{unique}"
 
     reg_resp = await client.post(
