@@ -17,6 +17,11 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+# Register ALL ORM models before any session is opened so SQLAlchemy can
+# resolve foreign-key references (e.g. goals.user_id → users.id) in both
+# the request lifecycle and background tasks.
+import rigpa.db.models  # noqa: F401
+
 from rigpa.api.v1.router import v1_router
 from rigpa.core.auth.middleware import JWTMiddleware
 from rigpa.core.config import settings
@@ -42,7 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     configure_logging(json_logs=settings.is_production)
     log.info("rigpa_starting", env=settings.rigpa_env)
 
-    # ── Plugin lifecycle ──────────────────────────────────────────────────────
+    # ── Plugin lifecycle ──────────────────────────────────────────────────
     registry = PluginRegistry()
     discover_plugins(registry)
     await setup_plugins(registry, app)
@@ -55,7 +60,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     yield
 
-    # ── Shutdown ──────────────────────────────────────────────────────────────
+    # ── Shutdown ────────────────────────────────────────────────────────────
     log.info("rigpa_stopping")
     await bus.publish(APP_STOPPING, {})
     await teardown_plugins(registry)
@@ -104,7 +109,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # ── Middleware (outermost → innermost = last added → first executed) ──────
+    # ── Middleware (outermost → innermost = last added → first executed) ────
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
@@ -114,7 +119,7 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(JWTMiddleware)
 
-    # ── Routers ───────────────────────────────────────────────────────────────
+    # ── Routers ──────────────────────────────────────────────────────────────
     app.include_router(health_router)
     app.include_router(v1_router, prefix="/api/v1")
 
