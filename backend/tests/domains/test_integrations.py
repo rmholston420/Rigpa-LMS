@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, patch
 from httpx import AsyncClient
 
 from rigpa.domains.integrations.ollama import OllamaIntegration
@@ -18,7 +18,6 @@ from rigpa.domains.integrations.schemas import (
 @pytest.mark.asyncio
 async def test_ollama_generate_unit():
     """OllamaIntegration.list_models delegates to list_models() module function."""
-    fake_models = OllamaModelsResponse(models=[OllamaModel(name="llama3")])
     with patch(
         "rigpa.domains.integrations.ollama.list_models",
         new_callable=AsyncMock,
