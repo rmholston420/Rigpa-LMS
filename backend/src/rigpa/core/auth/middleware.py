@@ -2,12 +2,12 @@
 rigpa.core.auth.middleware — JWT authentication middleware + dependency.
 
 Extracts the Bearer token from every request (except public paths),
-decodes it via rigpa.core.auth.jwt, and stores the subject in
+decodes it via rigpa.core.auth.jwt, and stores the subject string in
 ``request.state.user_id``.
 
-Downstream handlers retrieve the value via:
-  - ``get_current_user_id`` from rigpa.core.security  (preferred in routers)
-  - ``require_auth`` exported from this module         (legacy alias, same behaviour)
+Downstream handlers retrieve the authenticated user via:
+  - ``get_current_user`` from rigpa.core.auth.dependencies  (preferred)
+  - ``require_auth`` exported from this module               (legacy alias)
 """
 from __future__ import annotations
 
@@ -22,12 +22,12 @@ from starlette.types import ASGIApp
 
 from rigpa.core.auth.jwt import TokenError, TokenExpiredError, extract_subject
 
-# ── Paths that never require authentication ──────────────────────────────────────
+# ── Paths that never require authentication ────────────────────────────────────
 _PUBLIC_PREFIXES: tuple[str, ...] = (
     "/health",
     "/api/v1/auth/",
-    # VSM status is a public system-health endpoint (no auth dependency in router)
-    "/api/v1/governance/vsm/",
+    "/api/v1/gutoe/health",          # public domain health check
+    "/api/v1/governance/vsm/",       # public system-health endpoint
     "/docs",
     "/redoc",
     "/openapi.json",
@@ -38,13 +38,14 @@ def _is_public(path: str) -> bool:
     return any(path.startswith(prefix) for prefix in _PUBLIC_PREFIXES)
 
 
-# ── Starlette middleware ─────────────────────────────────────────────────────────────────
+# ── Starlette middleware ───────────────────────────────────────────────────────
 
 
 class JWTMiddleware(BaseHTTPMiddleware):
     """Validate Bearer JWT on every non-public request.
 
     On success sets ``request.state.user_id`` to the token subject string.
+    Public paths (see ``_PUBLIC_PREFIXES``) pass through without validation.
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -76,11 +77,12 @@ class JWTMiddleware(BaseHTTPMiddleware):
                 content={"detail": str(exc)},
             )
 
+        # Store subject so get_current_user() and any direct state reads work.
         request.state.user_id = subject
         return await call_next(request)
 
 
-# ── FastAPI dependency ──────────────────────────────────────────────────────────────────────
+# ── FastAPI dependency (legacy / direct use) ────────────────────────────────
 
 _http_bearer = HTTPBearer(auto_error=True)
 
@@ -90,13 +92,8 @@ async def require_auth(
 ) -> dict[str, str]:
     """FastAPI dependency: validate Bearer token and return ``{"sub": user_id}``.
 
-    Use in routers as::
-
-        @router.get("/protected")
-        async def endpoint(_: dict = Depends(require_auth)) -> ...
-
-    Prefer ``get_current_user_id`` from ``rigpa.core.security`` in new code
-    — it returns the plain ``str`` user ID rather than a dict.
+    Prefer ``get_current_user`` from ``rigpa.core.auth.dependencies`` in
+    new code — it returns a namespace object with ``.id`` rather than a dict.
     """
     token = credentials.credentials
     try:
