@@ -47,24 +47,31 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# jq-free JSON extraction (POSIX awk)
+# JSON extraction
+# python3 is guaranteed present on the target platform (Ubuntu 22.04/24.04).
+# We use it for reliable string parsing that handles spaces, colons, and
+# special characters inside values (MAC addresses, GPU names, etc.).
 # ---------------------------------------------------------------------------
-json_get() {
-  # json_get <key> <json>
+json_get_str() {
+  # json_get_str <key> <json>  -> string value, empty string on missing key
   local key="$1"
   local json="$2"
-  echo "$json" \
-    | grep -o "\"${key}\"[[:space:]]*:[[:space:]]*[^,}]*" \
-    | head -n1 \
-    | sed 's/.*:[[:space:]]*//' \
-    | tr -d '"' \
-    | tr -d ' \t\r\n'
+  printf '%s' "$json" | python3 -c \
+    "import sys,json; d=json.load(sys.stdin); print(d.get('${key}','unknown'),end='')"
 }
 
-GPU_VENDOR=$(json_get 'gpu_vendor' "$PROFILE")
-GPU_MODEL=$(json_get 'gpu_model' "$PROFILE")
-RAM_GB=$(json_get 'ram_gb' "$PROFILE")
-BT_ADAPTER=$(json_get 'bluetooth_adapter' "$PROFILE")
+json_get_int() {
+  # json_get_int <key> <json>  -> integer value, 0 on missing key
+  local key="$1"
+  local json="$2"
+  printf '%s' "$json" | python3 -c \
+    "import sys,json; d=json.load(sys.stdin); print(int(d.get('${key}',0)),end='')"
+}
+
+GPU_VENDOR=$(json_get_str 'gpu_vendor' "$PROFILE")
+GPU_MODEL=$(json_get_str  'gpu_model'  "$PROFILE")
+RAM_GB=$(json_get_int     'ram_gb'     "$PROFILE")
+BT_ADAPTER=$(json_get_str 'bluetooth_adapter' "$PROFILE")
 
 # Sanitise RAM_GB — must be an integer for arithmetic
 if ! [[ "$RAM_GB" =~ ^[0-9]+$ ]]; then
