@@ -49,7 +49,7 @@ async def _decompose(question: str) -> List[str]:
         f"Break the following research question into 3-5 focused sub-questions.\n"
         f"Return ONLY a JSON array of strings.\nQuestion: {question}"
     )
-    llm_output: str = await client.generate(prompt=prompt, model=settings.ollama_default_model)
+    llm_output: str = await client.generate_text(prompt=prompt, model=settings.ollama_default_model)
     sub_qs = _extract_json_array(llm_output)
     return sub_qs if sub_qs else [question]
 
@@ -82,7 +82,7 @@ async def _synthesize(question: str, search_results: List[Dict[str, Any]]) -> st
         f"Given the following research snippets, write a comprehensive synthesis "
         f"answering: {question}\n\nSnippets:\n{snippets}"
     )
-    synthesis_text: str = await client.generate(prompt=prompt, model=settings.ollama_default_model)
+    synthesis_text: str = await client.generate_text(prompt=prompt, model=settings.ollama_default_model)
     return synthesis_text
 
 
