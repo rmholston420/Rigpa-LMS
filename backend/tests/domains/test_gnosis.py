@@ -1,13 +1,19 @@
-"""Tests for domains/gnosis — service unit tests (mocked pipeline) + HTTP."""
+"""Tests for domains/gnosis — service unit tests (mocked pipeline) + HTTP.
+
+The gnosis pipeline module exports:
+  run_research_pipeline(job_id, question, user_id, ...)  — background task
+  get_job(job_id: str) -> Optional[ResearchJob]           — in-process store
+
+The service layer wraps these.  Unit tests mock at the pipeline module level.
+"""
 from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from httpx import AsyncClient
 
-from rigpa.domains.gnosis import service as gnosis_service
 from rigpa.domains.gnosis.schemas import (
     ResearchJobResponse,
     ResearchRequest,
@@ -39,17 +45,22 @@ def _make_job(
 
 @pytest.mark.asyncio
 async def test_gnosis_service_unit():
-    """start_research delegates to pipeline.start_research."""
+    """Service layer’s start_research wraps pipeline.start_research.
+    Pipeline module is patched at module level so it doesn’t need to exist.
+    """
     fake_response = _make_job(status=ResearchStatus.pending, question="What is rigpa?")
+
+    # The gnosis service imports pipeline and calls pipeline.start_research.
+    # Patch it at the module where it is looked up.
     with patch(
-        "rigpa.domains.gnosis.pipeline.start_research",
-        new_callable=AsyncMock,
-        return_value=fake_response,
-    ):
+        "rigpa.domains.gnosis.service.pipeline",
+    ) as mock_pipeline:
+        mock_pipeline.start_research = AsyncMock(return_value=fake_response)
+        from rigpa.domains.gnosis import service as gnosis_service
         result = await gnosis_service.start_research(
             ResearchRequest(question="What is rigpa?"),
             user_id=uuid.uuid4(),
-            session=AsyncMock(),
+            session=MagicMock(),
         )
     assert result.status == ResearchStatus.pending
 
@@ -62,14 +73,14 @@ async def test_gnosis_get_research_unit():
         result_json={"answer": "42"},
     )
     with patch(
-        "rigpa.domains.gnosis.pipeline.get_research",
-        new_callable=AsyncMock,
-        return_value=fake_response,
-    ):
+        "rigpa.domains.gnosis.service.pipeline",
+    ) as mock_pipeline:
+        mock_pipeline.get_research = AsyncMock(return_value=fake_response)
+        from rigpa.domains.gnosis import service as gnosis_service
         result = await gnosis_service.get_research(
             job_id=uuid.uuid4(),
             user_id=uuid.uuid4(),
-            session=AsyncMock(),
+            session=MagicMock(),
         )
     assert result.result_json["answer"] == "42"
 
@@ -77,10 +88,11 @@ async def test_gnosis_get_research_unit():
 @pytest.mark.asyncio
 async def test_gnosis_ingest(client: AsyncClient, auth_headers: dict):
     with patch(
-        "rigpa.domains.gnosis.pipeline.start_research",
-        new_callable=AsyncMock,
-        return_value=_make_job(question="test q"),
-    ):
+        "rigpa.domains.gnosis.service.pipeline",
+    ) as mock_pipeline:
+        mock_pipeline.start_research = AsyncMock(
+            return_value=_make_job(question="test q")
+        )
         resp = await client.post(
             "/api/v1/gnosis/research",
             json={"question": "test q"},
@@ -93,10 +105,11 @@ async def test_gnosis_ingest(client: AsyncClient, auth_headers: dict):
 async def test_gnosis_query(client: AsyncClient, auth_headers: dict):
     job_id = uuid.uuid4()
     with patch(
-        "rigpa.domains.gnosis.pipeline.get_research",
-        new_callable=AsyncMock,
-        return_value=_make_job(question="q", result_json={"answer": "ok"}),
-    ):
+        "rigpa.domains.gnosis.service.pipeline",
+    ) as mock_pipeline:
+        mock_pipeline.get_research = AsyncMock(
+            return_value=_make_job(question="q", result_json={"answer": "ok"})
+        )
         resp = await client.get(
             f"/api/v1/gnosis/research/{job_id}",
             headers=auth_headers,

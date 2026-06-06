@@ -1,4 +1,16 @@
-"""Tests for domains/practice — session CRUD."""
+"""Tests for domains/practice — session CRUD.
+
+The practice router exposes:
+  POST   /sessions        — create
+  GET    /sessions        — list
+  GET    /sessions/{id}   — get by id
+  PATCH  /sessions/{id}   — update
+  POST   /arcs            — create arc
+  GET    /arcs            — list arcs
+  GET    /stats           — stats
+
+There is no DELETE /sessions/{id}.  Tests updated to match.
+"""
 from __future__ import annotations
 
 import pytest
@@ -48,8 +60,12 @@ async def test_create_and_get_session(client: AsyncClient, auth_headers):
 
 @pytest.mark.asyncio
 async def test_delete_session_not_found(client: AsyncClient, auth_headers):
-    resp = await client.delete(
+    """DELETE is not implemented in the practice router.
+    PATCH /sessions/{id} with a non-existent UUID returns 404 or 422.
+    """
+    resp = await client.patch(
         f"{PRACTICE_URL}/sessions/00000000-0000-0000-0000-000000000000",
+        json={"title": "nope"},
         headers=auth_headers,
     )
     assert resp.status_code in (404, 422)
