@@ -1,6 +1,7 @@
 """Tests for domains/gnosis — service unit tests (mocked pipeline) + HTTP."""
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -13,28 +14,6 @@ from rigpa.domains.gnosis.schemas import (
     ResearchRequest,
     ResearchStatus,
 )
-
-
-def _make_job_response(
-    *,
-    status: ResearchStatus = ResearchStatus.pending,
-    question: str = "What is rigpa?",
-    result_json: dict | None = None,
-    user_id: uuid.UUID | None = None,
-) -> ResearchJobResponse:
-    """Build a valid ResearchJobResponse with all required fields."""
-    now = datetime.now(timezone.utc)
-    return ResearchJobResponse(
-        id=uuid.uuid4(),
-        user_id=user_id or uuid.uuid4(),
-        question=question,
-        status=status,
-        stages_completed=[],
-        result_json=result_json,
-        error_message=None,
-        created_at=now,
-        updated_at=now,
-    )
 
 
 def _make_pipeline_job(
@@ -62,12 +41,13 @@ async def test_gnosis_service_unit():
     """start_research enqueues pipeline.run_research_pipeline and returns pending."""
     from rigpa.domains.gnosis import service as gnosis_service
 
+    async def _noop(*a, **kw) -> None:  # noqa: ANN002
+        pass
+
     with patch(
         "rigpa.domains.gnosis.service.pipeline.run_research_pipeline",
         new_callable=AsyncMock,
-    ), patch(
-        "rigpa.domains.gnosis.service.asyncio.create_task",
-    ):
+    ), patch("asyncio.create_task", side_effect=lambda coro: coro.close() or MagicMock()):
         result = await gnosis_service.start_research(
             ResearchRequest(question="What is rigpa?"),
             user_id=uuid.uuid4(),
@@ -130,9 +110,7 @@ async def test_gnosis_ingest(client: AsyncClient, auth_headers: dict):
     with patch(
         "rigpa.domains.gnosis.service.pipeline.run_research_pipeline",
         new_callable=AsyncMock,
-    ), patch(
-        "rigpa.domains.gnosis.service.asyncio.create_task",
-    ):
+    ), patch("asyncio.create_task", side_effect=lambda coro: coro.close() or MagicMock()):
         resp = await client.post(
             "/api/v1/gnosis/research",
             json={"question": "test q"},
