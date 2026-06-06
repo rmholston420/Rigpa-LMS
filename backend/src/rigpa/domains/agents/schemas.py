@@ -9,14 +9,14 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict
 
 
-class AgentCreate(BaseModel):
+class AgentDefinitionCreate(BaseModel):
     name: str
     description: Optional[str] = None
     capabilities: Optional[List[str]] = None
     config_json: Optional[Dict[str, Any]] = None
 
 
-class AgentResponse(BaseModel):
+class AgentDefinitionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -28,7 +28,7 @@ class AgentResponse(BaseModel):
     updated_at: datetime
 
 
-class AgentRunRequest(BaseModel):
+class AgentRunCreate(BaseModel):
     input_json: Optional[Dict[str, Any]] = None
     goal_id: Optional[str] = None
 
@@ -44,3 +44,9 @@ class AgentRunResponse(BaseModel):
     goal_id: Optional[str]
     created_at: datetime
     updated_at: datetime
+
+
+# Legacy aliases
+AgentCreate = AgentDefinitionCreate
+AgentResponse = AgentDefinitionResponse
+AgentRunRequest = AgentRunCreate

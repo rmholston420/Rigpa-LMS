@@ -23,7 +23,7 @@ class SynthesisStage(str, Enum):
     emergence = "emergence"
 
 
-# ── Hypothesis ────────────────────────────────────────────────────────────────
+# ── Hypothesis ─────────────────────────────────────────────────────────────────────────────
 
 class HypothesisCreate(BaseModel):
     title: str = Field(..., max_length=500)
@@ -49,14 +49,27 @@ class HypothesisResponse(BaseModel):
     updated_at: datetime
 
 
-# ── Synthesis Job ─────────────────────────────────────────────────────────────
+class VerificationResponse(BaseModel):
+    hypothesis_id: uuid.UUID
+    score: float
+    is_falsified: bool
+    contradictions: list[str] = Field(default_factory=list)
+    supporting_evidence: list[str] = Field(default_factory=list)
+    reasoning: str = ""
 
-class SynthesisJobCreate(BaseModel):
+
+# ── Synthesis Job ─────────────────────────────────────────────────────────────────────
+
+class SynthesisRequest(BaseModel):
     question: str = Field(..., description="Cross-domain research question")
     stages: list[SynthesisStage] = Field(
         default_factory=lambda: list(SynthesisStage)
     )
     depth: int = Field(default=3, ge=1, le=10)
+
+
+# Legacy alias
+SynthesisJobCreate = SynthesisRequest
 
 
 class SynthesisJobResponse(BaseModel):
@@ -73,7 +86,7 @@ class SynthesisJobResponse(BaseModel):
     updated_at: datetime
 
 
-# ── Axiom ─────────────────────────────────────────────────────────────────────
+# ── Axiom ─────────────────────────────────────────────────────────────────────────────────
 
 class AxiomResponse(BaseModel):
     id: str

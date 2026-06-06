@@ -19,7 +19,20 @@ _HEADERS = {
 }
 
 
-async def browse(req: BrowseRequest) -> BrowseResponse:
+class BrowserAgent:
+    """Async web scraping agent using httpx + BeautifulSoup4."""
+
+    async def browse(self, url: str, extract_text: bool = True, extract_links: bool = False, timeout_seconds: float = 15.0) -> BrowseResponse:
+        req = BrowseRequest(
+            url=url,
+            extract_text=extract_text,
+            extract_links=extract_links,
+            timeout_seconds=timeout_seconds,
+        )
+        return await _browse(req)
+
+
+async def _browse(req: BrowseRequest) -> BrowseResponse:
     async with httpx.AsyncClient(
         headers=_HEADERS,
         follow_redirects=True,
@@ -59,3 +72,8 @@ async def browse(req: BrowseRequest) -> BrowseResponse:
         links=links,
         status_code=status_code,
     )
+
+
+# Module-level convenience wrapper (backward compat)
+async def browse(req: BrowseRequest) -> BrowseResponse:
+    return await _browse(req)

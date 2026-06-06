@@ -4,7 +4,7 @@ rigpa.domains.governance.schemas — Pydantic v2 models.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, ConfigDict
 
@@ -46,3 +46,7 @@ class AuditEntryResponse(BaseModel):
     details_json: Optional[Dict[str, Any]]
     created_at: datetime
     updated_at: datetime
+
+
+# Router alias
+AuditLogEntry = AuditEntryResponse

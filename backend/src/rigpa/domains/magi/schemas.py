@@ -9,9 +9,13 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict
 
 
-class DeliberateRequest(BaseModel):
+class DeliberationRequest(BaseModel):
     question: str
     context: Optional[Dict[str, Any]] = None
+
+
+# Legacy alias
+DeliberateRequest = DeliberationRequest
 
 
 class AgentVote(BaseModel):
@@ -27,7 +31,7 @@ class MAGIDecision(BaseModel):
     confidence: str  # "high" | "medium" | "low"
 
 
-class DeliberationResponse(BaseModel):
+class MAGIDecisionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -41,3 +45,7 @@ class DeliberationResponse(BaseModel):
     confidence: Optional[str]
     created_at: datetime
     updated_at: datetime
+
+
+# Legacy alias
+DeliberationResponse = MAGIDecisionResponse

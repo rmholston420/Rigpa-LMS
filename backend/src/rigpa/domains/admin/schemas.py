@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 
-class UserAdminResponse(BaseModel):
+class AdminUserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -18,6 +18,10 @@ class UserAdminResponse(BaseModel):
     is_superuser: bool
     created_at: datetime
     updated_at: datetime
+
+
+# Legacy alias
+UserAdminResponse = AdminUserResponse
 
 
 class SystemStats(BaseModel):
