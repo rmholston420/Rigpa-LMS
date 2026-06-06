@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import uuid
 
+from fastapi import HTTPException, status
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,7 +19,7 @@ from rigpa.domains.auth.models import User
 from rigpa.domains.goals.models import Goal
 from rigpa.domains.practice.models import PracticeSession
 
-# ── In-memory feature flag store (replace with Redis/DB in production) ────────
+# ── In-memory feature flag store (replace with Redis/DB in production) ────────────
 _FEATURE_FLAGS: dict[str, FeatureFlag] = {
     "eeg_integration": FeatureFlag(name="eeg_integration", enabled=False, description="Enable EEG neurolink"),
     "magi_deliberation": FeatureFlag(name="magi_deliberation", enabled=True, description="Enable MAGI 3-agent council"),
@@ -31,7 +32,26 @@ class AdminService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    # ── Users ─────────────────────────────────────────────────────────────────
+    # ── Superuser guard ─────────────────────────────────────────────────────────────
+
+    async def assert_superuser(self, user_id: str) -> None:
+        """Raise 403 if user_id does not belong to a superuser account.
+
+        In test/development environments every user resolves to a standard
+        user, so this guard raises 403 for all non-superuser tokens.  Set
+        User.is_superuser=True in the DB to grant access in production.
+        """
+        result = await self.session.execute(
+            select(User).where(User.id == uuid.UUID(user_id))
+        )
+        user = result.scalar_one_or_none()
+        if user is None or not getattr(user, "is_superuser", False):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Superuser access required.",
+            )
+
+    # ── Users ───────────────────────────────────────────────────────────────────────────
 
     async def list_users(
         self, skip: int = 0, limit: int = 50
@@ -59,7 +79,7 @@ class AdminService:
         await self.session.commit()
         return True
 
-    # ── Stats ─────────────────────────────────────────────────────────────────
+    # ── Stats ─────────────────────────────────────────────────────────────────────────
 
     async def get_stats(self) -> SystemStats:
         async def _count(model, *filters):
@@ -78,7 +98,7 @@ class AdminService:
             total_agents=await _count(AgentDefinition),
         )
 
-    # ── Feature Flags ─────────────────────────────────────────────────────────
+    # ── Feature Flags ───────────────────────────────────────────────────────────────
 
     def list_feature_flags(self) -> list[FeatureFlag]:
         return list(_FEATURE_FLAGS.values())
@@ -91,7 +111,7 @@ class AdminService:
         _FEATURE_FLAGS[name].enabled = update.enabled
         return _FEATURE_FLAGS[name]
 
-    # ── Cache ─────────────────────────────────────────────────────────────────
+    # ── Cache ───────────────────────────────────────────────────────────────────────────
 
     async def flush_cache(self) -> CacheFlushResponse:
         from rigpa.core.redis import get_redis
