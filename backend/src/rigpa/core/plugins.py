@@ -17,9 +17,9 @@ from __future__ import annotations
 from importlib.metadata import entry_points
 from typing import Any, Protocol, runtime_checkable
 
-from rigpa.core.logging import get_logger
+import structlog
 
-log = get_logger(__name__)
+log = structlog.get_logger(__name__)
 
 ENTRY_POINT_GROUP = "rigpa.plugins"
 

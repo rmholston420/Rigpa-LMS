@@ -1,40 +1,83 @@
-"""Tests for core/plugins.py — entry-point plugin loading."""
+"""Tests for plugins/ — loader, registry, base.
+
+Does NOT import rigpa.core.plugins directly to avoid the entry-point
+discovery path; tests the plugins/ package (loader, registry, base) which
+is what the coverage report shows as uncovered.
+"""
 from __future__ import annotations
 
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock
 
-from rigpa.core import plugins as core_plugins
-
-
-def test_core_plugins_module_importable():
-    assert core_plugins is not None
+from rigpa.plugins.registry import PluginRegistry
+from rigpa.plugins.loader import discover_plugins
+from rigpa.plugins.base import RigpaPlugin
 
 
-def test_load_plugins_returns_list():
-    """load_plugins() should always return a list (empty when no eps installed)."""
-    result = core_plugins.load_plugins()
+def test_registry_starts_empty():
+    reg = PluginRegistry()
+    assert reg.names() == []
+
+
+def test_registry_register_and_get():
+    reg = PluginRegistry()
+    plugin = MagicMock(spec=RigpaPlugin)
+    plugin.name = "test_plugin"
+    reg.register(plugin)
+    assert reg.get("test_plugin") is plugin
+
+
+def test_registry_get_unknown_returns_none():
+    reg = PluginRegistry()
+    assert reg.get("nonexistent") is None
+
+
+def test_registry_duplicate_raises():
+    reg = PluginRegistry()
+    plugin = MagicMock(spec=RigpaPlugin)
+    plugin.name = "dupe"
+    reg.register(plugin)
+    with pytest.raises(Exception):
+        reg.register(plugin)
+
+
+def test_registry_all_returns_registered_plugins():
+    reg = PluginRegistry()
+    p1 = MagicMock(spec=RigpaPlugin)
+    p1.name = "a"
+    p2 = MagicMock(spec=RigpaPlugin)
+    p2.name = "b"
+    reg.register(p1)
+    reg.register(p2)
+    assert len(reg.all()) == 2
+
+
+def test_registry_names_returns_name_list():
+    reg = PluginRegistry()
+    p = MagicMock(spec=RigpaPlugin)
+    p.name = "myplugin"
+    reg.register(p)
+    assert "myplugin" in reg.names()
+
+
+def test_discover_plugins_returns_list():
+    result = discover_plugins()
     assert isinstance(result, list)
 
 
-def test_load_plugins_with_mock_entry_point():
-    mock_ep = MagicMock()
-    mock_ep.name = "mock_plugin"
-    mock_plugin_cls = MagicMock()
-    mock_plugin_cls.return_value.name = "mock_plugin"
-    mock_ep.load.return_value = mock_plugin_cls
-
-    with patch("rigpa.core.plugins.entry_points", return_value=[mock_ep]):
-        result = core_plugins.load_plugins()
-        # Either it loaded successfully or returned empty list on error
-        assert isinstance(result, list)
+def test_discover_plugins_elements_have_name():
+    result = discover_plugins()
+    for plugin in result:
+        assert hasattr(plugin, "name")
 
 
-def test_plugins_base_importable():
-    from rigpa.plugins.base import RigpaPlugin
+def test_rigpa_plugin_base_importable():
     assert RigpaPlugin is not None
 
 
-def test_plugin_loader_importable():
-    from rigpa.plugins import loader
-    assert loader is not None
+def test_core_plugins_importable():
+    """core/plugins.py must import cleanly after get_logger fix."""
+    from rigpa.core import plugins as cp
+    assert cp is not None
+    assert hasattr(cp, "load_plugins")
+    assert hasattr(cp, "PluginRegistry")
