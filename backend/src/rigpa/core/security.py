@@ -2,15 +2,17 @@
 rigpa.core.security
 ────────────────────
 JWT creation/verification, password hashing, and the current-user dependency.
+
+Uses bcrypt directly (passlib is abandoned and broken with bcrypt>=4.x).
 """
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import bcrypt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from rigpa.core.config import settings
 
@@ -22,7 +24,6 @@ __all__ = [
     "get_current_user_id",
 ]
 
-_pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 _oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token")
 
 CREDENTIALS_EXCEPTION = HTTPException(
@@ -33,11 +34,13 @@ CREDENTIALS_EXCEPTION = HTTPException(
 
 
 def hash_password(plain: str) -> str:
-    return _pwd_context.hash(plain)
+    """Hash a plaintext password with bcrypt. Returns a utf-8 string."""
+    return bcrypt.hashpw(plain.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return _pwd_context.verify(plain, hashed)
+    """Constant-time bcrypt verification."""
+    return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
 
 
 def create_access_token(
