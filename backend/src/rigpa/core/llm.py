@@ -4,6 +4,7 @@ rigpa.core.llm — Async Ollama HTTP client.
 Provides:
     - ``OllamaClient``         async HTTP wrapper around the Ollama REST API
     - ``get_ollama_client()``  lazy singleton accessor
+    - ``get_llm_client()``     alias for get_ollama_client() — used by domain layer
     - ``close_ollama_client()`` called on app shutdown
 """
 
@@ -34,7 +35,7 @@ class OllamaClient:
             timeout=httpx.Timeout(120.0),
         )
 
-    # ── Generation ─────────────────────────────────────────────────────────
+    # ── Generation ────────────────────────────────────────────────────────────
 
     async def generate(
         self,
@@ -69,7 +70,7 @@ class OllamaClient:
         resp.raise_for_status()
         return resp.json()
 
-    # ── Chat ───────────────────────────────────────────────────────────────
+    # ── Chat ───────────────────────────────────────────────────────────────────
 
     async def chat(
         self,
@@ -100,7 +101,42 @@ class OllamaClient:
         resp.raise_for_status()
         return resp.json()
 
-    # ── Health ─────────────────────────────────────────────────────────────
+    # ── Embeddings ───────────────────────────────────────────────────────────
+
+    async def embed(
+        self,
+        input: str | list[str],
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """Call ``POST /api/embed`` and return embeddings."""
+        payload: dict[str, Any] = {
+            "model": model or self._default_model,
+            "input": input,
+        }
+        resp = await self._client.post("/api/embed", json=payload)
+        resp.raise_for_status()
+        return resp.json()
+
+    # ── Model management ─────────────────────────────────────────────────────
+
+    async def list_models(self) -> dict[str, Any]:
+        """Call ``GET /api/tags`` and return available models."""
+        resp = await self._client.get("/api/tags")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def pull_model(self, name: str) -> dict[str, Any]:
+        """Call ``POST /api/pull`` to download a model."""
+        resp = await self._client.post("/api/pull", json={"name": name, "stream": False})
+        resp.raise_for_status()
+        return resp.json()
+
+    async def delete_model(self, name: str) -> None:
+        """Call ``DELETE /api/delete`` to remove a model."""
+        resp = await self._client.request("DELETE", "/api/delete", json={"name": name})
+        resp.raise_for_status()
+
+    # ── Health ───────────────────────────────────────────────────────────────────
 
     async def is_healthy(self) -> bool:
         """Return True if Ollama is reachable and returns a 200 on ``GET /``."""
@@ -111,7 +147,7 @@ class OllamaClient:
             log.warning("ollama_health_check_failed", error=str(exc))
             return False
 
-    # ── Lifecycle ──────────────────────────────────────────────────────────
+    # ── Lifecycle ──────────────────────────────────────────────────────────────
 
     async def close(self) -> None:
         """Close the underlying httpx client."""
@@ -134,6 +170,10 @@ def get_ollama_client() -> OllamaClient:
             default_model=settings.ollama_default_model,
         )
     return _ollama_client
+
+
+# Alias used throughout the domain layer
+get_llm_client = get_ollama_client
 
 
 async def close_ollama_client() -> None:
