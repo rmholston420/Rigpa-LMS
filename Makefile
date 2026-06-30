@@ -1,4 +1,4 @@
-.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup substrate-up substrate-down substrate-ps substrate-logs substrate-wait
+.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait
 
 # RUNTIME detection: prefer podman, fall back to docker. CI sets RUNTIME=docker.
 RUNTIME ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
@@ -118,10 +118,15 @@ BACKUP_CONTAINER ?= rigpa-postgres
 BACKUP_DB        ?= rigpa_lms
 BACKUP_USER      ?= rigpa
 backup:
-	@mkdir -p backups
-	@TIMESTAMP=$$(date +%Y%m%d-%H%M%S); \
-	  $(RUNTIME) exec $(BACKUP_CONTAINER) pg_dump -U $(BACKUP_USER) $(BACKUP_DB) | gzip > backups/rigpa-lms-$$TIMESTAMP.sql.gz && \
-	  echo "Backup written to backups/rigpa-lms-$$TIMESTAMP.sql.gz"
+	@RUNTIME=$(RUNTIME) BACKUP_CONTAINER=$(BACKUP_CONTAINER) BACKUP_DB=$(BACKUP_DB) BACKUP_USER=$(BACKUP_USER) \
+	  ./scripts/backup.sh
+
+# restore: re-create the configured DB from a backup produced by `make backup`.
+# Usage: make restore BACKUP=backups/rigpa-lms-YYYYMMDD-HHMMSS.sql.gz
+restore:
+	@test -n "$(BACKUP)" || { echo "Usage: make restore BACKUP=<path/to/backup.sql.gz>"; exit 2; }
+	@RUNTIME=$(RUNTIME) BACKUP_CONTAINER=$(BACKUP_CONTAINER) BACKUP_DB=$(BACKUP_DB) BACKUP_USER=$(BACKUP_USER) \
+	  ./scripts/restore.sh "$(BACKUP)"
 
 # ---------------------------------------------------------------------------
 # Phase 1 substrate (TimescaleDB + Valkey + Grafana OTel LGTM + Qdrant)

@@ -9,6 +9,7 @@ Downstream handlers retrieve the authenticated user via:
   - ``get_current_user`` from rigpa.core.auth.dependencies  (preferred)
   - ``require_auth`` exported from this module               (legacy alias)
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -25,9 +26,10 @@ from rigpa.core.auth.jwt import TokenError, TokenExpiredError, extract_subject
 # ── Paths that never require authentication ────────────────────────────────────
 _PUBLIC_PREFIXES: tuple[str, ...] = (
     "/health",
+    "/metrics",  # Prometheus scrape (ADR-044)
     "/api/v1/auth/",
-    "/api/v1/gutoe/health",          # public domain health check
-    "/api/v1/governance/vsm/",       # public system-health endpoint
+    "/api/v1/gutoe/health",  # public domain health check
+    "/api/v1/governance/vsm/",  # public system-health endpoint
     "/docs",
     "/redoc",
     "/openapi.json",
@@ -100,8 +102,10 @@ async def require_auth(
         subject = extract_subject(token)
     except TokenExpiredError as exc:
         from fastapi import HTTPException
+
         raise HTTPException(status_code=401, detail="Token has expired") from exc
     except TokenError as exc:
         from fastapi import HTTPException
+
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     return {"sub": subject}
