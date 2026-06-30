@@ -4,7 +4,22 @@
 Phase 0: DONE. Phase 1: NOT STARTED.
 
 ## Last green commit
-Run: git log --oneline -1
+0b72b63 phase(0): add docs/SLICE_TEMPLATE.md and docs/PHASES.md
+
+## Phase 0 commits on main (newest first)
+- 0b72b63 phase(0): add docs/SLICE_TEMPLATE.md and docs/PHASES.md
+- 5eb6786 phase(0): add AGENTS.md, SESSION_HANDOFF.md, IDENTITY.toml skeleton
+- d7b0d83 phase(0): add docs/adr/0001-0005 — five ratified ADRs verbatim
+- v0-pre-merge tag → d97c3da (baseline before Phase 0)
+
+## Deviations from spec
+- Local remote URL uses the agent-proxy host (sandbox limitation), not the canonical
+  github.com URL. The GitHub-side rename succeeded; on the user's Colossus the local
+  remote should be set to https://github.com/rmholston420/Rigpa-LMS.git (or SSH
+  equivalent) with: `git remote set-url origin https://github.com/rmholston420/Rigpa-LMS.git`
+- Existing pre-Phase-0 AGENTS.md was replaced (not just created) by the ADR-045
+  canonical version. Old content (referenced rigpa_lms package) is preserved in
+  git history via the v0-pre-merge tag.
 
 ## Phase 0 completion summary
 - v0-pre-merge tag pushed to origin.
