@@ -53,9 +53,7 @@ class EventSubscriptions(Base):
     """Per-(subscriber, stream) cursor for durable consumers (ADR-008)."""
 
     __tablename__ = "event_subscriptions"
-    __table_args__ = (
-        UniqueConstraint("subscriber", "stream", name="uq_event_subscriptions_pair"),
-    )
+    __table_args__ = (UniqueConstraint("subscriber", "stream", name="uq_event_subscriptions_pair"),)
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     subscriber = Column(String(128), nullable=False)

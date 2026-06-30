@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rigpa-lms.local/schemas/event_envelope.v1.json",
+  "title": "EventEnvelope",
+  "description": "Canonical event envelope for the Rigpa-LMS S2 durable EventBus (ADR-008, ADR-042). Every cross-domain event published through KernelEventBus flows as an EventEnvelope: payload is validated against a registered Pydantic v2 schema before the transactional outbox row is written.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "producer_plugin",
+    "schema_version",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "description": "Server-generated UUID, used as the dedup key by at-least-once consumers."
+    },
+    "event_type": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Dot-delimited event identifier, e.g. 'kernel.boot' or 'apex.intention.proposed'."
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC timestamp when the producing domain emitted the event."
+    },
+    "producer_plugin": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Owning domain or plugin name (e.g. 'kernel', 'apex', 'neurolink')."
+    },
+    "schema_version": {
+      "type": "string",
+      "minLength": 1,
+      "default": "v1",
+      "description": "Version tag of the payload schema registered in SchemaRegistry."
+    },
+    "payload": {
+      "type": "object",
+      "description": "Event-specific payload; validated against the Pydantic v2 model registered under event_type."
+    }
+  }
+}
