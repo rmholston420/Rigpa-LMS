@@ -34,6 +34,11 @@ dev = [
     "httpx>=0.27.0",
     "ruff>=0.4.0",
     "mypy>=1.10.0",
+    # Phase 1 (ADRs 024, 025) — lint/format/security/audit toolchain.
+    "black>=24.4.0",
+    "bandit>=1.7.0",
+    "pip-audit>=2.7.0",
+    "pre-commit>=3.7.0",
 ]
 
 [build-system]

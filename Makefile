@@ -1,7 +1,9 @@
-.PHONY: install dev dev-only dev-external test test-neurolink lint format build up down logs migrate migrate-gen db-up db-down db-ps
+.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup
 
-# Detect compose backend: prefer podman-compose, fall back to 'podman compose' (v4+ built-in)
-COMPOSE := $(shell command -v podman-compose 2>/dev/null || echo "podman compose")
+# RUNTIME detection: prefer podman, fall back to docker. CI sets RUNTIME=docker.
+RUNTIME ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
+# COMPOSE: prefer podman-compose binary, fall back to '<runtime> compose' (built-in v2/v4+)
+COMPOSE := $(shell command -v podman-compose 2>/dev/null || echo "$(RUNTIME) compose")
 
 install:
 	./scripts/install.sh
@@ -64,12 +66,51 @@ test:
 test-neurolink:
 	cd plugins/neurolink && uv run pytest -x
 
+# test-phase-1: run only tests marked @pytest.mark.phase1 (Phase 1 acceptance gates).
+test-phase-1:
+	uv run pytest -q -m "phase1" --tb=short
+
 lint:
-	uv run ruff check backend/src/
-	uv run mypy backend/src/
+	uv run ruff check .
+
+format-check:
+	uv run ruff format --check .
+
+# typecheck: strict on kernel boundaries (kernel/, protocols/, core/);
+# default-mode on domains/ where typing is still being hardened.
+typecheck:
+	uv run mypy --strict backend/src/rigpa/kernel backend/src/rigpa/protocols backend/src/rigpa/core
+	uv run mypy backend/src/rigpa/domains
 
 format:
 	uv run ruff format backend/src/
+
+# doctor: minimal preflight required by Phase 1 spec §0 item 6.
+# Verifies tooling + repo invariants. Exit 0 means the session can proceed.
+# Tools provided by the workspace venv (alembic, pre-commit, black) are checked
+# via `uv run` so installs via `uv sync` count even if not on the host PATH.
+doctor:
+	@echo "=== Rigpa-LMS doctor ==="
+	@command -v uv >/dev/null 2>&1 || { echo "MISSING: uv (install via https://astral.sh/uv)"; exit 1; }
+	@command -v $(RUNTIME) >/dev/null 2>&1 || { echo "MISSING: container runtime ($(RUNTIME))"; exit 1; }
+	@uv run --quiet -- pre-commit --version >/dev/null 2>&1 || { echo "MISSING: pre-commit (run 'uv sync' to install)"; exit 1; }
+	@uv run --quiet -- alembic --version >/dev/null 2>&1 || { echo "MISSING: alembic (run 'uv sync' to install)"; exit 1; }
+	@uv run --quiet -- python -c "import rigpa" 2>/dev/null || { echo "MISSING: rigpa package importable"; exit 1; }
+	@test -f IDENTITY.toml      || { echo "MISSING: IDENTITY.toml at repo root"; exit 1; }
+	@test -f AGENTS.md          || { echo "MISSING: AGENTS.md at repo root"; exit 1; }
+	@test -f SESSION_HANDOFF.md || { echo "MISSING: SESSION_HANDOFF.md at repo root"; exit 1; }
+	@test -f LICENSE            || { echo "MISSING: LICENSE at repo root"; exit 1; }
+	@echo "doctor: OK"
+
+# backup: Postgres-only dump per ADR-014. Targets the dev container by default.
+BACKUP_CONTAINER ?= rigpa-postgres-dev
+BACKUP_DB        ?= rigpa
+BACKUP_USER      ?= rigpa
+backup:
+	@mkdir -p backups
+	@TIMESTAMP=$$(date +%Y%m%d-%H%M%S); \
+	  $(RUNTIME) exec $(BACKUP_CONTAINER) pg_dump -U $(BACKUP_USER) $(BACKUP_DB) | gzip > backups/rigpa-lms-$$TIMESTAMP.sql.gz && \
+	  echo "Backup written to backups/rigpa-lms-$$TIMESTAMP.sql.gz"
 
 build:
 	podman build -t rigpa-backend:latest backend/

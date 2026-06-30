@@ -1,0 +1,50 @@
+# Pre-commit hooks for Rigpa-LMS (ADRs 024, 025, 022)
+# Strict mypy is scoped to kernel boundaries (kernel/, protocols/, core/);
+# domain code is checked with default mypy until those subtrees stabilize.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.5.6
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/psf/black
+    rev: 24.4.2
+    hooks:
+      - id: black
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.10.0
+    hooks:
+      - id: mypy
+        name: mypy (strict — kernel boundaries)
+        args: [--strict, --ignore-missing-imports]
+        files: ^backend/src/rigpa/(kernel|protocols|core)/
+        additional_dependencies:
+          - pydantic>=2
+          - sqlalchemy>=2
+
+  - repo: local
+    hooks:
+      - id: alembic-naming
+        name: alembic-naming (ADR-022)
+        entry: python scripts/pre-commit/alembic-naming.py
+        language: python
+        files: ^plugins/.*/migrations/versions/.*\.py$
+
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.7.9
+    hooks:
+      - id: bandit
+        args: [-r, backend/src/rigpa, -ll]
+        exclude: ^backend/src/rigpa/.*/tests/.*$
+
+  - repo: local
+    hooks:
+      - id: pip-audit
+        name: pip-audit (push only)
+        entry: uv run pip-audit
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
