@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rigpa-lms.local/schemas/goal.v1.json",
+  "title": "Goal (legacy alias)",
+  "description": "Legacy alias for the APEX Intention schema. Phase 1 retains 'Goal' as a backwards-compatible name for callers that have not yet migrated to 'Intention' (ADR-038, ADR-039). New code MUST emit Intention; consumers MUST treat Goal payloads as equivalent to Intention. The two schemas are kept in lockstep — any change here also applies to intention.json.",
+  "$ref": "https://rigpa-lms.local/schemas/intention.v1.json"
+}

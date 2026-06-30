@@ -46,7 +46,7 @@ def register_models() -> None:
     import rigpa.domains.agents.models  # noqa: F401
     import rigpa.domains.apex.models  # noqa: F401
     import rigpa.domains.auth.models  # noqa: F401
-    import rigpa.domains.goals.models  # noqa: F401  (legacy — renamed to apex in Group F)
+    import rigpa.domains.goals.models  # noqa: F401  (legacy user-facing task tracker; coexists with APEX Intention per Group L Option A)
     import rigpa.domains.goals.models_vsm  # noqa: F401
     import rigpa.domains.governance.models  # noqa: F401
     import rigpa.domains.gutoe.models  # noqa: F401

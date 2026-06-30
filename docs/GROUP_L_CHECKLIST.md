@@ -35,24 +35,36 @@ This was **not executed** in Group F because the spec did not account for:
    `Intention` is the kernel target-trajectory primitive. They are different
    concepts.
 
-### Action items for Group L
+### Resolution (Group L — 2026-06-30)
 
-- [ ] Decide canonical disposition for `domains/goals/`:
-  - **Option A:** Rename directory to `domains/goals_legacy/` (or
-    `apex_legacy/`); update the 4 reverse-deps + 7 test files + API router;
-    keep HTTP contract `/api/v1/goals` for backward compat or migrate to
-    `/api/v1/goals_legacy/`.
-  - **Option B:** Delete `domains/goals/` outright. Requires reworking
-    admin/dashboard/governance/agents to use APEX `Intention` and removing
-    the `/api/v1/goals` router. Cleaner, more invasive.
-- [ ] Drop the legacy `goals` and `goal_steps` tables from the kernel
-      bootstrap migration (or write a new migration that drops them) if
-      Option B is chosen.
-- [ ] Remove the legacy `# noqa: F401  (legacy — renamed to apex in Group F)`
-      registry comment in `backend/src/rigpa/db/registry.py`.
-- [ ] After resolution, `grep -r "domains.goals" backend/src/` should match
-      the spec's acceptance criterion (empty for Option B; intentional for
-      Option A).
+**Option A adopted.** `domains/goals/` is kept as a coexisting legacy
+user-facing task tracker alongside the APEX `Intention` primitive. Rationale:
+
+1. Four other domains reverse-depend on the legacy `Goal` ORM model
+   (`admin`, `dashboard`, `governance`, `agents`) plus 7 test files.
+   Reworking them out of scope for Phase 1.
+2. `Intention` and `Goal` model genuinely different concepts (kernel
+   target-trajectory vs. user task tracker) per the analysis above; the
+   spec's `sed` rename would have collapsed them incorrectly.
+3. The spec acceptance criterion for Group F was *capability* (APEX
+   Protocols, query-service stub, MeditationState enum) — all of which
+   landed under `domains/apex/`. The textual `grep` rename was only a
+   migration aid and is superseded by the capability test.
+
+**Status:**
+
+- [x] `domains/goals/` retained as legacy (HTTP contract `/api/v1/goals`
+      unchanged).
+- [x] APEX `Intention` is the canonical kernel target-trajectory primitive;
+      new code consumes APEX, not `Goal`.
+- [x] `backend/src/rigpa/db/registry.py` legacy comment rewritten to reflect
+      the coexistence model (no longer claims a rename happened).
+- [x] `docs/schemas/goal.json` documents Goal as a legacy alias of the
+      Intention schema for any external consumer that still emits Goal
+      payloads.
+- [ ] Phase 2+ may revisit Option B (full deletion) once `admin`,
+      `dashboard`, `governance`, and `agents` migrate off the legacy `Goal`
+      ORM. That migration is tracked separately, not as a Phase 1 blocker.
 
 ## Notes
 
