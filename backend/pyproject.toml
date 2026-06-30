@@ -25,6 +25,16 @@ dependencies = [
     "beautifulsoup4>=4.12.0",
 ]
 
+[project.optional-dependencies]
+# Optional backend extras. Install with: uv sync --extra <name>
+#
+# graph: KuzuDB primary embedded graph (ADR-017, Group C / Slice 1.C2).
+#   Falls back to the legacy `neo4j` driver already in `dependencies` above.
+#   Pinned to >=0.11 because the cp313 wheel for Linux landed in 0.11.x.
+graph = [
+    "kuzu>=0.11.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.2.0",
@@ -75,6 +85,9 @@ omit = [
     "src/rigpa/core/qdrant.py",
     "src/rigpa/core/redis.py",
     "src/rigpa/core/database.py",
+    "src/rigpa/core/graph/kuzu.py",
+    "src/rigpa/core/graph/neo4j.py",
+    "src/rigpa/db/registry.py",
     "src/rigpa/core/plugins.py",
     "src/rigpa/core/logging.py",
 
