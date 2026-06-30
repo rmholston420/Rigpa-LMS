@@ -1,0 +1,66 @@
+# PHASES.md — Phase Index and Dependency Graph
+
+All phases of the Rigpa-LMS build. Update status column as phases complete.
+Source of truth for phase ordering: Rigpa-LMS-Integration-Plan.md §7 and §11.
+
+## Status legend
+
+| Symbol | Meaning |
+|--------|---------|
+| DONE   | All DoD items checked; PR merged to main |
+| WIP    | In progress |
+| OPEN   | Not started; predecessors complete |
+| BLOCKED| Predecessor not yet merged |
+
+## Phase table
+
+| Phase | Title                               | Status  | Key ADRs          | Predecessor phases |
+|-------|-------------------------------------|---------|-------------------|--------------------|
+| 0     | Repo Rename + Freeze                | DONE    | 001–005, 024, 041, 045 | none          |
+| 1     | Kernel Cleanup                      | OPEN    | 001, 005, 006–010, 037–039, 041–045 | 0 |
+| 2     | Knowsys Plugin                      | BLOCKED | 002, 018, 022, 025 | 1              |
+| 3     | Biolink Plugin                      | BLOCKED | 020, 026, 034     | 1              |
+| 4     | Gnosis Plugin                       | BLOCKED | 019, 036          | 1, 2           |
+| 5     | Magi Plugin                         | BLOCKED | 016, 017          | 1              |
+| 6     | Forge Plugin                        | BLOCKED | 004, 039          | 1, 5           |
+| 7     | LOGOS / GUTOE Hardening             | BLOCKED | 011, 015          | 1              |
+| 8     | VLife Plugin                        | BLOCKED | 040               | 1, 5           |
+| 9     | Frontend Shell                      | BLOCKED | 010               | 1, 2           |
+| 10    | Constitution + VSM Hardening        | BLOCKED | 003, 006, 021, 023 | 1, 5, 6       |
+
+## Dependency graph (Mermaid)
+
+```mermaid
+graph TD
+    P0[Phase 0: Rename+Freeze] --> P1[Phase 1: Kernel Cleanup]
+    P1 --> P2[Phase 2: Knowsys]
+    P1 --> P3[Phase 3: Biolink]
+    P1 --> P4_pre[Phase 4 needs P2]
+    P2 --> P4[Phase 4: Gnosis]
+    P1 --> P5[Phase 5: Magi]
+    P1 --> P6_pre[Phase 6 needs P5]
+    P5 --> P6[Phase 6: Forge]
+    P1 --> P7[Phase 7: LOGOS/GUTOE]
+    P1 --> P8_pre[Phase 8 needs P5]
+    P5 --> P8[Phase 8: VLife]
+    P1 --> P9_pre[Phase 9 needs P2]
+    P2 --> P9[Phase 9: Frontend Shell]
+    P1 --> P10_pre[Phase 10 needs P5+P6]
+    P5 --> P10[Phase 10: Constitution+VSM]
+    P6 --> P10
+```
+
+Note: G-21 correction — Phase 4 needs Phase 2 as its event sink; Phase 6 needs
+Phase 1 + Phase 5; Phase 10 gates on Phase 6 for quota rendering.
+Source: Rigpa-LMS-Integration-Plan.md §13 gap G-21.
+
+## Phase 0 DoD (completed)
+
+- [x] v0-pre-merge tag pushed to origin.
+- [x] Repo renamed Rigpa-v3 → Rigpa-LMS on GitHub.
+- [x] 7 source repos archived and locked.
+- [x] docs/adr/0001-0005.md created.
+- [x] AGENTS.md, SESSION_HANDOFF.md, IDENTITY.toml skeleton at repo root.
+- [x] docs/SLICE_TEMPLATE.md and docs/PHASES.md created.
+- [x] Renamed remote resolves: gh repo view rmholston420/Rigpa-LMS exits 0.
+- [x] All archived repos return archived=true via gh api.
