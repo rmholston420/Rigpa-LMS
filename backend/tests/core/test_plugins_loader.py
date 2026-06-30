@@ -8,9 +8,9 @@ from __future__ import annotations
 import pytest
 from unittest.mock import MagicMock
 
-from rigpa.plugins.registry import PluginRegistry
-from rigpa.plugins.loader import discover_plugins
-from rigpa.plugins.base import RigpaPlugin
+from rigpa_lms.plugins.registry import PluginRegistry
+from rigpa_lms.plugins.loader import discover_plugins
+from rigpa_lms.plugins.base import RigpaPlugin
 
 
 def test_registry_starts_empty():
@@ -60,7 +60,7 @@ def test_registry_names_returns_name_list():
 
 
 def test_discover_plugins_returns_none():
-    """With no rigpa.plugins entry points installed, discover_plugins is a no-op."""
+    """With no rigpa_lms.plugins entry points installed, discover_plugins is a no-op."""
     reg = PluginRegistry()
     result = discover_plugins(reg)
     assert result is None
@@ -78,6 +78,6 @@ def test_rigpa_plugin_base_importable():
 
 def test_core_plugins_importable():
     """core/plugins.py must import cleanly after structlog fix."""
-    from rigpa.core import plugins as cp
+    from rigpa_lms.core import plugins as cp
     assert hasattr(cp, "load_plugins")
     assert hasattr(cp, "PluginRegistry")

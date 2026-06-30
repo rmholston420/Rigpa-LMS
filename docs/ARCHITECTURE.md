@@ -23,7 +23,7 @@ Rigpa-v3 is a FastAPI-based monorepo implementing a contemplative AI assistant p
 | Layer | What it delivers |
 |-------|------------------|
 | **1 — Scaffold & Tooling** | Monorepo directory tree, `.gitignore`, `pyproject.toml` files, `Makefile`, `.env.template`, empty `__init__.py` stubs |
-| **2 — Core Primitives** | `rigpa.core.config` (pydantic-settings), `rigpa.core.db` (async engine factory), `rigpa.core.security` (JWT/passlib), `rigpa.core.logging` (structlog) |
+| **2 — Core Primitives** | `rigpa_lms.core.config` (pydantic-settings), `rigpa_lms.core.db` (async engine factory), `rigpa_lms.core.security` (JWT/passlib), `rigpa_lms.core.logging` (structlog) |
 | **3 — Base Models & Repository** | SQLAlchemy `Base`, `TimestampMixin`, generic async `Repository[T]`, common Pydantic schemas |
 | **4 — Auth Domain** | User model, hashed-password auth, JWT issue/refresh, role enum, full test coverage |
 | **5 — Practice & Goals Domains** | Sessions, entries, goal tracking, streak logic — the core contemplative data model |
@@ -33,7 +33,7 @@ Rigpa-v3 is a FastAPI-based monorepo implementing a contemplative AI assistant p
 
 ## Domain-Sliced Layout
 
-Every domain under `backend/src/rigpa/domains/{name}/` owns:
+Every domain under `backend/src/rigpa_lms/domains/{name}/` owns:
 
 ```
 {domain}/
@@ -50,7 +50,7 @@ Every domain under `backend/src/rigpa/domains/{name}/` owns:
     └── test_router.py
 ```
 
-No domain imports from another domain's internals. Cross-domain communication goes through service interfaces or events (`rigpa.core.events`).
+No domain imports from another domain's internals. Cross-domain communication goes through service interfaces or events (`rigpa_lms.core.events`).
 
 ## Domains
 
@@ -74,19 +74,19 @@ No domain imports from another domain's internals. Cross-domain communication go
 Plugins are discovered at startup via Python entry points declared in their own `pyproject.toml`:
 
 ```toml
-[project.entry-points."rigpa.plugins"]
+[project.entry-points."rigpa_lms.plugins"]
 neurolink = "rigpa_neurolink:NeuroLinkPlugin"
 ```
 
-The `rigpa.plugins` loader calls `importlib.metadata.entry_points(group="rigpa.plugins")` and initialises each plugin only when its feature flag is enabled in settings. Hardware access is always behind a `RIGPA_PLUGIN_NEUROLINK_HARDWARE=false` guard so tests never touch real devices.
+The `rigpa_lms.plugins` loader calls `importlib.metadata.entry_points(group="rigpa_lms.plugins")` and initialises each plugin only when its feature flag is enabled in settings. Hardware access is always behind a `RIGPA_PLUGIN_NEUROLINK_HARDWARE=false` guard so tests never touch real devices.
 
 ## Configuration
 
-All configuration comes from `rigpa.core.config.settings` — a `pydantic-settings` `BaseSettings` instance that reads from environment variables and `.env`. No module-level `os.getenv()` calls. The `.env.template` in the repo root is the canonical reference for all environment variables.
+All configuration comes from `rigpa_lms.core.config.settings` — a `pydantic-settings` `BaseSettings` instance that reads from environment variables and `.env`. No module-level `os.getenv()` calls. The `.env.template` in the repo root is the canonical reference for all environment variables.
 
 ## Conventions
 
 - All async code uses `async/await` — no `run_until_complete`, no sync blocking in async context
 - No glob imports or auto-discovery — every import is explicit
 - `MockAdapter` replaces all hardware in tests; never instantiate real hardware classes in test code
-- Migrations live in `backend/src/rigpa/db/migrations/` (Alembic); never use `Base.metadata.create_all` in production
+- Migrations live in `backend/src/rigpa_lms/db/migrations/` (Alembic); never use `Base.metadata.create_all` in production

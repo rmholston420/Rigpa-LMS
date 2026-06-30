@@ -10,7 +10,7 @@ import inspect
 
 import pytest
 
-from rigpa.domains.goals.adapters import (
+from rigpa_lms.domains.goals.adapters import (
     ADAPTER_REGISTRY,
     BaseAdapter,
     CodeAdapter,

@@ -3,14 +3,14 @@ from __future__ import annotations
 
 import pytest
 
-from rigpa.domains.gutoe.axioms import (
+from rigpa_lms.domains.gutoe.axioms import (
     AXIOM_REGISTRY,
     Axiom,
     get_axiom,
     list_axioms,
 )
-from rigpa.domains.gutoe.verifiers import VerificationResult, verify_propositions
-from rigpa.domains.gutoe.engine import GutoeContext, GutoeEngine, GutoeResult
+from rigpa_lms.domains.gutoe.verifiers import VerificationResult, verify_propositions
+from rigpa_lms.domains.gutoe.engine import GutoeContext, GutoeEngine, GutoeResult
 
 
 # ── Axiom dataclass ───────────────────────────────────────────────────────────

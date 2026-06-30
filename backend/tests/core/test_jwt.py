@@ -9,7 +9,7 @@ from datetime import timedelta
 import pytest
 from jose import JWTError
 
-from rigpa.core.auth.jwt import create_access_token, decode_token
+from rigpa_lms.core.auth.jwt import create_access_token, decode_token
 
 
 def test_create_and_decode_token():

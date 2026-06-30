@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import pytest
 
-from rigpa.core.resilience import (
+from rigpa_lms.core.resilience import (
     Bulkhead,
     BulkheadFull,
     CircuitBreaker,
@@ -18,7 +18,7 @@ from rigpa.core.resilience import (
     retry_async,
     with_timeout,
 )
-from rigpa.core.resilience.circuit_breaker import CircuitOpenError
+from rigpa_lms.core.resilience.circuit_breaker import CircuitOpenError
 
 
 # ── CircuitBreaker ─────────────────────────────────────────────────

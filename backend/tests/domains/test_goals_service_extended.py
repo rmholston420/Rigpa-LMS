@@ -10,12 +10,12 @@ import uuid
 import pytest
 from fastapi import HTTPException
 
-from rigpa.domains.goals.schemas import GoalCreate, GoalUpdate
+from rigpa_lms.domains.goals.schemas import GoalCreate, GoalUpdate
 
 
 async def _svc():
     """Lazy import so collection never fails even if executor import breaks."""
-    from rigpa.domains.goals import service
+    from rigpa_lms.domains.goals import service
     return service
 
 

@@ -1,15 +1,49 @@
 # compose.dev.yml — Development only. NOT for production.
 # Production uses Quadlet units in infra/quadlet/
-# Backend is intentionally absent — run via: make dev
 # All image names are fully-qualified (docker.io/) for rootless Podman compatibility.
 services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.dev
+    container_name: rigpa-lms-api-dev
+    # Live-reload: bind-mount the package source into the image's PYTHONPATH.
+    # (AGENTS.md's idealized tree shows ./rigpa_lms; the real package lives at
+    #  backend/src/rigpa_lms, so the host path is adjusted accordingly.)
+    volumes:
+      - ./backend/src/rigpa_lms:/app/src/rigpa_lms
+    environment:
+      DATABASE_URL: postgresql+asyncpg://rigpa:rigpa-dev@postgres:5432/rigpa_lms
+      REDIS_URL: redis://redis:6379/0
+      QDRANT_URL: http://qdrant:6333
+      RIGPA_ENV: development
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      - rigpa
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        # Qdrant is optional: /health degrades gracefully (qdrant: false) when
+        # it is unreachable, so the api must not block on qdrant readiness.
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
   postgres:
     image: docker.io/library/postgres:16-alpine
-    container_name: rigpa-postgres-dev
+    container_name: rigpa-lms-postgres-dev
     environment:
       POSTGRES_USER: rigpa
       POSTGRES_PASSWORD: rigpa-dev
-      POSTGRES_DB: rigpa
+      POSTGRES_DB: rigpa_lms
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -17,14 +51,14 @@ services:
     networks:
       - rigpa
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rigpa"]
+      test: ["CMD-SHELL", "pg_isready -U rigpa -d rigpa_lms"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   redis:
     image: docker.io/library/redis:7-alpine
-    container_name: rigpa-redis-dev
+    container_name: rigpa-lms-redis-dev
     command: redis-server --save 60 1 --loglevel warning
     ports:
       - "127.0.0.1:6379:6379"
@@ -32,10 +66,15 @@ services:
       - redis_data:/data
     networks:
       - rigpa
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   qdrant:
     image: docker.io/qdrant/qdrant:latest
-    container_name: rigpa-qdrant-dev
+    container_name: rigpa-lms-qdrant-dev
     ports:
       - "127.0.0.1:6333:6333"
       - "127.0.0.1:6334:6334"
@@ -43,10 +82,16 @@ services:
       - qdrant_data:/qdrant/storage
     networks:
       - rigpa
+    healthcheck:
+      # Qdrant ships no shell/curl; use its bundled HTTP probe binary.
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   neo4j:
     image: docker.io/library/neo4j:5
-    container_name: rigpa-neo4j-dev
+    container_name: rigpa-lms-neo4j-dev
     environment:
       NEO4J_AUTH: "neo4j/rigpa-dev"
       NEO4J_PLUGINS: '["apoc"]'
@@ -59,6 +104,11 @@ services:
       - neo4j_data:/data
     networks:
       - rigpa
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres_data:

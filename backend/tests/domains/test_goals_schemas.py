@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from rigpa.domains.goals.schemas import (
+from rigpa_lms.domains.goals.schemas import (
     ExecutionContext,
     GoalCreate,
     GoalResponse,

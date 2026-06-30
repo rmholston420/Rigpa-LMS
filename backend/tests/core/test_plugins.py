@@ -1,4 +1,4 @@
-"""Unit tests for rigpa.core.plugins — PluginRegistry and load_plugins().
+"""Unit tests for rigpa_lms.core.plugins — PluginRegistry and load_plugins().
 
 Key API facts (verified from source):
   - PluginRegistry.__iter__ yields plugin *instances* (values), not names.
@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from rigpa.core.plugins import PluginRegistry, RigpaPlugin, load_plugins
+from rigpa_lms.core.plugins import PluginRegistry, RigpaPlugin, load_plugins
 
 
 # ---------------------------------------------------------------------------
@@ -90,7 +90,7 @@ class TestLoadPlugins:
     def test_load_plugins_with_no_entry_points(self):
         """When no entry points exist, registry remains empty."""
         reg = PluginRegistry()
-        with patch("rigpa.core.plugins.entry_points", return_value=[]):
+        with patch("rigpa_lms.core.plugins.entry_points", return_value=[]):
             load_plugins(reg)
         assert list(reg) == []
 
@@ -102,7 +102,7 @@ class TestLoadPlugins:
         good_ep.name = "stub"
         good_ep.load.return_value = lambda: _StubPlugin("stub")
 
-        with patch("rigpa.core.plugins.entry_points", return_value=[good_ep]):
+        with patch("rigpa_lms.core.plugins.entry_points", return_value=[good_ep]):
             load_plugins(reg)
 
         assert "stub" in reg
@@ -116,7 +116,7 @@ class TestLoadPlugins:
         bad_ep.name = "broken"
         bad_ep.load.side_effect = ImportError("missing dep")
 
-        with patch("rigpa.core.plugins.entry_points", return_value=[bad_ep]):
+        with patch("rigpa_lms.core.plugins.entry_points", return_value=[bad_ep]):
             with caplog.at_level(logging.WARNING):
                 load_plugins(reg)
 
@@ -134,7 +134,7 @@ class TestLoadPlugins:
         bad_ep.name = "bad"
         bad_ep.load.return_value = BadPlugin
 
-        with patch("rigpa.core.plugins.entry_points", return_value=[bad_ep]):
+        with patch("rigpa_lms.core.plugins.entry_points", return_value=[bad_ep]):
             load_plugins(reg)
 
         assert "bad" not in reg

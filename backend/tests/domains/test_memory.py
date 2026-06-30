@@ -31,7 +31,7 @@ async def test_memory_requires_auth(client: AsyncClient):
 async def test_memory_search(client: AsyncClient, auth_headers):
     """POST /query is the correct search endpoint (not GET /search)."""
     with patch(
-        "rigpa.domains.memory.bridge.MemoryBridge.query_memories",
+        "rigpa_lms.domains.memory.bridge.MemoryBridge.query_memories",
         new_callable=AsyncMock,
         return_value=[],
     ):
@@ -47,7 +47,7 @@ async def test_memory_search(client: AsyncClient, auth_headers):
 async def test_memory_store(client: AsyncClient, auth_headers):
     """POST /store with MemoryCreate payload: content + optional metadata."""
     with patch(
-        "rigpa.domains.memory.bridge.MemoryBridge.store_memory",
+        "rigpa_lms.domains.memory.bridge.MemoryBridge.store_memory",
         new_callable=AsyncMock,
         return_value="mock-memory-id",
     ):

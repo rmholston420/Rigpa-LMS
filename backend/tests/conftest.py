@@ -22,9 +22,9 @@ from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from rigpa.main import create_app
-from rigpa.core.database import get_session
-from rigpa.db.base import Base
+from rigpa_lms.main import create_app
+from rigpa_lms.core.database import get_session
+from rigpa_lms.db.base import Base
 
 TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 TEST_PASSWORD = "TestPass1!"
@@ -32,7 +32,7 @@ TEST_PASSWORD = "TestPass1!"
 
 @pytest.fixture(scope="session")
 def test_settings():
-    from rigpa.core.config import Settings
+    from rigpa_lms.core.config import Settings
     return Settings(
         database_url=TEST_DB_URL,
         secret_key="test-secret-key-32-chars-minimum!!",

@@ -113,7 +113,7 @@ async def test_create_and_execute_goal(client: AsyncClient):
     # Mock the LLM so executor does not need Ollama
     mock_response = {"response": "Task completed.", "done": True}
     with patch(
-        "rigpa.core.llm.OllamaClient.generate",
+        "rigpa_lms.core.llm.OllamaClient.generate",
         new=AsyncMock(return_value=mock_response),
     ):
         exec_resp = await client.post(
@@ -138,7 +138,7 @@ async def test_goal_status_updates_on_execution(client: AsyncClient):
 
     mock_response = {"response": "done", "done": True}
     with patch(
-        "rigpa.core.llm.OllamaClient.generate",
+        "rigpa_lms.core.llm.OllamaClient.generate",
         new=AsyncMock(return_value=mock_response),
     ):
         await client.post(f"{GOALS_URL}/{goal_id}/execute", headers=headers)
@@ -166,7 +166,7 @@ async def test_eeg_gate_disabled_when_no_hub(client: AsyncClient):
 
     mock_response = {"response": "ok", "done": True}
     with patch(
-        "rigpa.core.llm.OllamaClient.generate",
+        "rigpa_lms.core.llm.OllamaClient.generate",
         new=AsyncMock(return_value=mock_response),
     ):
         # Should NOT raise even with neurolink disabled

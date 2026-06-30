@@ -4,8 +4,8 @@ from __future__ import annotations
 import asyncio
 import pytest
 
-from rigpa.core.resilience.circuit_breaker import CircuitBreaker, CircuitOpenError, CircuitState
-from rigpa.core.resilience.decorators import (
+from rigpa_lms.core.resilience.circuit_breaker import CircuitBreaker, CircuitOpenError, CircuitState
+from rigpa_lms.core.resilience.decorators import (
     circuit_breaker,
     rate_limit,
     retry,

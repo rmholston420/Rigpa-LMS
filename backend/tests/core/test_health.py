@@ -1,4 +1,4 @@
-"""Integration tests for rigpa.core.health — /healthz and /health endpoints."""
+"""Integration tests for rigpa_lms.core.health — /healthz and /health endpoints."""
 from __future__ import annotations
 
 import pytest
@@ -6,7 +6,7 @@ import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 from unittest.mock import AsyncMock, patch, MagicMock
 
-from rigpa.main import create_app
+from rigpa_lms.main import create_app
 
 
 @pytest_asyncio.fixture
@@ -44,8 +44,8 @@ class TestReadiness:
     @pytest.mark.asyncio
     async def test_health_returns_200_when_all_ok(self, health_client: AsyncClient):
         with (
-            patch("rigpa.core.health.check_db_health", new_callable=AsyncMock, return_value=True),
-            patch("rigpa.core.health.check_redis_health", new_callable=AsyncMock, return_value=True),
+            patch("rigpa_lms.core.health.check_db_health", new_callable=AsyncMock, return_value=True),
+            patch("rigpa_lms.core.health.check_redis_health", new_callable=AsyncMock, return_value=True),
         ):
             resp = await health_client.get("/health")
         assert resp.status_code == 200
@@ -54,8 +54,8 @@ class TestReadiness:
     @pytest.mark.asyncio
     async def test_health_returns_503_when_db_down(self, health_client: AsyncClient):
         with (
-            patch("rigpa.core.health.check_db_health", new_callable=AsyncMock, return_value=False),
-            patch("rigpa.core.health.check_redis_health", new_callable=AsyncMock, return_value=True),
+            patch("rigpa_lms.core.health.check_db_health", new_callable=AsyncMock, return_value=False),
+            patch("rigpa_lms.core.health.check_redis_health", new_callable=AsyncMock, return_value=True),
         ):
             resp = await health_client.get("/health")
         assert resp.status_code == 503
@@ -64,8 +64,8 @@ class TestReadiness:
     @pytest.mark.asyncio
     async def test_health_returns_503_when_redis_down(self, health_client: AsyncClient):
         with (
-            patch("rigpa.core.health.check_db_health", new_callable=AsyncMock, return_value=True),
-            patch("rigpa.core.health.check_redis_health", new_callable=AsyncMock, return_value=False),
+            patch("rigpa_lms.core.health.check_db_health", new_callable=AsyncMock, return_value=True),
+            patch("rigpa_lms.core.health.check_redis_health", new_callable=AsyncMock, return_value=False),
         ):
             resp = await health_client.get("/health")
         assert resp.status_code == 503
@@ -90,8 +90,8 @@ class TestReadiness:
         asgi_app.state.plugin_registry = mock_registry
 
         with (
-            patch("rigpa.core.health.check_db_health", new_callable=AsyncMock, return_value=True),
-            patch("rigpa.core.health.check_redis_health", new_callable=AsyncMock, return_value=True),
+            patch("rigpa_lms.core.health.check_db_health", new_callable=AsyncMock, return_value=True),
+            patch("rigpa_lms.core.health.check_redis_health", new_callable=AsyncMock, return_value=True),
         ):
             resp = await health_client.get("/health")
 
@@ -102,3 +102,29 @@ class TestReadiness:
         body = resp.json()
         assert "plugins" in body["checks"]
         assert body["checks"]["plugins"]["test_plugin"] == {"status": "ok"}
+
+    @pytest.mark.asyncio
+    async def test_health_reports_qdrant(self, health_client: AsyncClient):
+        """Qdrant connectivity is reported under checks.qdrant."""
+        with (
+            patch("rigpa_lms.core.health.check_db_health", new_callable=AsyncMock, return_value=True),
+            patch("rigpa_lms.core.health.check_redis_health", new_callable=AsyncMock, return_value=True),
+            patch("rigpa_lms.core.health.check_qdrant_health", new_callable=AsyncMock, return_value=True),
+        ):
+            resp = await health_client.get("/health")
+        assert resp.status_code == 200
+        assert resp.json()["checks"]["qdrant"] is True
+
+    @pytest.mark.asyncio
+    async def test_health_qdrant_down_is_non_fatal(self, health_client: AsyncClient):
+        """An unreachable Qdrant must NOT degrade the endpoint to 503."""
+        with (
+            patch("rigpa_lms.core.health.check_db_health", new_callable=AsyncMock, return_value=True),
+            patch("rigpa_lms.core.health.check_redis_health", new_callable=AsyncMock, return_value=True),
+            patch("rigpa_lms.core.health.check_qdrant_health", new_callable=AsyncMock, return_value=False),
+        ):
+            resp = await health_client.get("/health")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "ok"
+        assert body["checks"]["qdrant"] is False

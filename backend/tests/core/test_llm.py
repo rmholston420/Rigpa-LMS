@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
 
-from rigpa.core.llm import OllamaClient, get_ollama_client
+from rigpa_lms.core.llm import OllamaClient, get_ollama_client
 
 
 def _make_client() -> OllamaClient:

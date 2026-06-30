@@ -1,4 +1,4 @@
-"""Unit tests for rigpa.core.auth.jwt — the Layer 3 JWT module."""
+"""Unit tests for rigpa_lms.core.auth.jwt — the Layer 3 JWT module."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 from jose import JWTError
 
-from rigpa.core.auth.jwt import (
+from rigpa_lms.core.auth.jwt import (
     TokenError,
     TokenExpiredError,
     create_access_token,

@@ -10,7 +10,7 @@ Run this checklist **in order** after completing all migration phases
 ```bash
 cd ~/Rigpa-v3/backend
 uv sync                     # Ensure all deps installed
-podman network exists rigpa.network || podman network create rigpa.network
+podman network exists rigpa_lms.network || podman network create rigpa_lms.network
 ```
 
 ---
@@ -43,7 +43,7 @@ make lint
 
 **Pass criteria:**
 - Zero ruff errors (`ruff check .` exits 0)
-- Zero mypy errors (`mypy src/rigpa` exits 0)
+- Zero mypy errors (`mypy src/rigpa_lms` exits 0)
 
 Auto-fix ruff issues first:
 

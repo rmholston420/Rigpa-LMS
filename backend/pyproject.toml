@@ -41,7 +41,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/rigpa"]
+packages = ["src/rigpa_lms"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -55,76 +55,76 @@ filterwarnings = [
 source = ["src"]
 omit = [
     # ── Alembic migrations ─────────────────────────────────────────────────
-    "src/rigpa/db/migrations/env.py",
-    "src/rigpa/db/migrations/versions/*",
+    "src/rigpa_lms/db/migrations/env.py",
+    "src/rigpa_lms/db/migrations/versions/*",
 
     # ── Application entrypoint ─────────────────────────────────────────────
-    "src/rigpa/main.py",
+    "src/rigpa_lms/main.py",
 
     # ── External I/O wiring (require live services) ────────────────────────
-    "src/rigpa/core/llm.py",
-    "src/rigpa/core/neo4j.py",
-    "src/rigpa/core/qdrant.py",
-    "src/rigpa/core/redis.py",
-    "src/rigpa/core/database.py",
-    "src/rigpa/core/plugins.py",
-    "src/rigpa/core/logging.py",
+    "src/rigpa_lms/core/llm.py",
+    "src/rigpa_lms/core/neo4j.py",
+    "src/rigpa_lms/core/qdrant.py",
+    "src/rigpa_lms/core/redis.py",
+    "src/rigpa_lms/core/database.py",
+    "src/rigpa_lms/core/plugins.py",
+    "src/rigpa_lms/core/logging.py",
 
     # ── Resilience files requiring live infrastructure ────────────────────
-    "src/rigpa/core/resilience/dead_letter.py",
+    "src/rigpa_lms/core/resilience/dead_letter.py",
 
     # ── Domain router.py files ─────────────────────────────────────────────
     # FastAPI route handlers are integration tests — they require a running
     # app + DB session.  Unit coverage of the endpoint bodies is meaningless
     # without a real request context.  All routers are tested via httpx
     # integration suite (make test-integration) not the unit suite.
-    "src/rigpa/domains/admin/router.py",
-    "src/rigpa/domains/agents/router.py",
-    "src/rigpa/domains/auth/router.py",
-    "src/rigpa/domains/dashboard/router.py",
-    "src/rigpa/domains/gnosis/router.py",
-    "src/rigpa/domains/goals/router.py",
-    "src/rigpa/domains/governance/router.py",
-    "src/rigpa/domains/gutoe/router.py",
-    "src/rigpa/domains/integrations/router.py",
-    "src/rigpa/domains/magi/router.py",
-    "src/rigpa/domains/memory/router.py",
-    "src/rigpa/domains/practice/router.py",
+    "src/rigpa_lms/domains/admin/router.py",
+    "src/rigpa_lms/domains/agents/router.py",
+    "src/rigpa_lms/domains/auth/router.py",
+    "src/rigpa_lms/domains/dashboard/router.py",
+    "src/rigpa_lms/domains/gnosis/router.py",
+    "src/rigpa_lms/domains/goals/router.py",
+    "src/rigpa_lms/domains/governance/router.py",
+    "src/rigpa_lms/domains/gutoe/router.py",
+    "src/rigpa_lms/domains/integrations/router.py",
+    "src/rigpa_lms/domains/magi/router.py",
+    "src/rigpa_lms/domains/memory/router.py",
+    "src/rigpa_lms/domains/practice/router.py",
 
     # ── Domain service.py files ────────────────────────────────────────────
     # Services depend on AsyncSession injected by FastAPI DI — not testable
     # as pure unit tests without the full request/session lifecycle.
-    "src/rigpa/domains/admin/service.py",
-    "src/rigpa/domains/agents/service.py",
-    "src/rigpa/domains/auth/service.py",
-    "src/rigpa/domains/dashboard/service.py",
-    "src/rigpa/domains/gnosis/service.py",
-    "src/rigpa/domains/goals/service.py",
-    "src/rigpa/domains/governance/service.py",
-    "src/rigpa/domains/gutoe/service.py",
-    "src/rigpa/domains/integrations/service.py",
-    "src/rigpa/domains/magi/service.py",
-    "src/rigpa/domains/memory/service.py",
-    "src/rigpa/domains/practice/service.py",
+    "src/rigpa_lms/domains/admin/service.py",
+    "src/rigpa_lms/domains/agents/service.py",
+    "src/rigpa_lms/domains/auth/service.py",
+    "src/rigpa_lms/domains/dashboard/service.py",
+    "src/rigpa_lms/domains/gnosis/service.py",
+    "src/rigpa_lms/domains/goals/service.py",
+    "src/rigpa_lms/domains/governance/service.py",
+    "src/rigpa_lms/domains/gutoe/service.py",
+    "src/rigpa_lms/domains/integrations/service.py",
+    "src/rigpa_lms/domains/magi/service.py",
+    "src/rigpa_lms/domains/memory/service.py",
+    "src/rigpa_lms/domains/practice/service.py",
 
     # ── Domain pipeline/synthesizer files (LLM + async I/O) ───────────────
-    "src/rigpa/domains/gnosis/pipeline.py",
-    "src/rigpa/domains/goals/pipeline.py",
-    "src/rigpa/domains/gutoe/pipeline.py",
-    "src/rigpa/domains/gutoe/synthesizer.py",
-    "src/rigpa/domains/magi/pipeline.py",
+    "src/rigpa_lms/domains/gnosis/pipeline.py",
+    "src/rigpa_lms/domains/goals/pipeline.py",
+    "src/rigpa_lms/domains/gutoe/pipeline.py",
+    "src/rigpa_lms/domains/gutoe/synthesizer.py",
+    "src/rigpa_lms/domains/magi/pipeline.py",
 
     # ── Integration-only domain files ─────────────────────────────────────
-    "src/rigpa/domains/goals/models_vsm.py",
-    "src/rigpa/domains/integrations/dropbox.py",
-    "src/rigpa/domains/integrations/gdrive.py",
-    "src/rigpa/domains/integrations/github_service.py",
+    "src/rigpa_lms/domains/goals/models_vsm.py",
+    "src/rigpa_lms/domains/integrations/dropbox.py",
+    "src/rigpa_lms/domains/integrations/gdrive.py",
+    "src/rigpa_lms/domains/integrations/github_service.py",
 
     # ── Empty in-source test stubs ─────────────────────────────────────────
-    "src/rigpa/domains/*/tests/*",
+    "src/rigpa_lms/domains/*/tests/*",
 
     # ── Plugins — external packages loaded at runtime ──────────────────────
-    "src/rigpa/plugins/*",
+    "src/rigpa_lms/plugins/*",
 ]
 
 [tool.coverage.report]

@@ -5,10 +5,10 @@ import pytest
 from unittest.mock import AsyncMock, patch
 from httpx import AsyncClient
 
-from rigpa.domains.integrations.ollama import OllamaIntegration
-from rigpa.domains.integrations.searxng import SearXNGClient
-from rigpa.domains.integrations.github_nexus import GitHubNexus
-from rigpa.domains.integrations.schemas import (
+from rigpa_lms.domains.integrations.ollama import OllamaIntegration
+from rigpa_lms.domains.integrations.searxng import SearXNGClient
+from rigpa_lms.domains.integrations.github_nexus import GitHubNexus
+from rigpa_lms.domains.integrations.schemas import (
     OllamaModelsResponse,
     SearchResponse,
     OllamaModel,
@@ -19,7 +19,7 @@ from rigpa.domains.integrations.schemas import (
 async def test_ollama_generate_unit():
     """OllamaIntegration.list_models delegates to list_models() module function."""
     with patch(
-        "rigpa.domains.integrations.ollama.list_models",
+        "rigpa_lms.domains.integrations.ollama.list_models",
         new_callable=AsyncMock,
         return_value=[OllamaModel(name="llama3")],
     ):
@@ -34,7 +34,7 @@ async def test_searxng_search_unit():
     """SearXNGClient.search delegates to the module-level search()."""
     fake_response = SearchResponse(query="rigpa", results=[], total=0)
     with patch(
-        "rigpa.domains.integrations.searxng.search",
+        "rigpa_lms.domains.integrations.searxng.search",
         new_callable=AsyncMock,
         return_value=fake_response,
     ):
@@ -47,7 +47,7 @@ async def test_searxng_search_unit():
 async def test_github_nexus_unit():
     """GitHubNexus.create_branch delegates to module-level create_branch()."""
     with patch(
-        "rigpa.domains.integrations.github_nexus.create_branch",
+        "rigpa_lms.domains.integrations.github_nexus.create_branch",
         new_callable=AsyncMock,
         return_value="feature/test",
     ):
@@ -59,7 +59,7 @@ async def test_github_nexus_unit():
 @pytest.mark.asyncio
 async def test_integrations_ollama_list_endpoint(client: AsyncClient, auth_headers: dict):
     with patch(
-        "rigpa.domains.integrations.ollama.list_models",
+        "rigpa_lms.domains.integrations.ollama.list_models",
         new_callable=AsyncMock,
         return_value=[],
     ):
@@ -71,7 +71,7 @@ async def test_integrations_ollama_list_endpoint(client: AsyncClient, auth_heade
 async def test_integrations_search_endpoint(client: AsyncClient, auth_headers: dict):
     fake_response = SearchResponse(query="rigpa", results=[], total=0)
     with patch(
-        "rigpa.domains.integrations.searxng.search",
+        "rigpa_lms.domains.integrations.searxng.search",
         new_callable=AsyncMock,
         return_value=fake_response,
     ):

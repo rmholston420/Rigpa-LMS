@@ -6,8 +6,8 @@ Handlers receive (event_type: str, payload: Any) per bus.py signature.
 from __future__ import annotations
 
 import pytest
-from rigpa.core.events.bus import EventBus, get_event_bus
-import rigpa.core.events.types as event_types
+from rigpa_lms.core.events.bus import EventBus, get_event_bus
+import rigpa_lms.core.events.types as event_types
 
 
 @pytest.mark.asyncio

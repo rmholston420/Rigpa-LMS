@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from httpx import AsyncClient
 
-from rigpa.domains.gnosis.schemas import (
+from rigpa_lms.domains.gnosis.schemas import (
     ResearchJobResponse,
     ResearchRequest,
     ResearchStatus,
@@ -45,10 +45,10 @@ def _dummy_create_task(coro, **kwargs):
 
 @pytest.mark.asyncio
 async def test_gnosis_service_unit():
-    from rigpa.domains.gnosis import service as gnosis_service
+    from rigpa_lms.domains.gnosis import service as gnosis_service
 
     with patch(
-        "rigpa.domains.gnosis.service.pipeline.run_research_pipeline",
+        "rigpa_lms.domains.gnosis.service.pipeline.run_research_pipeline",
         new_callable=AsyncMock,
     ), patch("asyncio.create_task", side_effect=_dummy_create_task):
         result = await gnosis_service.start_research(
@@ -62,7 +62,7 @@ async def test_gnosis_service_unit():
 
 @pytest.mark.asyncio
 async def test_gnosis_get_research_unit():
-    from rigpa.domains.gnosis import service as gnosis_service
+    from rigpa_lms.domains.gnosis import service as gnosis_service
 
     job_id = uuid.uuid4()
     fake_job = _make_pipeline_job(
@@ -75,7 +75,7 @@ async def test_gnosis_get_research_unit():
     fake_job.sub_questions = ["sub q"]
 
     with patch(
-        "rigpa.domains.gnosis.service.pipeline.get_job",
+        "rigpa_lms.domains.gnosis.service.pipeline.get_job",
         return_value=fake_job,
     ):
         result = await gnosis_service.get_research(
@@ -90,10 +90,10 @@ async def test_gnosis_get_research_unit():
 @pytest.mark.asyncio
 async def test_gnosis_get_research_not_found():
     from fastapi import HTTPException
-    from rigpa.domains.gnosis import service as gnosis_service
+    from rigpa_lms.domains.gnosis import service as gnosis_service
 
     with patch(
-        "rigpa.domains.gnosis.service.pipeline.get_job",
+        "rigpa_lms.domains.gnosis.service.pipeline.get_job",
         return_value=None,
     ):
         with pytest.raises(HTTPException) as exc_info:
@@ -108,7 +108,7 @@ async def test_gnosis_get_research_not_found():
 @pytest.mark.asyncio
 async def test_gnosis_ingest(client: AsyncClient, auth_headers: dict):
     with patch(
-        "rigpa.domains.gnosis.service.pipeline.run_research_pipeline",
+        "rigpa_lms.domains.gnosis.service.pipeline.run_research_pipeline",
         new_callable=AsyncMock,
     ), patch("asyncio.create_task", side_effect=_dummy_create_task):
         resp = await client.post(
@@ -130,7 +130,7 @@ async def test_gnosis_query(client: AsyncClient, auth_headers: dict):
     fake_job.synthesis = "ok"
 
     with patch(
-        "rigpa.domains.gnosis.service.pipeline.get_job",
+        "rigpa_lms.domains.gnosis.service.pipeline.get_job",
         return_value=fake_job,
     ):
         resp = await client.get(

@@ -9,7 +9,7 @@ package.  Plugins extend Rigpa at runtime without modifying core source.
 ## Overview
 
 Rigpa discovers plugins via **Python entry points** (`importlib.metadata`
-group `rigpa.plugins`).  At startup `core/plugins.py` loads every entry
+group `rigpa_lms.plugins`).  At startup `core/plugins.py` loads every entry
 point in that group, instantiates each class, and calls `startup()`.  On
 shutdown `shutdown()` is called in reverse registration order.
 
@@ -29,7 +29,7 @@ your-package/
 ## The `RigpaPlugin` Protocol
 
 Every plugin class must satisfy the `RigpaPlugin` runtime-checkable Protocol
-defined in `rigpa.core.plugins`:
+defined in `rigpa_lms.core.plugins`:
 
 ```python
 from typing import Protocol, runtime_checkable, Any
@@ -89,7 +89,7 @@ name = "rigpa-yourplugin"
 version = "0.1.0"
 dependencies = ["rigpa>=3.0.0"]
 
-[project.entry-points."rigpa.plugins"]
+[project.entry-points."rigpa_lms.plugins"]
 yourplugin = "rigpa_yourplugin:YourPlugin"
 #             ^^^^^^^^^^^^^^^^^^^^^^^^^
 #             Python import path to the class
@@ -227,7 +227,7 @@ name = "rigpa-example"
 version = "0.1.0"
 dependencies = ["rigpa>=3.0.0"]
 
-[project.entry-points."rigpa.plugins"]
+[project.entry-points."rigpa_lms.plugins"]
 example = "rigpa_example.plugin:ExamplePlugin"
 ```
 
@@ -239,7 +239,7 @@ example = "rigpa_example.plugin:ExamplePlugin"
 Application startup
        │
        ▼
-  discover_plugins()        # loads all rigpa.plugins entry points
+  discover_plugins()        # loads all rigpa_lms.plugins entry points
        │
        ▼
   isinstance check          # rejects any class not satisfying RigpaPlugin
@@ -270,7 +270,7 @@ process.  Design `startup()` to be idempotent and safe to call repeatedly.
 - [ ] Module name follows `rigpa_<name>` convention (importable)
 - [ ] `name` class attribute is unique across all plugins
 - [ ] All three Protocol methods implemented with correct `async` signatures
-- [ ] Entry point declared under `rigpa.plugins` group in `pyproject.toml`
+- [ ] Entry point declared under `rigpa_lms.plugins` group in `pyproject.toml`
 - [ ] Settings use `RIGPA_PLUGIN_<NAME>_` prefix
 - [ ] `health_check()` completes in < 500 ms
 - [ ] `shutdown()` closes all resources opened in `startup()`

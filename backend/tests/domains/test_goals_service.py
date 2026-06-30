@@ -85,7 +85,7 @@ async def test_execute_already_running_409(client: AsyncClient, auth_headers):
 
     gid = await _make_goal(client, auth_headers, "Conflict test")
     mock_response = {"response": "done", "done": True}
-    with patch("rigpa.core.llm.OllamaClient.generate", new=AsyncMock(return_value=mock_response)):
+    with patch("rigpa_lms.core.llm.OllamaClient.generate", new=AsyncMock(return_value=mock_response)):
         r1 = await client.post(f"{GOALS_URL}/{gid}/execute", headers=auth_headers)
         assert r1.status_code == 200
         r2 = await client.post(f"{GOALS_URL}/{gid}/execute", headers=auth_headers)

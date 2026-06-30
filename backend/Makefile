@@ -78,7 +78,7 @@ fmt-check: ## Check formatting without writing
 
 .PHONY: dev
 dev: ## Start uvicorn dev server with --reload
-	$(UVICORN) rigpa.main:app \
+	$(UVICORN) rigpa_lms.main:app \
 		--reload \
 		--host 127.0.0.1 \
 		--port 8000 \
@@ -87,7 +87,7 @@ dev: ## Start uvicorn dev server with --reload
 .PHONY: dev-prod
 dev-prod: ## Start uvicorn simulating production (no reload, JSON logs)
 	RIGPA_ENV=production \
-	$(UVICORN) rigpa.main:app \
+	$(UVICORN) rigpa_lms.main:app \
 		--host 127.0.0.1 \
 		--port 8000 \
 		--workers 2 \
@@ -99,11 +99,11 @@ dev-prod: ## Start uvicorn simulating production (no reload, JSON logs)
 
 .PHONY: db-up
 db-up: ## Start all infrastructure containers via Podman
-	$(PODMAN) network exists rigpa.network || \
-		$(PODMAN) network create rigpa.network
+	$(PODMAN) network exists rigpa_lms.network || \
+		$(PODMAN) network create rigpa_lms.network
 	$(PODMAN) run -d --rm \
 		--name rigpa-postgres \
-		--network rigpa.network \
+		--network rigpa_lms.network \
 		-p 127.0.0.1:5432:5432 \
 		-e POSTGRES_USER=$${POSTGRES_USER:-rigpa} \
 		-e POSTGRES_PASSWORD=$${POSTGRES_PASSWORD:-rigpa-dev} \
@@ -111,15 +111,15 @@ db-up: ## Start all infrastructure containers via Podman
 		postgres:16-alpine || true
 	$(PODMAN) run -d --rm \
 		--name rigpa-redis \
-		--network rigpa.network \
+		--network rigpa_lms.network \
 		-p 127.0.0.1:6379:6379 \
 		redis:7-alpine || true
 	$(PODMAN) run -d --rm \
 		--name rigpa-qdrant \
-		--network rigpa.network \
+		--network rigpa_lms.network \
 		-p 127.0.0.1:6333:6333 \
 		qdrant/qdrant:latest || true
-	@echo "\n\xe2\x9c\x93 Infrastructure containers started on rigpa.network"
+	@echo "\n\xe2\x9c\x93 Infrastructure containers started on rigpa_lms.network"
 	@echo "  postgres \xe2\x86\x92 127.0.0.1:5432"
 	@echo "  redis    \xe2\x86\x92 127.0.0.1:6379"
 	@echo "  qdrant   \xe2\x86\x92 127.0.0.1:6333"

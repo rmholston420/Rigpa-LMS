@@ -9,12 +9,12 @@ install:
 # Standard dev: start Podman containers + uvicorn
 # Use this when v2 is NOT running (fresh machine or after docker stop)
 dev: db-up
-	PYTHONPATH=backend/src uv run uvicorn rigpa.main:app --reload --reload-dir backend/src --port 8000 --log-level debug
+	PYTHONPATH=backend/src uv run uvicorn rigpa_lms.main:app --reload --reload-dir backend/src --port 8000 --log-level debug
 
 # dev-only: skip db-up entirely, just run uvicorn
 # Use this when services are already running (e.g. Rigpa-v2 Docker stack on same ports)
 dev-only:
-	PYTHONPATH=backend/src uv run uvicorn rigpa.main:app --reload --reload-dir backend/src --port 8000 --log-level debug
+	PYTHONPATH=backend/src uv run uvicorn rigpa_lms.main:app --reload --reload-dir backend/src --port 8000 --log-level debug
 
 # dev-external: alias for dev-only (semantic clarity)
 # "external" = services managed outside this repo (v2 Docker stack, system services, etc.)
@@ -75,10 +75,10 @@ build:
 	podman build -t rigpa-backend:latest backend/
 
 up:
-	systemctl --user start rigpa.target
+	systemctl --user start rigpa_lms.target
 
 down:
-	systemctl --user stop rigpa.target
+	systemctl --user stop rigpa_lms.target
 
 logs:
 	journalctl --user -u rigpa-backend -f

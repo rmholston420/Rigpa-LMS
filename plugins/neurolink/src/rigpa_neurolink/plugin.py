@@ -1,4 +1,4 @@
-"""NeurolinkPlugin — declares the rigpa.plugins entry point."""
+"""NeurolinkPlugin — declares the rigpa_lms.plugins entry point."""
 from __future__ import annotations
 
 import logging
@@ -14,7 +14,7 @@ class NeurolinkPlugin:
 
     Entry point declared in pyproject.toml::
 
-        [project.entry-points."rigpa.plugins"]
+        [project.entry-points."rigpa_lms.plugins"]
         neurolink = "rigpa_neurolink.plugin:NeurolinkPlugin"
     """
 

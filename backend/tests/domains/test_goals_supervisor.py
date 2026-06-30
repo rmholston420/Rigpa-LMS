@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import pytest
 
-from rigpa.domains.goals.executor import (
+from rigpa_lms.domains.goals.executor import (
     ExecutionContext,
     ExecutionResult,
     NoOpExecutor,

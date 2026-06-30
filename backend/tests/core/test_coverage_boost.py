@@ -15,8 +15,8 @@ import pytest
 from jose import JWTError
 from starlette.requests import Request
 
-from rigpa.core.auth.dependencies import get_current_user
-from rigpa.core.auth.jwt import (
+from rigpa_lms.core.auth.dependencies import get_current_user
+from rigpa_lms.core.auth.jwt import (
     TokenError,
     TokenExpiredError,
     create_access_token,
@@ -24,13 +24,13 @@ from rigpa.core.auth.jwt import (
     decode_token,
     extract_subject,
 )
-from rigpa.core.config import Settings
-from rigpa.core.resilience.bulkhead import Bulkhead, BulkheadFull
-from rigpa.core.resilience.circuit_breaker import CircuitBreaker, CircuitOpenError, CircuitState
-from rigpa.core.resilience.rate_limiter import RateLimitExceeded, RateLimiter
-from rigpa.core.resilience.retry import AsyncRetry, RetryPolicy, retry_async
-from rigpa.core.resilience.timeout import with_timeout
-from rigpa.core.security import hash_password, verify_password
+from rigpa_lms.core.config import Settings
+from rigpa_lms.core.resilience.bulkhead import Bulkhead, BulkheadFull
+from rigpa_lms.core.resilience.circuit_breaker import CircuitBreaker, CircuitOpenError, CircuitState
+from rigpa_lms.core.resilience.rate_limiter import RateLimitExceeded, RateLimiter
+from rigpa_lms.core.resilience.retry import AsyncRetry, RetryPolicy, retry_async
+from rigpa_lms.core.resilience.timeout import with_timeout
+from rigpa_lms.core.security import hash_password, verify_password
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -459,7 +459,7 @@ class TestTimeout:
 
     @pytest.mark.asyncio
     async def test_slow_function_raises_timeout(self) -> None:
-        from rigpa.core.resilience.timeout import TimeoutError as RigpaTimeout
+        from rigpa_lms.core.resilience.timeout import TimeoutError as RigpaTimeout
 
         async def slow() -> None:
             await asyncio.sleep(10)
@@ -486,7 +486,7 @@ class TestTimeout:
 class TestResilienceDecorators:
     @pytest.mark.asyncio
     async def test_retry_decorator_retries_on_transient(self) -> None:
-        from rigpa.core.resilience.decorators import retry
+        from rigpa_lms.core.resilience.decorators import retry
 
         calls = 0
 
@@ -503,7 +503,7 @@ class TestResilienceDecorators:
 
     @pytest.mark.asyncio
     async def test_circuit_breaker_decorator_passes_through(self) -> None:
-        from rigpa.core.resilience.decorators import circuit_breaker
+        from rigpa_lms.core.resilience.decorators import circuit_breaker
 
         cb = CircuitBreaker(name="test-dec", failure_threshold=5, recovery_timeout=60)
 
@@ -515,7 +515,7 @@ class TestResilienceDecorators:
 
     @pytest.mark.asyncio
     async def test_timeout_decorator(self) -> None:
-        from rigpa.core.resilience.decorators import timeout
+        from rigpa_lms.core.resilience.decorators import timeout
 
         @timeout(seconds=5.0)
         async def fast() -> str:
@@ -525,7 +525,7 @@ class TestResilienceDecorators:
 
     @pytest.mark.asyncio
     async def test_bulkhead_decorator(self) -> None:
-        from rigpa.core.resilience.decorators import bulkhead
+        from rigpa_lms.core.resilience.decorators import bulkhead
 
         @bulkhead(name="test", max_concurrent=2)
         async def work() -> str:
@@ -535,7 +535,7 @@ class TestResilienceDecorators:
 
     @pytest.mark.asyncio
     async def test_rate_limit_decorator(self) -> None:
-        from rigpa.core.resilience.decorators import rate_limit
+        from rigpa_lms.core.resilience.decorators import rate_limit
 
         @rate_limit(rate=100.0, burst=10)
         async def fast_endpoint() -> str:

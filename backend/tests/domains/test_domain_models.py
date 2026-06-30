@@ -37,15 +37,15 @@ def _get(module_path: str, class_name: str) -> Any | None:
 
 class TestGoalsModels:
     def test_goal_model_importable(self) -> None:
-        from rigpa.domains.goals.models import Goal  # noqa: F401
+        from rigpa_lms.domains.goals.models import Goal  # noqa: F401
 
     def test_goal_instantiation(self) -> None:
-        from rigpa.domains.goals.models import Goal
+        from rigpa_lms.domains.goals.models import Goal
         g = Goal(id=_uid(), title="Reach enlightenment", description="Long path")
         assert g.title == "Reach enlightenment"
 
     def test_goal_table_name(self) -> None:
-        from rigpa.domains.goals.models import Goal
+        from rigpa_lms.domains.goals.models import Goal
         assert hasattr(Goal, "__tablename__")
         assert isinstance(Goal.__tablename__, str)
 
@@ -57,13 +57,13 @@ class TestGoalsModels:
 class TestAdminModels:
     def test_admin_models_importable(self) -> None:
         try:
-            import rigpa.domains.admin.models as m  # noqa: F401
+            import rigpa_lms.domains.admin.models as m  # noqa: F401
         except (ImportError, ModuleNotFoundError):
             pytest.skip("admin.models not importable")
 
     def test_admin_models_has_tablename(self) -> None:
         try:
-            import rigpa.domains.admin.models as m
+            import rigpa_lms.domains.admin.models as m
         except (ImportError, ModuleNotFoundError):
             pytest.skip("admin.models not importable")
         # At least one class should have __tablename__
@@ -81,13 +81,13 @@ class TestAdminModels:
 class TestAgentModels:
     def test_agents_models_importable(self) -> None:
         try:
-            import rigpa.domains.agents.models as m  # noqa: F401
+            import rigpa_lms.domains.agents.models as m  # noqa: F401
         except (ImportError, ModuleNotFoundError):
             pytest.skip("agents.models not importable")
 
     def test_agents_models_has_orm_class(self) -> None:
         try:
-            import rigpa.domains.agents.models as m
+            import rigpa_lms.domains.agents.models as m
         except (ImportError, ModuleNotFoundError):
             pytest.skip("agents.models not importable")
         orm_classes = [
@@ -104,13 +104,13 @@ class TestAgentModels:
 class TestGovernanceModels:
     def test_governance_models_importable(self) -> None:
         try:
-            import rigpa.domains.governance.models as m  # noqa: F401
+            import rigpa_lms.domains.governance.models as m  # noqa: F401
         except (ImportError, ModuleNotFoundError):
             pytest.skip("governance.models not importable")
 
     def test_governance_models_has_orm_class(self) -> None:
         try:
-            import rigpa.domains.governance.models as m
+            import rigpa_lms.domains.governance.models as m
         except (ImportError, ModuleNotFoundError):
             pytest.skip("governance.models not importable")
         orm_classes = [
@@ -127,13 +127,13 @@ class TestGovernanceModels:
 class TestMemoryModels:
     def test_memory_models_importable(self) -> None:
         try:
-            import rigpa.domains.memory.models as m  # noqa: F401
+            import rigpa_lms.domains.memory.models as m  # noqa: F401
         except (ImportError, ModuleNotFoundError):
             pytest.skip("memory.models not importable — may be schema-only domain")
 
     def test_memory_models_content(self) -> None:
         try:
-            import rigpa.domains.memory.models as m
+            import rigpa_lms.domains.memory.models as m
         except (ImportError, ModuleNotFoundError):
             pytest.skip("memory.models not importable")
         public = [n for n in dir(m) if not n.startswith("_")]
@@ -147,13 +147,13 @@ class TestMemoryModels:
 class TestMagiModels:
     def test_magi_models_importable(self) -> None:
         try:
-            import rigpa.domains.magi.models as m  # noqa: F401
+            import rigpa_lms.domains.magi.models as m  # noqa: F401
         except (ImportError, ModuleNotFoundError):
             pytest.skip("magi.models not importable")
 
     def test_magi_deliberation_or_any_orm_class(self) -> None:
         try:
-            import rigpa.domains.magi.models as m
+            import rigpa_lms.domains.magi.models as m
         except (ImportError, ModuleNotFoundError):
             pytest.skip("magi.models not importable")
         # Accept any ORM class — don't hardcode 'Deliberation'
@@ -171,13 +171,13 @@ class TestMagiModels:
 class TestPracticeModels:
     def test_practice_models_importable(self) -> None:
         try:
-            import rigpa.domains.practice.models as m  # noqa: F401
+            import rigpa_lms.domains.practice.models as m  # noqa: F401
         except (ImportError, ModuleNotFoundError):
             pytest.skip("practice.models not importable")
 
     def test_practice_models_has_orm_class(self) -> None:
         try:
-            import rigpa.domains.practice.models as m
+            import rigpa_lms.domains.practice.models as m
         except (ImportError, ModuleNotFoundError):
             pytest.skip("practice.models not importable")
         orm_classes = [

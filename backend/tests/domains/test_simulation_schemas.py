@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from rigpa.domains.goals.simulation import (
+from rigpa_lms.domains.goals.simulation import (
     SimulationCreate,
     SimulationListResponse,
     SimulationResponse,

@@ -11,14 +11,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from rigpa.plugins.loader import discover_plugins
-from rigpa.plugins.registry import PluginRegistry
+from rigpa_lms.plugins.loader import discover_plugins
+from rigpa_lms.plugins.registry import PluginRegistry
 
 
 def test_discover_plugins_returns_list():
     """discover_plugins(registry) must populate registry.all() with a list.
 
-    In the test environment no rigpa.plugins entry points are installed,
+    In the test environment no rigpa_lms.plugins entry points are installed,
     so the result will be an empty list — that is correct and expected.
     """
     registry = PluginRegistry()

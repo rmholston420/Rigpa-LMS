@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from rigpa.domains.goals.executor import (
+from rigpa_lms.domains.goals.executor import (
     BaseExecutor,
     ExecutionContext,
     ExecutionResult,

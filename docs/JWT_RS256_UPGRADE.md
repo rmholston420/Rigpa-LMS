@@ -98,7 +98,7 @@ def load_pem_if_path(cls, v: str) -> str:
 # Confirm algorithm in the running app
 curl -s http://localhost:8000/api/v1/auth/login \
      -H 'Content-Type: application/json' \
-     -d '{"email":"admin@rigpa.local","password":"dev-password"}' \
+     -d '{"email":"admin@rigpa_lms.local","password":"dev-password"}' \
   | python3 -c "
 import sys, json, base64
 tok = json.load(sys.stdin)['access_token']
@@ -142,6 +142,6 @@ private.pem
 
 | File | Role |
 |---|---|
-| `backend/src/rigpa/core/auth/jwt.py` | `create_access_token`, `decode_access_token`, `extract_subject` — all via `python-jose` |
-| `backend/src/rigpa/core/auth/middleware.py` | `JWTMiddleware` — extracts `Authorization: Bearer` header, calls `decode_access_token` |
-| `backend/src/rigpa/core/config.py` | `Settings.jwt_algorithm`, `Settings.secret_key`, `Settings.access_token_expire_minutes` |
+| `backend/src/rigpa_lms/core/auth/jwt.py` | `create_access_token`, `decode_access_token`, `extract_subject` — all via `python-jose` |
+| `backend/src/rigpa_lms/core/auth/middleware.py` | `JWTMiddleware` — extracts `Authorization: Bearer` header, calls `decode_access_token` |
+| `backend/src/rigpa_lms/core/config.py` | `Settings.jwt_algorithm`, `Settings.secret_key`, `Settings.access_token_expire_minutes` |

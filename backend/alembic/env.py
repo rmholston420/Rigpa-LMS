@@ -9,16 +9,16 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from alembic import context
 
 # Load all models so their metadata is registered
-from rigpa.core.database import Base  # noqa: F401
-import rigpa.domains.auth.models  # noqa: F401
-import rigpa.domains.practice.models  # noqa: F401
-import rigpa.domains.goals.models  # noqa: F401
-import rigpa.domains.goals.models_vsm  # noqa: F401
-import rigpa.domains.agents.models  # noqa: F401
-import rigpa.domains.magi.models  # noqa: F401
-import rigpa.domains.gutoe.models  # noqa: F401
-import rigpa.domains.governance.models  # noqa: F401
-import rigpa.domains.admin.models  # noqa: F401
+from rigpa_lms.core.database import Base  # noqa: F401
+import rigpa_lms.domains.auth.models  # noqa: F401
+import rigpa_lms.domains.practice.models  # noqa: F401
+import rigpa_lms.domains.goals.models  # noqa: F401
+import rigpa_lms.domains.goals.models_vsm  # noqa: F401
+import rigpa_lms.domains.agents.models  # noqa: F401
+import rigpa_lms.domains.magi.models  # noqa: F401
+import rigpa_lms.domains.gutoe.models  # noqa: F401
+import rigpa_lms.domains.governance.models  # noqa: F401
+import rigpa_lms.domains.admin.models  # noqa: F401
 
 config = context.config
 

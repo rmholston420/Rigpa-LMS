@@ -12,7 +12,7 @@ dependencies = [
     "pydantic>=2.0",
 ]
 
-[project.entry-points."rigpa.plugins"]
+[project.entry-points."rigpa_lms.plugins"]
 neurolink = "rigpa_neurolink.plugin:NeurolinkPlugin"
 
 [tool.hatch.build.targets.wheel]

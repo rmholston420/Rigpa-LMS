@@ -63,3 +63,5 @@ htmlcov/
 
 # RSA keypairs — never commit
 *.pem
+*.db
+rigpa-dev.db

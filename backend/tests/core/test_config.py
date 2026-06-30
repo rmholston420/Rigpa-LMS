@@ -1,9 +1,9 @@
-"""Unit tests for rigpa.core.config — Settings validation and helpers."""
+"""Unit tests for rigpa_lms.core.config — Settings validation and helpers."""
 from __future__ import annotations
 
 import pytest
 
-from rigpa.core.config import Settings
+from rigpa_lms.core.config import Settings
 
 
 class TestSettings:

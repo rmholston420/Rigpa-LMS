@@ -1,4 +1,4 @@
-"""Unit tests for rigpa.core.security — password hashing and JWT operations."""
+"""Unit tests for rigpa_lms.core.security — password hashing and JWT operations."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 from fastapi import HTTPException
 
-from rigpa.core.security import (
+from rigpa_lms.core.security import (
     create_access_token,
     decode_access_token,
     hash_password,
