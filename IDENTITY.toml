@@ -1,0 +1,35 @@
+# IDENTITY.toml — S5 Constitutional Layer
+# Read at kernel boot. Kernel refuses to start if this file is missing or fails
+# schema validation (ADR-041, Phase 1 enforcement).
+# MODIFICATION TIER: HUMAN_REQUIRED — only the user may change this file.
+# Full content must be supplied before Phase 1 kernel-boot validation is enabled.
+
+[identity]
+# Fill before Phase 1 kernel validation is enabled.
+name = ""                         # user's name or preferred handle
+role = ""                         # e.g. "Tibetan Buddhist Lama, systems scientist"
+timezone = ""                     # e.g. "America/New_York"
+locale = "en"
+
+[vows]
+# List non-negotiable vows. Kernel surfaces these in every agent system prompt.
+# Example: ["nonharm", "right-speech", "citation-integrity"]
+active = []
+
+[non_negotiables]
+# Absolute constraints that no agent action may violate. Free-text strings.
+rules = []
+
+[tone]
+# Preferred tone for agent communication.
+style = ""                        # e.g. "direct, precise, no filler"
+formality = ""                    # e.g. "peer-to-peer"
+language = "en"
+
+[practice]
+minimum_minutes_per_day = 20      # from ADR-003 constitution example
+biolink_session_consent = "required"
+
+[schema]
+version = "0.1.0"                 # incremented when fields are added
+ratified_at = ""                  # ISO 8601; fill when content is complete
