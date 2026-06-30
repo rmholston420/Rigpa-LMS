@@ -1,0 +1,44 @@
+# Phase 1 substrate — Podman-primary (rootless dev).
+# Inherits service definitions from docker-compose.common.yml via `extends:`.
+# Run from repo root:    podman-compose -f infra/podman-compose.yml up -d
+# Or via Make:           make substrate-up
+#
+# Rootless Podman notes:
+#   - `userns_mode: keep-id` maps the container's UID/GID to the host user
+#     so bind-mounts and volumes are writable without setuid juggling.
+#   - We do NOT use `network_mode: bridge` here — rootless Podman uses
+#     slirp4netns by default and the implicit per-compose network is fine.
+#     Forcing `bridge` mode requires root and breaks rootless setups.
+services:
+  postgres:
+    extends:
+      file: docker-compose.common.yml
+      service: postgres
+    userns_mode: keep-id
+
+  valkey:
+    extends:
+      file: docker-compose.common.yml
+      service: valkey
+    userns_mode: keep-id
+
+  grafana:
+    extends:
+      file: docker-compose.common.yml
+      service: grafana
+    userns_mode: keep-id
+
+  qdrant:
+    extends:
+      file: docker-compose.common.yml
+      service: qdrant
+    userns_mode: keep-id
+
+volumes:
+  rigpa-postgres-data:
+  rigpa-valkey-data:
+  rigpa-qdrant-data:
+
+networks:
+  default:
+    name: rigpa_net

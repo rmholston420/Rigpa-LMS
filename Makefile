@@ -1,9 +1,15 @@
-.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup
+.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup substrate-up substrate-down substrate-ps substrate-logs substrate-wait
 
 # RUNTIME detection: prefer podman, fall back to docker. CI sets RUNTIME=docker.
 RUNTIME ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
 # COMPOSE: prefer podman-compose binary, fall back to '<runtime> compose' (built-in v2/v4+)
 COMPOSE := $(shell command -v podman-compose 2>/dev/null || echo "$(RUNTIME) compose")
+
+# Phase 1 substrate compose files. Dev uses podman-compose; CI uses docker-compose.
+# Both inherit from infra/docker-compose.common.yml via `extends:`.
+SUBSTRATE_COMPOSE_DEV := infra/podman-compose.yml
+SUBSTRATE_COMPOSE_CI  := infra/docker-compose.yml
+SUBSTRATE_COMPOSE     ?= $(if $(filter docker,$(RUNTIME)),$(SUBSTRATE_COMPOSE_CI),$(SUBSTRATE_COMPOSE_DEV))
 
 install:
 	./scripts/install.sh
@@ -67,8 +73,11 @@ test-neurolink:
 	cd plugins/neurolink && uv run pytest -x
 
 # test-phase-1: run only tests marked @pytest.mark.phase1 (Phase 1 acceptance gates).
+# Scoped to backend/ to avoid the conftest collision with plugins/neurolink/tests
+# (both define tests.conftest under their own packages). Plugin Phase 1 tests, if
+# any, should be invoked separately via their plugin make targets.
 test-phase-1:
-	uv run pytest -q -m "phase1" --tb=short
+	cd backend && uv run pytest -q -m "phase1" --tb=short
 
 lint:
 	uv run ruff check .
@@ -102,15 +111,50 @@ doctor:
 	@test -f LICENSE            || { echo "MISSING: LICENSE at repo root"; exit 1; }
 	@echo "doctor: OK"
 
-# backup: Postgres-only dump per ADR-014. Targets the dev container by default.
-BACKUP_CONTAINER ?= rigpa-postgres-dev
-BACKUP_DB        ?= rigpa
+# backup: Postgres-only dump per ADR-014. Targets the Phase 1 substrate Postgres
+# (rigpa-postgres / rigpa_lms DB). Override via env: BACKUP_CONTAINER, BACKUP_DB,
+# BACKUP_USER (e.g. to back up the legacy rigpa-postgres-dev / rigpa DB).
+BACKUP_CONTAINER ?= rigpa-postgres
+BACKUP_DB        ?= rigpa_lms
 BACKUP_USER      ?= rigpa
 backup:
 	@mkdir -p backups
 	@TIMESTAMP=$$(date +%Y%m%d-%H%M%S); \
 	  $(RUNTIME) exec $(BACKUP_CONTAINER) pg_dump -U $(BACKUP_USER) $(BACKUP_DB) | gzip > backups/rigpa-lms-$$TIMESTAMP.sql.gz && \
 	  echo "Backup written to backups/rigpa-lms-$$TIMESTAMP.sql.gz"
+
+# ---------------------------------------------------------------------------
+# Phase 1 substrate (TimescaleDB + Valkey + Grafana OTel LGTM + Qdrant)
+# ---------------------------------------------------------------------------
+# These targets run the NEW substrate stack defined in infra/{podman,docker}-compose.yml.
+# They are separate from `db-up` / `db-down` (legacy compose.dev.yml) and from
+# `up` / `down` (systemd quadlet target) so all three can coexist during Phase 1
+# migration. Once Phase 2 begins, compose.dev.yml will be removed and `db-up`
+# will alias to `substrate-up`.
+substrate-up:
+	@echo "[substrate-up] runtime=$(RUNTIME) compose=$(COMPOSE) file=$(SUBSTRATE_COMPOSE)"
+	$(COMPOSE) -f $(SUBSTRATE_COMPOSE) up -d
+	@$(MAKE) --no-print-directory substrate-wait
+
+substrate-down:
+	$(COMPOSE) -f $(SUBSTRATE_COMPOSE) down
+
+substrate-ps:
+	$(COMPOSE) -f $(SUBSTRATE_COMPOSE) ps
+
+substrate-logs:
+	$(COMPOSE) -f $(SUBSTRATE_COMPOSE) logs -f --tail=100
+
+# Poll Postgres readiness up to 60s. Spec §4 B1 verification block.
+substrate-wait:
+	@echo "[substrate-wait] Waiting up to 60s for rigpa-postgres healthy..."
+	@for i in $$(seq 1 60); do \
+	  if $(RUNTIME) exec rigpa-postgres pg_isready -U rigpa -d rigpa_lms >/dev/null 2>&1; then \
+	    echo "[substrate-wait] postgres healthy ($$i s)"; break; \
+	  fi; sleep 1; \
+	  if [ $$i -eq 60 ]; then echo "[substrate-wait] TIMEOUT: postgres did not become healthy"; exit 1; fi; \
+	done
+	@$(RUNTIME) exec rigpa-valkey valkey-cli ping >/dev/null 2>&1 && echo "[substrate-wait] valkey healthy" || echo "[substrate-wait] WARN: valkey not responding"
 
 build:
 	podman build -t rigpa-backend:latest backend/

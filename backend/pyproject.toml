@@ -51,6 +51,9 @@ packages = ["src/rigpa"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests", "src"]
+markers = [
+    "phase1: Phase 1 (kernel cleanup + substrate) acceptance tests — run via `make test-phase-1`.",
+]
 filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::pytest.PytestUnraisableExceptionWarning",
