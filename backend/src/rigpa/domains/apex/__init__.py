@@ -1,10 +1,35 @@
-"""rigpa.domains.apex — APEX privileged domain (Phase 1 stub).
+"""rigpa.domains.apex — APEX privileged domain.
 
-APEX is the kernel-privileged domain that owns the unified ``Intention`` model
-and the six ``Resource`` balances (time, money, attention, compute, knowledge,
-energy). Group F (this phase) wires the domain logic, query service, and
-change-approval protocol; Group C only lays the ORM foundation so the kernel
-migration can create the ``intentions`` and ``resources`` tables.
+APEX is the kernel-privileged domain that owns the unified :class:`Intention`
+model and the six :class:`Resource` balances (time, money, attention, compute,
+knowledge, energy). Group C added the ORM stubs; Group F (this group) adds the
+Protocol contracts and the query-service stub.
 
-See spec §6 (Group F) and ADRs 014/015/043 for the full domain contract.
+The public surface intentionally re-exports both the ORM models *and* the
+Protocols. Non-APEX domains should import the Protocols (``ResourceProtocol``,
+``IntentionQueryService``, ``ChangeApprovalProtocol``) rather than the ORM
+classes, so APEX retains control of the privileged boundary.
+
+See spec §6 (Group F) and ADRs 014/038/043 for the full domain contract.
 """
+
+from __future__ import annotations
+
+from rigpa.domains.apex.models import Intention, Resource
+from rigpa.domains.apex.protocols import (
+    ChangeApprovalProtocol,
+    ChangeApprovalTier,
+    IntentionQueryService,
+    ResourceProtocol,
+)
+from rigpa.domains.apex.service import StubIntentionQueryService
+
+__all__ = [
+    "ChangeApprovalProtocol",
+    "ChangeApprovalTier",
+    "Intention",
+    "IntentionQueryService",
+    "Resource",
+    "ResourceProtocol",
+    "StubIntentionQueryService",
+]
