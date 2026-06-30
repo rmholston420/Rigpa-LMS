@@ -1,4 +1,4 @@
-"""Dead-letter queue — migrated from tektos/dead_letter_service.py.
+"""Dead-letter queue (migrated from the legacy Forge-precursor dead_letter_service.py).
 
 Provides an in-process DLQ.  For production use, wire the ``on_dead``
 callback to a persistent store or message broker.

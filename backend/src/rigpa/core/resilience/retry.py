@@ -1,4 +1,4 @@
-"""Retry policy — migrated from tektos/retry_service.py."""
+"""Retry policy (migrated from the legacy Forge-precursor retry_service.py)."""
 from __future__ import annotations
 
 import asyncio

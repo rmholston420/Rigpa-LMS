@@ -1,4 +1,4 @@
-"""Circuit breaker — migrated from tektos/circuit_breaker_service.py.
+"""Circuit breaker (migrated from the legacy Forge-precursor circuit_breaker_service.py).
 
 Three-state FSM: CLOSED → OPEN → HALF_OPEN → CLOSED.
 All state mutations are protected by asyncio.Lock to be concurrency-safe.

@@ -1,4 +1,4 @@
-"""Goals executor — migrated from tektos/executor.py.
+"""Goals executor (migrated from the legacy Forge-precursor executor).
 
 Provides the async task execution contract used by the simulation
 and goal-processing pipelines.

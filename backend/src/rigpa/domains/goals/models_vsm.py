@@ -1,7 +1,7 @@
 """
 rigpa.domains.goals.models_vsm — VSM data models.
 
-Ports VSMState, VSMLevel, EvidenceLedger from tektos/.
+Ports VSMState, VSMLevel, EvidenceLedger from the legacy Forge-precursor source tree.
 """
 from __future__ import annotations
 

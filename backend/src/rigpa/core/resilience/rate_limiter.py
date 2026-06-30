@@ -1,4 +1,4 @@
-"""Token-bucket rate limiter — migrated from tektos/rate_limiter_service.py."""
+"""Token-bucket rate limiter (migrated from the legacy Forge-precursor rate_limiter_service.py)."""
 from __future__ import annotations
 
 import asyncio

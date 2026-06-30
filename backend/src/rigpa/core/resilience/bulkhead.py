@@ -1,4 +1,4 @@
-"""Bulkhead — concurrent-call limiter.  Migrated from tektos/bulkhead_service.py."""
+"""Bulkhead concurrent-call limiter (migrated from the legacy Forge-precursor bulkhead_service.py)."""
 from __future__ import annotations
 
 import asyncio
