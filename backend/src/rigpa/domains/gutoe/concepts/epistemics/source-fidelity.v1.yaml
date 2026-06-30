@@ -1,0 +1,8 @@
+urn: urn:gutoe:epistemics:source-fidelity.v1
+title: Source fidelity
+version: 1
+domain: epistemics
+content: Citations resolve to the actual source of the claim, not to summaries, intermediaries,
+  or fabricated references. Broken or uncheckable citations are treated as no citation at
+  all.
+source: Phase 1 / Group H bootstrap

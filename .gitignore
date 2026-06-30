@@ -68,8 +68,7 @@ htmlcov/
 # Phase 1: Postgres backups land here via `make backup` — never commit dumps
 backups/
 
-# RSA / age keypairs — never commit. Public keys are allow-listed per-file
-# (e.g. backend/src/rigpa/domains/governance/constitution/pubkey.pem in Phase 1
-# Group H — add a !path negation when that file lands).
+# RSA / age keypairs — never commit. Public keys are allow-listed per-file.
 *.pem
+!backend/src/rigpa/domains/governance/constitution/pubkey.pem
 *.orig

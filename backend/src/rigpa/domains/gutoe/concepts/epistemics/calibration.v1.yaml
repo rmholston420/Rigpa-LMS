@@ -1,0 +1,7 @@
+urn: urn:gutoe:epistemics:calibration.v1
+title: Calibrated confidence
+version: 1
+domain: epistemics
+content: Stated probabilities and confidence levels must, on average, match observed outcomes.
+  Overconfident or underconfident outputs are calibration errors and are tracked as such.
+source: Phase 1 / Group H bootstrap
