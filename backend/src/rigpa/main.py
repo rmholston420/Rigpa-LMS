@@ -8,6 +8,7 @@ The module exposes ``app`` at module level for uvicorn, but all wiring
 happens inside ``create_app()`` so the factory can be called independently
 by tests.
 """
+
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
@@ -29,6 +30,7 @@ from rigpa.core.database import close_engine
 from rigpa.core.events.bus import get_event_bus
 from rigpa.core.events.types import APP_STARTED, APP_STOPPING
 from rigpa.core.health import router as health_router
+from rigpa.core.identity import load_identity_config
 from rigpa.core.llm import close_ollama_client
 from rigpa.core.logging import configure_logging
 from rigpa.core.neo4j import close_neo4j_driver
@@ -46,6 +48,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # ── Startup ──────────────────────────────────────────────────────────────
     configure_logging(json_logs=settings.is_production)
     log.info("rigpa_starting", env=settings.rigpa_env)
+
+    # ── Identity boot guard (ADR-041) ─────────────────────────────────────
+    # Kernel REFUSES to start if IDENTITY.toml is missing or invalid. This
+    # must run before any plugin setup so a misconfigured deploy fails fast.
+    identity_config = load_identity_config()
+    app.state.identity = identity_config
+    log.info(
+        "rigpa_identity_loaded",
+        name=identity_config.identity.name,
+        role=identity_config.identity.role,
+        default_change_tier=identity_config.governance.default_change_tier,
+        schema_version=identity_config.schema_.version,
+    )
 
     # ── Plugin lifecycle ──────────────────────────────────────────────────
     registry = PluginRegistry()
