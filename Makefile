@@ -9,12 +9,12 @@ install:
 # Standard dev: start Podman containers + uvicorn
 # Use this when v2 is NOT running (fresh machine or after docker stop)
 dev: db-up
-	PYTHONPATH=backend/src uv run uvicorn rigpa.main:app --reload --reload-dir backend/src --port 8000 --log-level debug
+	uv run uvicorn rigpa.main:app --reload --reload-dir backend/src --port 8000 --log-level debug
 
 # dev-only: skip db-up entirely, just run uvicorn
 # Use this when services are already running (e.g. Rigpa-v2 Docker stack on same ports)
 dev-only:
-	PYTHONPATH=backend/src uv run uvicorn rigpa.main:app --reload --reload-dir backend/src --port 8000 --log-level debug
+	uv run uvicorn rigpa.main:app --reload --reload-dir backend/src --port 8000 --log-level debug
 
 # dev-external: alias for dev-only (semantic clarity)
 # "external" = services managed outside this repo (v2 Docker stack, system services, etc.)
@@ -53,23 +53,23 @@ db-ps:
 	$(COMPOSE) -f compose.dev.yml ps
 
 migrate:
-	PYTHONPATH=backend/src uv run alembic --config backend/alembic.ini upgrade head
+	uv run alembic --config backend/alembic.ini upgrade head
 
 migrate-gen:
-	PYTHONPATH=backend/src uv run alembic --config backend/alembic.ini revision --autogenerate -m "$(msg)"
+	uv run alembic --config backend/alembic.ini revision --autogenerate -m "$(msg)"
 
 test:
-	PYTHONPATH=backend/src uv run pytest backend/ -x --cov=backend/src --cov-report=term-missing
+	uv run pytest backend/ -x --cov=backend/src --cov-report=term-missing
 
 test-neurolink:
 	cd plugins/neurolink && uv run pytest -x
 
 lint:
-	PYTHONPATH=backend/src uv run ruff check backend/src/
-	PYTHONPATH=backend/src uv run mypy backend/src/
+	uv run ruff check backend/src/
+	uv run mypy backend/src/
 
 format:
-	PYTHONPATH=backend/src uv run ruff format backend/src/
+	uv run ruff format backend/src/
 
 build:
 	podman build -t rigpa-backend:latest backend/

@@ -41,10 +41,8 @@ volumes/
 dist/
 build/
 
-# uv
-uv.lock
-!backend/uv.lock
-!plugins/neurolink/uv.lock
+# uv (workspace lock at root is tracked per Slice 1.1 / ADR-005)
+.venv/
 
 # IDE
 .idea/

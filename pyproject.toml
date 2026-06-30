@@ -1,3 +1,20 @@
+[project]
+name = "rigpa-lms-workspace"
+version = "0.0.0"
+description = "Rigpa-LMS monorepo workspace root (not a distributable package)."
+requires-python = ">=3.13"
+
+[tool.uv]
+package = false                              # workspace root is not itself a package
+required-version = "==0.11.19"               # pin uv per ADR-045 / user spec
+
+[tool.uv.workspace]
+members = ["backend", "plugins/*"]
+
+[tool.uv.sources]
+rigpa            = { workspace = true }
+rigpa-neurolink  = { workspace = true }
+
 [tool.ruff]
 line-length = 100
 select = ["E", "F", "I", "UP", "B", "SIM", "TCH"]
@@ -9,7 +26,7 @@ ignore = ["E501"]
 [tool.mypy]
 strict = false
 ignore_missing_imports = true
-python_version = "3.12"
+python_version = "3.13"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
