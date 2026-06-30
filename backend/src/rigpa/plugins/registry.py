@@ -1,61 +1,36 @@
-"""Plugin registry — §4.3.
+"""Plugin registry wrapper — strict uniqueness on top of the Protocol contract.
 
-The :class:`PluginRegistry` is a thin dict wrapper that maps plugin names
-to :class:`~rigpa.plugins.base.RigpaPlugin` instances.  It is populated
-by :func:`~rigpa.plugins.loader.discover_plugins` and is accessible at
-``request.app.state.plugin_registry`` inside route handlers.
+The canonical Protocol and a permissive registry live in
+:mod:`rigpa.core.plugins`. This module re-exports :class:`RigpaPlugin` and
+provides :class:`PluginRegistry`, a subclass that **raises** :class:`ValueError`
+on duplicate names — preserving the semantics callers in :mod:`rigpa.main` and
+:mod:`rigpa.core.health` depend on.
+
+ADR-001: single Protocol contract for all plugins (no ABC).
 """
+
 from __future__ import annotations
 
-from typing import Optional
+from rigpa.core.plugins import PluginRegistry as _CorePluginRegistry
+from rigpa.core.plugins import RigpaPlugin
 
-from rigpa.plugins.base import RigpaPlugin
+__all__ = ["PluginRegistry", "RigpaPlugin"]
 
 
-class PluginRegistry:
-    """In-memory registry of loaded Rigpa plugins.
-
-    Raises :exc:`ValueError` if the same plugin name is registered twice.
-    """
-
-    def __init__(self) -> None:
-        self._plugins: dict[str, RigpaPlugin] = {}
+class PluginRegistry(_CorePluginRegistry):
+    """In-memory registry of loaded Rigpa plugins (duplicate names raise)."""
 
     def register(self, plugin: RigpaPlugin) -> None:
         """Register a plugin instance.
 
-        Parameters
-        ----------
-        plugin:
-            A :class:`~rigpa.plugins.base.RigpaPlugin` instance.
-
         Raises
         ------
         ValueError
-            If a plugin with the same :attr:`~RigpaPlugin.name` has
-            already been registered.
+            If a plugin with the same :attr:`~RigpaPlugin.name` has already
+            been registered.
         """
         if plugin.name in self._plugins:
             raise ValueError(
-                f"Plugin '{plugin.name}' is already registered. "
-                "Plugin names must be unique."
+                f"Plugin '{plugin.name}' is already registered. " "Plugin names must be unique."
             )
-        self._plugins[plugin.name] = plugin
-
-    def get(self, name: str) -> Optional[RigpaPlugin]:
-        """Return the plugin with the given name, or ``None``."""
-        return self._plugins.get(name)
-
-    def all(self) -> list[RigpaPlugin]:
-        """Return all registered plugins as an ordered list."""
-        return list(self._plugins.values())
-
-    def names(self) -> list[str]:
-        """Return all registered plugin names."""
-        return list(self._plugins.keys())
-
-    def __len__(self) -> int:
-        return len(self._plugins)
-
-    def __repr__(self) -> str:
-        return f"<PluginRegistry plugins={self.names()!r}>"
+        super().register(plugin)

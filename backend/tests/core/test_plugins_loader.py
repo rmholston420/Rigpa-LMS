@@ -1,23 +1,29 @@
-"""Tests for plugins/ — loader, registry, base.
+"""Tests for plugins/ — loader, registry, and re-exported Protocol.
 
-discover_plugins(registry) takes a PluginRegistry and returns None.
-With no entry points installed in the test env, it is a no-op.
+The legacy ABC at ``rigpa.plugins.base`` has been removed (ADR-001).
+``RigpaPlugin`` is the runtime-checkable Protocol from ``rigpa.core.plugins``
+and is re-exported by :mod:`rigpa.plugins.registry` for backwards-compatible
+imports.
 """
+
 from __future__ import annotations
 
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import MagicMock
 
-from rigpa.plugins.registry import PluginRegistry
+from rigpa.core.plugins import RigpaPlugin
 from rigpa.plugins.loader import discover_plugins
-from rigpa.plugins.base import RigpaPlugin
+from rigpa.plugins.registry import PluginRegistry
 
 
+@pytest.mark.phase1
 def test_registry_starts_empty():
     reg = PluginRegistry()
     assert reg.names() == []
 
 
+@pytest.mark.phase1
 def test_registry_register_and_get():
     reg = PluginRegistry()
     plugin = MagicMock(spec=RigpaPlugin)
@@ -26,11 +32,13 @@ def test_registry_register_and_get():
     assert reg.get("test_plugin") is plugin
 
 
+@pytest.mark.phase1
 def test_registry_get_unknown_returns_none():
     reg = PluginRegistry()
     assert reg.get("nonexistent") is None
 
 
+@pytest.mark.phase1
 def test_registry_duplicate_raises():
     reg = PluginRegistry()
     plugin = MagicMock(spec=RigpaPlugin)
@@ -40,6 +48,7 @@ def test_registry_duplicate_raises():
         reg.register(plugin)
 
 
+@pytest.mark.phase1
 def test_registry_all_returns_registered_plugins():
     reg = PluginRegistry()
     p1 = MagicMock(spec=RigpaPlugin)
@@ -51,6 +60,7 @@ def test_registry_all_returns_registered_plugins():
     assert len(reg.all()) == 2
 
 
+@pytest.mark.phase1
 def test_registry_names_returns_name_list():
     reg = PluginRegistry()
     p = MagicMock(spec=RigpaPlugin)
@@ -59,25 +69,43 @@ def test_registry_names_returns_name_list():
     assert "myplugin" in reg.names()
 
 
+@pytest.mark.phase1
 def test_discover_plugins_returns_none():
-    """With no rigpa.plugins entry points installed, discover_plugins is a no-op."""
+    """discover_plugins returns None regardless of how many EPs are found."""
     reg = PluginRegistry()
-    result = discover_plugins(reg)
+    with patch("rigpa.plugins.loader.entry_points", return_value=[]):
+        result = discover_plugins(reg)
     assert result is None
 
 
+@pytest.mark.phase1
 def test_discover_plugins_registry_unchanged_when_no_eps():
+    """With no entry points, discover_plugins must not register anything.
+
+    The real environment may have a ``neurolink`` entry point from the
+    workspace package; we patch ``entry_points`` to isolate the unit test.
+    """
     reg = PluginRegistry()
-    discover_plugins(reg)
+    with patch("rigpa.plugins.loader.entry_points", return_value=[]):
+        discover_plugins(reg)
     assert reg.names() == []
 
 
-def test_rigpa_plugin_base_importable():
-    assert RigpaPlugin is not None
+@pytest.mark.phase1
+def test_rigpa_plugin_re_exported_from_registry():
+    """RigpaPlugin must remain importable from rigpa.plugins.registry for back-compat."""
+    from rigpa.plugins.registry import RigpaPlugin as ReExported
+
+    assert ReExported is RigpaPlugin
 
 
+@pytest.mark.phase1
 def test_core_plugins_importable():
-    """core/plugins.py must import cleanly after structlog fix."""
+    """core/plugins.py must import cleanly."""
     from rigpa.core import plugins as cp
+
     assert hasattr(cp, "load_plugins")
     assert hasattr(cp, "PluginRegistry")
+    assert hasattr(cp, "RigpaPlugin")
+    assert hasattr(cp, "topological_sort")
+    assert hasattr(cp, "CycleDetectedError")

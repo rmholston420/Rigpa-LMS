@@ -4,9 +4,11 @@ Key API facts (verified from source):
   - PluginRegistry.__iter__ yields plugin *instances* (values), not names.
   - PluginRegistry.__contains__ checks *names* (keys).
   - load_plugins(registry) takes a PluginRegistry argument, returns None.
-  - RigpaPlugin is @runtime_checkable Protocol with startup/shutdown/health_check
+  - RigpaPlugin is @runtime_checkable Protocol with the six required fields
+    (name, version, requires, provides, kernel_compat, startup/shutdown/health_check)
     — MagicMock does NOT satisfy it via isinstance(); use a real stub class.
 """
+
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
@@ -15,13 +17,18 @@ import pytest
 
 from rigpa.core.plugins import PluginRegistry, RigpaPlugin, load_plugins
 
-
 # ---------------------------------------------------------------------------
 # Minimal real plugin stub that satisfies the RigpaPlugin Protocol
 # ---------------------------------------------------------------------------
 
+
 class _StubPlugin:
     """Minimal class that satisfies the RigpaPlugin structural protocol."""
+
+    version: str = "1.0.0"
+    requires: tuple[str, ...] = ()
+    provides: tuple[str, ...] = ()
+    kernel_compat: str = ">=0.1"
 
     def __init__(self, name: str) -> None:
         self.name = name
@@ -32,14 +39,16 @@ class _StubPlugin:
     async def shutdown(self):
         pass
 
-    async def health_check(self) -> bool:
-        return True
+    async def health_check(self) -> dict:
+        return {"status": "ok"}
 
 
 # ---------------------------------------------------------------------------
 # PluginRegistry
 # ---------------------------------------------------------------------------
 
+
+@pytest.mark.phase1
 class TestPluginRegistry:
     def test_register_and_contains(self):
         reg = PluginRegistry()
@@ -86,6 +95,8 @@ class TestPluginRegistry:
 # load_plugins
 # ---------------------------------------------------------------------------
 
+
+@pytest.mark.phase1
 class TestLoadPlugins:
     def test_load_plugins_with_no_entry_points(self):
         """When no entry points exist, registry remains empty."""
@@ -128,6 +139,7 @@ class TestLoadPlugins:
 
         class BadPlugin:
             """Missing startup/shutdown/health_check — protocol violation."""
+
             name = "bad"
 
         bad_ep = MagicMock()
