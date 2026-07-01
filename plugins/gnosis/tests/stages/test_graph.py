@@ -143,13 +143,16 @@ def test_build_graph_returns_compiled_graph_with_six_named_nodes(
 
 
 def test_stage_node_names_are_lowercase_and_ordered() -> None:
+    # LangGraph 0.2+ forbids node names that collide with state keys.
+    # ``GnosisState`` has ``scope`` / ``synthesis`` / ``validation`` /
+    # ``critique`` keys, so we prefix every node with ``stage_``.
     assert STAGE_NODE_NAMES == (
-        "scope",
-        "search",
-        "synthesize",
-        "validate",
-        "critique",
-        "deliver",
+        "stage_scope",
+        "stage_search",
+        "stage_synthesize",
+        "stage_validate",
+        "stage_critique",
+        "stage_deliver",
     )
 
 
@@ -167,7 +170,10 @@ async def test_end_to_end_run_reaches_deliver(
 
     final = await compiled.ainvoke(state)
 
-    assert call_log == list(STAGE_NODE_NAMES), (
+    # ``call_log`` records the bare stage token (``scope``, ``search``,
+    # …) that the mocked shims append — not the ``stage_``-prefixed
+    # node names LangGraph uses internally.
+    assert call_log == [n.removeprefix("stage_") for n in STAGE_NODE_NAMES], (
         f"stages must run in canonical order; got {call_log!r}"
     )
     assert final.get("current_stage") == "DELIVER"
@@ -231,14 +237,18 @@ async def test_resume_skips_completed_stages(
             delta["synthesis"] = _StubSynthesis()
         return delta
 
+    # ``STAGE_NODE_NAMES`` uses the ``stage_`` prefix; the run_* shims
+    # in ``graph_mod`` do not — patch the bare name.
     for stage in STAGE_NODE_NAMES:
-        # closure-capture stage name
+        bare = stage.removeprefix("stage_")
+
+        # closure-capture bare stage name
         async def _fn(
-            state: GnosisState, __stage: str = stage, **__: Any
+            state: GnosisState, __stage: str = bare, **__: Any
         ) -> dict[str, Any]:
             return await _rec(__stage, state)
 
-        monkeypatch.setattr(graph_mod, f"run_{stage}", _fn)
+        monkeypatch.setattr(graph_mod, f"run_{bare}", _fn)
 
     checkpointer = make_checkpointer(None)
     compiled = build_graph(
@@ -248,10 +258,12 @@ async def test_resume_skips_completed_stages(
     thread_id = uuid.uuid4()
     config = {"configurable": {"thread_id": str(thread_id)}}
 
-    # First run: expect all six stages.
+    # First run: expect all six stages (bare names, as recorded by _rec).
     await compiled.ainvoke(_mk_state(thread_id), config=config)
     first_run_calls = list(calls)
-    assert first_run_calls == list(STAGE_NODE_NAMES)
+    assert first_run_calls == [
+        s.removeprefix("stage_") for s in STAGE_NODE_NAMES
+    ]
 
     # Second run under the same thread_id: the graph is already at END,
     # so no stage should execute again.

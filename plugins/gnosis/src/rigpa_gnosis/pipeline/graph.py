@@ -27,6 +27,14 @@ handles gate failure inside the CRITIQUE node by publishing a
 ``stage_complete``. Slice 4.9 will add a DELIVER escalation branch when
 ``failure_mode`` is populated.
 
+**Why the ``stage_`` prefix on node names?**
+LangGraph 0.2+ forbids node names that collide with any key in the
+state schema (``StateGraph.add_node`` raises ``ValueError: 'x' is
+already being used as a state key``). ``GnosisState`` has ``scope``,
+``synthesis``, ``validation``, and ``critique`` keys, so we prefix every
+node with ``stage_``. The prefix is stable — external tracing and
+checkpoint inspectors should key off ``STAGE_NODE_NAMES`` verbatim.
+
 **Why bind collaborators via ``functools.partial``?**
 LangGraph nodes must be ``(state: GnosisState) -> dict`` callables.
 Every ``run_*`` shim keeps collaborators as keyword-only args so unit
@@ -106,13 +114,19 @@ log = logging.getLogger(__name__)
 #: Canonical node names as they appear in the compiled ``StateGraph``.
 #: External code (tests, checkpoint inspectors, tracing) may key on
 #: these strings so we freeze them here.
+#:
+#: NOTE: LangGraph 0.2+ forbids node names that collide with any state
+#: key. ``GnosisState`` has ``scope`` / ``synthesis`` / ``validation`` /
+#: ``critique`` keys, so we prefix every node with ``stage_``. The
+#: prefix is intentional and stable — checkpoint inspectors and
+#: tracing dashboards should match on this exact vocabulary.
 STAGE_NODE_NAMES: tuple[str, ...] = (
-    "scope",
-    "search",
-    "synthesize",
-    "validate",
-    "critique",
-    "deliver",
+    "stage_scope",
+    "stage_search",
+    "stage_synthesize",
+    "stage_validate",
+    "stage_critique",
+    "stage_deliver",
 )
 
 
@@ -332,20 +346,20 @@ def build_graph(
     )
 
     graph: StateGraph = StateGraph(GnosisState)
-    graph.add_node("scope", scope_node)
-    graph.add_node("search", search_node)
-    graph.add_node("synthesize", synthesize_node)
-    graph.add_node("validate", validate_node)
-    graph.add_node("critique", critique_node)
-    graph.add_node("deliver", deliver_node)
+    graph.add_node("stage_scope", scope_node)
+    graph.add_node("stage_search", search_node)
+    graph.add_node("stage_synthesize", synthesize_node)
+    graph.add_node("stage_validate", validate_node)
+    graph.add_node("stage_critique", critique_node)
+    graph.add_node("stage_deliver", deliver_node)
 
-    graph.add_edge(START, "scope")
-    graph.add_edge("scope", "search")
-    graph.add_edge("search", "synthesize")
-    graph.add_edge("synthesize", "validate")
-    graph.add_edge("validate", "critique")
-    graph.add_edge("critique", "deliver")
-    graph.add_edge("deliver", END)
+    graph.add_edge(START, "stage_scope")
+    graph.add_edge("stage_scope", "stage_search")
+    graph.add_edge("stage_search", "stage_synthesize")
+    graph.add_edge("stage_synthesize", "stage_validate")
+    graph.add_edge("stage_validate", "stage_critique")
+    graph.add_edge("stage_critique", "stage_deliver")
+    graph.add_edge("stage_deliver", END)
 
     if checkpointer is not None:
         return graph.compile(checkpointer=checkpointer)
