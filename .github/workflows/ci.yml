@@ -21,6 +21,8 @@ env:
   # Pin uv to ADR-045 spec.  Root pyproject.toml `required-version = "==0.11.19"`
   # means any other uv version will refuse to `uv sync`.
   UV_VERSION: "0.11.19"
+  # Node 20 LTS for the frontend / generated SDK pipeline (Phase 2 Slice 2.9).
+  NODE_VERSION: "20"
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -107,7 +109,74 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
-  # Job 2: Build container image and smoke test
+  # Job 2: Generated TypeScript SDK — diff, typecheck, unit tests
+  # ---------------------------------------------------------------------------
+  # Phase 2 Slice 2.9 acceptance gate. Runs `make gen-sdk` and fails if the
+  # committed `frontend/src/sdk/` differs from the freshly-generated output.
+  # Also runs `npm run typecheck` and `vitest run` against the SDK.
+  frontend-sdk:
+    name: Frontend SDK (gen-sdk diff + typecheck + tests)
+    runs-on: ubuntu-22.04
+
+    env:
+      # Deterministic offline defaults for in-process openapi dump.
+      RIGPA_ENV: test
+      SECRET_KEY: "ci-secret-key-32-chars-minimum!!"
+      DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+      RIGPA_PLUGIN_NEUROLINK_ENABLED: "false"
+
+      # These are read at import time by some subsystems; harmless defaults
+      # since gen-ts-sdk.sh does not touch external services.
+      NEO4J_URI: "bolt://localhost:7687"
+      REDIS_URL: "redis://localhost:6379"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        run: uv python install ${{ env.PYTHON_VERSION }}
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --dev
+
+      - name: Set up Node ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Regenerate SDK (make gen-sdk)
+        run: make gen-sdk
+
+      - name: Fail on SDK drift
+        run: |
+          if ! git diff --exit-code frontend/src/sdk/; then
+            echo "::error::frontend/src/sdk/ is out of date. Run 'make gen-sdk' locally and commit."
+            exit 1
+          fi
+
+      - name: TypeScript typecheck
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Vitest
+        working-directory: frontend
+        run: npm test
+
+  # ---------------------------------------------------------------------------
+  # Job 3: Build container image and smoke test
   # ---------------------------------------------------------------------------
   build-container:
     name: Build Container (Podman)

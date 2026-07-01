@@ -1,4 +1,4 @@
-.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait
+.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait gen-sdk frontend-install frontend-typecheck frontend-test frontend-check
 
 # RUNTIME detection: prefer podman, fall back to docker. CI sets RUNTIME=docker.
 RUNTIME ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
@@ -179,3 +179,32 @@ logs:
 install-neurolink:
 	uv pip install -e backend/
 	uv pip install -e plugins/neurolink/
+
+# ---------------------------------------------------------------------------
+# Frontend / generated TypeScript SDK pipeline (Phase 2 Slice 2.9)
+# ---------------------------------------------------------------------------
+# gen-sdk: dump openapi.json from the kernel (in-process via TestClient with
+# live-uvicorn fallback) and regenerate frontend/src/sdk/schema.ts using
+# openapi-typescript. Committed output is deterministic; CI enforces
+# `git diff --exit-code frontend/src/sdk/` after regeneration.
+gen-sdk:
+	bash scripts/gen-ts-sdk.sh
+
+# frontend-install: install npm deps for the frontend workspace. Uses `npm ci`
+# in CI (respects package-lock.json) and `npm install` locally.
+frontend-install:
+	cd frontend && npm ci --no-audit --no-fund
+
+frontend-typecheck:
+	cd frontend && npm run typecheck
+
+frontend-test:
+	cd frontend && npm test
+
+# frontend-check: full local gate (install + regen + diff + typecheck + tests).
+# Mirrors what the CI frontend-sdk job runs.
+frontend-check: frontend-install gen-sdk
+	@git diff --exit-code frontend/src/sdk/ \
+	  || { echo "[frontend-check] frontend/src/sdk/ drift; commit the regenerated SDK."; exit 1; }
+	$(MAKE) frontend-typecheck
+	$(MAKE) frontend-test
