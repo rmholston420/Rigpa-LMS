@@ -2232,6 +2232,7 @@ dependencies = [
     { name = "rigpa" },
     { name = "sqlalchemy" },
     { name = "structlog" },
+    { name = "watchfiles" },
 ]
 
 [package.optional-dependencies]
@@ -2261,6 +2262,7 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "sqlalchemy", marker = "extra == 'migrations'", specifier = ">=2.0" },
     { name = "structlog", specifier = ">=24.0" },
+    { name = "watchfiles", specifier = ">=0.20" },
 ]
 provides-extras = ["migrations", "mcp", "dev"]
 
