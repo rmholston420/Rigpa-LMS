@@ -32,6 +32,12 @@ from rigpa.core.events import get_event_bus
 
 INGEST_COMPLETED_TOPIC: str = "knowsys.ingest.completed"
 NOTE_LINKED_TOPIC: str = "knowsys.note.linked"
+NOTE_CREATED_TOPIC: str = "knowsys.note.created"
+
+# Consumed topic (produced by APEX in Phase 5). Kept as a constant here
+# so Slice 2.12 tests and plugin wiring share a single source of truth
+# and any typo becomes a static lookup failure rather than a silent miss.
+APEX_INTENTION_UPDATED_TOPIC: str = "apex.intention.updated"
 
 
 # ---------------------------------------------------------------------------
@@ -107,11 +113,61 @@ async def publish_note_linked(payload: NoteLinkedPayload) -> None:
     await bus.publish(NOTE_LINKED_TOPIC, asdict(payload))
 
 
+# ---------------------------------------------------------------------------
+# knowsys.note.created — Slice 2.12 §4 line 540.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class NoteCreatedPayload:
+    """Fields emitted with :data:`NOTE_CREATED_TOPIC` per Slice 2.12 spec.
+
+    Emitted by the Knowsys LMS-loop event handler after a Note is
+    persisted in response to an ``apex.intention.updated`` event.
+
+    Attributes:
+        note_id: Primary key of the newly created ``Note`` row.
+        note_type: Concrete ``notes.type`` value ("insight" for the LMS
+            loop, always lowercase per the model doc).
+        para_folder: PARA folder the note landed in ("00-inbox" for the
+            LMS loop; kept in the payload so subscribers can filter
+            without an extra DB lookup).
+        source_topic: The topic that triggered creation. Populated for
+            the LMS loop with ``apex.intention.updated``; other producers
+            (e.g. future MCP ``create_note`` echoes) may set their own
+            origin string.
+        external_ref: Dedup / cross-domain reference. For the LMS loop
+            this is the triggering ``intention_id``; ``None`` when the
+            note has no external origin.
+    """
+
+    note_id: uuid.UUID
+    note_type: str
+    para_folder: str
+    source_topic: str
+    external_ref: str | None
+
+
+async def publish_note_created(payload: NoteCreatedPayload) -> None:
+    """Publish :data:`NOTE_CREATED_TOPIC` with ``payload`` on the shared bus.
+
+    ``EventBus.publish`` swallows handler exceptions internally, so callers
+    do not need a try/except around this. Structured logging happens inside
+    the bus.
+    """
+    bus = get_event_bus()
+    await bus.publish(NOTE_CREATED_TOPIC, asdict(payload))
+
+
 __all__ = [
+    "APEX_INTENTION_UPDATED_TOPIC",
     "INGEST_COMPLETED_TOPIC",
+    "NOTE_CREATED_TOPIC",
     "NOTE_LINKED_TOPIC",
     "IngestCompletedPayload",
+    "NoteCreatedPayload",
     "NoteLinkedPayload",
     "publish_ingest_completed",
+    "publish_note_created",
     "publish_note_linked",
 ]

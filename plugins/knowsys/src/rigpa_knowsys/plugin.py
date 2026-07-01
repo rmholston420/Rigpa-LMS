@@ -55,7 +55,13 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from fastapi import FastAPI
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    EventHandler = Callable[[str, Any], Awaitable[None]]
+    AsyncSessionFactory = async_sessionmaker[AsyncSession]
 
 log = structlog.get_logger(__name__)
 
@@ -94,6 +100,15 @@ class KnowsysPlugin:
         # call so importing this module (e.g. from Alembic env) never
         # constructs a FastAPI app and never touches the token service.
         self._mcp_app: FastAPI | None = None
+        # Event-handler cache (Slice 2.12 — ``HasEventHandlers``
+        # optional Protocol). Populated on first ``get_event_handlers``
+        # call so a fresh instance can be introspected without eagerly
+        # binding to a session factory. ``startup`` re-uses the cache
+        # so subscribe/unsubscribe pair on identical callable identity.
+        self._event_handlers: dict[str, EventHandler] | None = None
+        # The ``async_sessionmaker`` bound at ``startup``. Kept so tests
+        # can inject an in-memory sessionmaker before ``startup()`` runs.
+        self._session_factory: AsyncSessionFactory | None = None
 
     # ------------------------------------------------------------------
     # Required lifecycle
@@ -121,16 +136,44 @@ class KnowsysPlugin:
         app.include_router(graph_router, prefix="/api/v1/knowsys")
         app.include_router(export_router, prefix="/api/v1/knowsys")
 
+        # --- Slice 2.12: wire the LMS-loop event handler ---------------
+        # Tests inject ``self._session_factory`` before calling startup;
+        # in production we resolve it from the kernel database module.
+        if self._session_factory is None:
+            from rigpa.core.database import get_session_factory
+
+            self._session_factory = get_session_factory()
+
+        from rigpa.core.events import get_event_bus
+
+        handlers = self.get_event_handlers()
+        bus = get_event_bus()
+        for event_type, handler in handlers.items():
+            bus.subscribe(event_type, handler)  # type: ignore[arg-type]
+
         self._started = True
         log.info(
             "plugin_startup",
             plugin=self.name,
             version=self.version,
             routers_mounted=["ingest", "search", "graph", "export"],
+            event_handlers_subscribed=sorted(handlers.keys()),
         )
 
     async def shutdown(self: KnowsysPlugin) -> None:
-        """Release resources acquired in :py:meth:`startup`."""
+        """Release resources acquired in :py:meth:`startup`.
+
+        Unsubscribes the Slice 2.12 event handlers so a subsequent
+        ``startup`` does not stack duplicate subscriptions on the
+        shared kernel bus.
+        """
+        if self._event_handlers is not None:
+            from rigpa.core.events import get_event_bus
+
+            bus = get_event_bus()
+            for event_type, handler in self._event_handlers.items():
+                bus.unsubscribe(event_type, handler)  # type: ignore[arg-type]
+
         self._started = False
         log.info("plugin_shutdown", plugin=self.name)
 
@@ -183,3 +226,32 @@ class KnowsysPlugin:
                 ],
             )
         return self._mcp_app
+
+    # ------------------------------------------------------------------
+    # Optional HasEventHandlers (Slice 2.12 — LMS loop, ADR-045)
+    # ------------------------------------------------------------------
+
+    def get_event_handlers(self: KnowsysPlugin) -> dict[str, object]:
+        """Return the ``event_type → handler`` mapping for Knowsys.
+
+        Satisfies the ``HasEventHandlers`` optional Protocol. The mapping
+        is cached so ``startup``/``shutdown`` subscribe and unsubscribe
+        against **identical** callable identity — required because the
+        kernel bus removes handlers by ``list.remove`` (identity match).
+
+        Return type is ``dict[str, object]`` to match the Protocol
+        signature; the concrete value type is
+        ``Callable[[str, Any], Awaitable[None]]``.
+        """
+        if self._event_handlers is None:
+            if self._session_factory is None:
+                from rigpa.core.database import get_session_factory
+
+                self._session_factory = get_session_factory()
+
+            from rigpa_knowsys.event_handlers import build_event_handlers
+
+            self._event_handlers = build_event_handlers(self._session_factory)
+        # Return a shallow copy so external callers cannot mutate the
+        # cache and break subscribe/unsubscribe identity.
+        return dict(self._event_handlers)
