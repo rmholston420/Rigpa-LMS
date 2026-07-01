@@ -13,6 +13,8 @@ dependencies = [
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
     "structlog>=24.0",
+    "sqlalchemy>=2.0",           # ORM (Slice 2.2)
+    "pgvector>=0.3",             # Vector(768) column for notes_embeddings (ADR-036)
 ]
 
 [project.optional-dependencies]
