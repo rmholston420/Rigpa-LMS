@@ -1,5 +1,6 @@
 # Containerfile — OCI image for rigpa-backend.
-# Build:  podman build -t rigpa-backend:latest backend/
+# Build:  podman build -t rigpa-backend:latest -f backend/Containerfile .
+#         (build context is the repo root so IDENTITY.toml is reachable)
 # Run:    podman run --env-file .env -p 8000:8000 rigpa-backend:latest
 
 # Python 3.13 matches pyproject.toml `requires-python = ">=3.13"`.
@@ -23,12 +24,16 @@ ENV PATH="/root/.local/bin:$PATH"
 
 WORKDIR /app
 
-# Copy dependency manifest first for layer-cache efficiency
-COPY pyproject.toml uv.lock* ./
+# Build context is repo root (see .github/workflows/ci.yml).
+# Copy dependency manifest first for layer-cache efficiency.
+COPY backend/pyproject.toml backend/uv.lock* ./
 RUN uv sync --no-dev
 
 # Copy application source
-COPY src/ ./src/
+COPY backend/src/ ./src/
+
+# Copy IDENTITY.toml — required at kernel boot (ADR-041). Lives at repo root.
+COPY IDENTITY.toml ./
 
 EXPOSE 8000
 

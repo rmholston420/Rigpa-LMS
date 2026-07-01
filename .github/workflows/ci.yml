@@ -124,12 +124,13 @@ jobs:
           sudo apt-get install -y -qq podman
 
       - name: Build backend container image
-        working-directory: backend
+        # Build context is the repo root so backend/Containerfile can COPY
+        # both backend/src and IDENTITY.toml (kernel-boot requirement, ADR-041).
         run: |
           podman build \
             --tag rigpa-backend:ci-${{ github.sha }} \
             --tag rigpa-backend:latest \
-            -f Containerfile \
+            -f backend/Containerfile \
             .
 
       - name: Smoke test — verify image starts and /health responds
