@@ -8,12 +8,18 @@ embedding-model IDs (ADR-036), and FSRS tuning (ADR-018).
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 50 MiB — matches Slice 2.4 spec line 307. Kept as a module constant so
 # tests and services can reference the ceiling without depending on env.
 DEFAULT_MAX_UPLOAD_BYTES: int = 50 * 1024 * 1024
+
+# Default vault root — under the user's home so single-user installs work
+# without extra config. Override via ``RIGPA_PLUGIN_KNOWSYS_VAULT_PATH`` (ADR-035).
+DEFAULT_VAULT_PATH: Path = Path.home() / ".rigpa" / "knowsys" / "vault"
 
 
 class KnowsysSettings(BaseSettings):
@@ -50,5 +56,13 @@ class KnowsysSettings(BaseSettings):
             "Enable the virus-scan hook. Slice 2.4 has no real scanner "
             "wired, so setting this to True causes ingest to FAIL every "
             "upload. Intended for later slices with ClamAV integration."
+        ),
+    )
+    vault_path: Path = Field(
+        default=DEFAULT_VAULT_PATH,
+        description=(
+            "Root directory for the PARA-organised note vault (ADR-035). "
+            "Slice 2.10 seeds the six PARA folders under this path; downstream "
+            "slices materialise Note rows to files inside it."
         ),
     )
