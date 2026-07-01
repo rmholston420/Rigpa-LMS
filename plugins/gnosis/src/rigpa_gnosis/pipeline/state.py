@@ -52,6 +52,7 @@ from typing import Annotated, TypedDict
 from rigpa_gnosis.pipeline.schemas import (
     CritiqueReport,
     PlanOutput,
+    ResearchReport,
     ResearchScope,
     SearchResult,
     SubTask,
@@ -112,6 +113,13 @@ class GnosisState(TypedDict, total=False):
     #: Aggregate adversarial-review outcome. Absent until CRITIQUE runs.
     #: Consumed by DELIVER (Slice 4.8) and the graph runner.
     critique: "CritiqueReport"
+
+    # --- DELIVER stage output (Slice 4.9) --------------------------------
+    #: The final :class:`~rigpa_gnosis.pipeline.schemas.ResearchReport`
+    #: assembled by DELIVER. Absent until DELIVER runs. Consumed by the
+    #: HTTP layer (returned as the API response body) and by graph-
+    #: runner tests that assert end-to-end reachability.
+    final: "ResearchReport"
 
     #: Short frozen tag identifying why the pipeline halted. Slice 4.6
     #: emits ``"confidence_gate_triggered"``; Slice 4.7 emits
