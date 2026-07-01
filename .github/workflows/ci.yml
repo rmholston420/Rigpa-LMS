@@ -143,11 +143,13 @@ jobs:
         run: uv python install ${{ env.PYTHON_VERSION }}
 
       - name: Install workspace dependencies
-        # Sync at repo root so plugin packages (rigpa-knowsys, etc.) resolve
-        # alongside rigpa. Syncing only backend/ misses plugins on a clean
-        # CI checkout and the in-process openapi dump produces a plugin-free
-        # schema, causing spurious drift.
-        run: uv sync --dev
+        # `uv sync --all-packages --dev` materialises deps for every workspace
+        # member (backend/, plugins/knowsys, plugins/neurolink) into the shared
+        # .venv. Without --all-packages, only the workspace-root package is
+        # synced and imports like `fastapi` / `rigpa_knowsys.plugin` are
+        # missing. The in-process openapi dump then either crashes or (worse)
+        # returns a plugin-free schema, causing spurious drift.
+        run: uv sync --all-packages --dev
 
       - name: Set up Node ${{ env.NODE_VERSION }}
         uses: actions/setup-node@v4
