@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import sys
 
-PLUGIN_NAMES = "knowsys|gnosis|magi|forge|biolink|healthlink|vlife|neurolink|apex"
+PLUGIN_NAMES = "scaffold|knowsys|gnosis|magi|forge|biolink|healthlink|vlife|neurolink|apex"
 PATTERN = re.compile(rf"^({PLUGIN_NAMES})_[a-f0-9]{{6,12}}_[a-z0-9_]+\.py$")
 
 

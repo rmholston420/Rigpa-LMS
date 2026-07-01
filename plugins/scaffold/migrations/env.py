@@ -1,4 +1,4 @@
-"""Alembic environment for the plugin template.
+"""Alembic environment for the plugin scaffold.
 
 Real plugins:
 
@@ -8,7 +8,7 @@ Real plugins:
    code it in ``alembic.ini`` (ADR-007).
 3. Do NOT import other plugins' models. ADR-007 forbids cross-plugin FKs.
 
-The template file below is deliberately minimal but syntactically valid, so
+The scaffold file below is deliberately minimal but syntactically valid, so
 ``alembic upgrade head`` / ``downgrade base`` round-trip against an empty
 metadata succeeds on a fresh database.
 """
