@@ -10,10 +10,8 @@ service still uses a deterministic hash backend — the live fastembed +
 from __future__ import annotations
 
 from rigpa_gnosis.plugin import GnosisPlugin
-from rigpa_gnosis.services.local_embedding import (
-    LocalEmbeddingService,
-    get_embedding_service,
-)
+from rigpa_gnosis.services import get_embedding_service
+from rigpa_gnosis.services.local_embedding import LocalEmbeddingService
 
 __all__ = ["GnosisPlugin", "LocalEmbeddingService", "get_embedding_service"]
 __version__ = "0.1.0"

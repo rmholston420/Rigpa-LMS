@@ -27,14 +27,14 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from rigpa_gnosis.services.local_embedding import (
-    LocalEmbeddingService,
-    get_embedding_service,
-)
+from rigpa_gnosis.services import get_embedding_service
+from rigpa_gnosis.services.local_embedding import LocalEmbeddingService
 from rigpa_gnosis.settings import GnosisSettings
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+
+    from rigpa_gnosis.services.live_embedding import LiveEmbeddingService
 
 log = structlog.get_logger(__name__)
 
@@ -60,7 +60,7 @@ class GnosisPlugin:
 
     def __init__(self: GnosisPlugin) -> None:
         self._started: bool = False
-        self._embedding_service: LocalEmbeddingService | None = None
+        self._embedding_service: "LocalEmbeddingService | LiveEmbeddingService | None" = None
         self._settings: GnosisSettings | None = None
 
     # ------------------------------------------------------------------
@@ -72,9 +72,12 @@ class GnosisPlugin:
 
         Slice 4.2 constructs a deterministic-hash
         :class:`LocalEmbeddingService` (no model download, no I/O) so
-        the ``health_check`` budget stays well under 500 ms. Slice 4.3
-        will honour ``phase_4_live_model=True`` by lazy-loading the real
-        fastembed + ``colbert-ai`` backends behind the same accessor.
+        the ``health_check`` budget stays well under 500 ms. Slice 4.2.1
+        honours ``phase_4_live_model=True`` by returning a
+        :class:`LiveEmbeddingService` from the selector; its heavy ML
+        imports (``fastembed``, ``colbert-ai``) are lazy and only fire
+        on first ``embed`` / ``embed_tokens`` call, so ``startup``
+        remains cheap even when live is on.
 
         The concrete service is stashed on the instance so
         :py:meth:`get_embedding_service` can return it to consumers.
@@ -127,8 +130,16 @@ class GnosisPlugin:
     # Capability accessor — Slices 4.5–4.6 wire Knowsys to this.
     # ------------------------------------------------------------------
 
-    def get_embedding_service(self: GnosisPlugin) -> LocalEmbeddingService:
-        """Return the running :class:`LocalEmbeddingService`.
+    def get_embedding_service(
+        self: GnosisPlugin,
+    ) -> "LocalEmbeddingService | LiveEmbeddingService":
+        """Return the running embedding service.
+
+        Returns either a :class:`LocalEmbeddingService` (deterministic
+        hash backend, default) or a :class:`LiveEmbeddingService`
+        (fastembed + ColBERT-v2, when ``phase_4_live_model=True`` at
+        startup). Both structurally satisfy the frozen
+        ``EmbeddingService`` Protocol.
 
         Raises:
             RuntimeError: if called before :py:meth:`startup` (or after

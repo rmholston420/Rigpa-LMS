@@ -6,9 +6,13 @@ embeddings behind the `EmbeddingService` Protocol frozen in Phase 2
 (`plugins/knowsys/src/rigpa_knowsys/services/embedding_protocol.py`,
 PR #11).
 
-Slice 4.1 delivers the Protocol-conformant plugin scaffold only. Live
-model loading, HTTP surface, MCP server, and cross-plugin wiring land in
-Slices 4.2–4.13 per `docs/Rigpa-LMS-Integration-Plan.md`.
+Slice 4.1 delivered the Protocol-conformant plugin scaffold. Slice 4.2
+added `LocalEmbeddingService` (deterministic hash-based stub) and the
+settings/env-loading contract. Slice 4.2.1 adds `LiveEmbeddingService`
+(real fastembed + ColBERT-v2 backends) behind the `PHASE_4_LIVE_MODEL`
+flag — the base install stays lean; live extras are opt-in. HTTP
+surface, MCP server, and cross-plugin wiring land in Slices 4.3–4.13
+per `docs/Rigpa-LMS-Integration-Plan.md`.
 
 Referenced by:
 
@@ -87,10 +91,70 @@ The Slice 4.1 `startup`/`shutdown` are no-ops so `health_check()` stays
 under the 500 ms Phase 2 budget without touching I/O. Slice 4.2 will
 add lazy model-loader wiring gated by `PHASE_4_LIVE_MODEL=1`.
 
+## Slice 4.2.1 scope — live embedding backends
+
+- `LiveEmbeddingService` in `services/live_embedding.py`, gated behind
+  `PHASE_4_LIVE_MODEL=1`. Loads `bge-base-en-v1.5` via `fastembed` and
+  `colbert-v2` via `colbert-ai`. Both imports are lazy (inside method
+  bodies) so the base install has zero cost when the flag is off.
+- `get_embedding_service()` selector moved to `services/__init__.py`.
+  The plugin passes `GnosisSettings.phase_4_live_model` (env:
+  `RIGPA_PLUGIN_GNOSIS_PHASE_4_LIVE_MODEL=1`) and the selector returns
+  either the `LocalEmbeddingService` (default) or
+  `LiveEmbeddingService`.
+- Two gates, deliberately: `RIGPA_PLUGIN_GNOSIS_PHASE_4_LIVE_MODEL=1`
+  flips the plugin-side selector; the process-level
+  `PHASE_4_LIVE_MODEL=1` gates the *live* pytest suite
+  (`test_live_embedding_service_gated.py`). The base test suite runs
+  unconditionally against the local stub, so CI stays fast without
+  installing the `live` extra.
+- Live deps land as an optional extra in `pyproject.toml`:
+  `[project.optional-dependencies].live = ["fastembed>=0.3,<0.4",
+  "colbert-ai>=0.2,<0.3"]`. Pin from Integration Plan §19.4.
+- Model caches: `~/.cache/fastembed`, `~/.cache/colbert` (no
+  repo-local paths).
+- Shared constants (`DENSE_EMBEDDING_DIM=768`, `COLBERT_TOKEN_DIM=128`,
+  `DEFAULT_DENSE_MODEL`, `DEFAULT_COLBERT_MODEL`) still live in
+  `local_embedding.py` and are re-exported from `services/__init__.py`.
+  The `test_constants_match_protocol` tripwire test continues to guard
+  them.
+
+### Activating live backends
+
+Opt-in flow on a workstation with model download bandwidth:
+
+```
+# 1. Install live extras + keep dev tooling (pytest lives in backend's
+#    [dependency-groups] dev; a bare `uv sync --extra live` will strip
+#    the dev group and remove pytest from the venv — Colossus quirk
+#    already recorded in reconciliation D-notes).
+uv sync --all-packages --group dev --extra live
+
+# 2. Run the gated live-backend test suite
+PHASE_4_LIVE_MODEL=1 uv run --project . python -m pytest plugins/gnosis/tests/ -q
+
+# 3. To actually route the running plugin at LiveEmbeddingService,
+#    also flip the plugin setting (loaded via env_prefix, ADR-025):
+RIGPA_PLUGIN_GNOSIS_PHASE_4_LIVE_MODEL=1 <run-your-app>
+```
+
+With both gates unset (or `0`), the selector returns the
+`LocalEmbeddingService` stub and the live pytest module is skipped —
+no model downloads, no network I/O, no cost.
+
 ## Testing
+
+Base install (fast path, stubs only):
 
 ```
 cd plugins/gnosis && uv run pytest -x
+```
+
+Live backends (opt-in):
+
+```
+uv sync --all-packages --group dev --extra live
+PHASE_4_LIVE_MODEL=1 uv run --project . python -m pytest plugins/gnosis/tests/ -q
 ```
 
 Or the future Phase 4 aggregate (added in Slice 4.13):
