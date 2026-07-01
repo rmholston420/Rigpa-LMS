@@ -30,11 +30,13 @@ __all__ = [
     "DEFAULT_EPISTEMIC_BUDGET",
     "DEFAULT_TIME_BUDGET_SECONDS",
     "Claim",
+    "ClaimValidationResult",
     "PlanOutput",
     "ResearchScope",
     "SearchResult",
     "SubTask",
     "SynthesisOutput",
+    "ValidationReport",
 ]
 
 
@@ -322,3 +324,76 @@ class SynthesisOutput(BaseModel):
             ensure_ascii=False,
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# VALIDATE stage — Slice 4.6 (phase-04-gnosis-plugin.md §4.F)
+# ---------------------------------------------------------------------------
+
+
+class ClaimValidationResult(BaseModel):
+    """Per-claim outcome of the VALIDATE stage (Slice 4.6).
+
+    Three checks contribute to ``validated``:
+
+    * ``cosine_similarity`` \u2014 claim embedding vs. best-matching cited
+      evidence embedding. Below the configured threshold (default 0.65)
+      the claim fails the corroboration check unless multi-source
+      corroboration lifts it.
+    * ``corroborating_sources`` \u2014 count of *independent domains*
+      supporting the claim (parsed from ``ProvenanceRecord.source_url``
+      via ``urlparse().netloc``, stripping ``www.``). Internal
+      ``knowsys://`` / ``memory://`` URIs count as their own pseudo-
+      domain. Must be \u2265 2 for the multi-source check.
+    * ``contradiction_score`` \u2014 cosine similarity between the claim
+      embedding and a re-embedding of ``"This is false: " + text``.
+      Values > 0.85 mark the synthesis as internally incoherent.
+
+    ``claim_id`` is typed ``str`` (not ``uuid.UUID``) to stay aligned
+    with :class:`Claim.claim_id` (Slice 4.5 chose ``uuid.uuid4().hex``
+    strings; see ``phase-04-reconciliation.md`` \u00a7Slice 4.5 addendum).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    claim_id: str = Field(min_length=1, max_length=64)
+    cosine_similarity: float = Field(ge=-1.0, le=1.0)
+    corroborating_sources: int = Field(ge=0)
+    contradiction_score: float = Field(ge=-1.0, le=1.0)
+    validated: bool
+    rejection_reason: str | None = Field(default=None, max_length=200)
+
+
+class ValidationReport(BaseModel):
+    """Aggregate VALIDATE-stage output (Slice 4.6).
+
+    Consumed by CRITIQUE (Slice 4.7 \u2014 re-evaluates gate after
+    adversarial review) and DELIVER (Slice 4.8 \u2014 attaches to
+    :class:`ResearchReport`).
+
+    ``gate_passed`` is the ADR-030 5% confidence gate: fails when
+    ``failed_claims / total_claims > 0.05``; if ``total_claims < 20``
+    the absolute threshold is 1 failed claim (zero tolerance below
+    twenty).
+
+    ``thread_id`` is typed ``str`` to match :class:`SynthesisOutput`.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    thread_id: str = Field(min_length=1, max_length=64)
+    total_claims: int = Field(ge=0)
+    failed_claims: int = Field(ge=0)
+    rejection_fraction: float = Field(ge=0.0, le=1.0)
+    gate_passed: bool
+    claim_results: list[ClaimValidationResult] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check_failed_le_total(self) -> Self:
+        """``failed_claims`` cannot exceed ``total_claims``."""
+        if self.failed_claims > self.total_claims:
+            raise ValueError(
+                f"failed_claims ({self.failed_claims}) > total_claims "
+                f"({self.total_claims})"
+            )
+        return self

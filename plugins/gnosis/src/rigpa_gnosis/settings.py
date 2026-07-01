@@ -78,3 +78,16 @@ class GnosisSettings(BaseSettings):
         ge=1,
         le=65535,
     )
+
+    validate_cosine_threshold: float = Field(
+        default=0.65,
+        description=(
+            "Claim-vs-evidence cosine-similarity threshold for the "
+            "VALIDATE stage (Slice 4.6). Below this value a claim is "
+            "flagged for corroboration; multi-source corroboration "
+            "(≥2 independent domains) can still lift it. Env var: "
+            "``RIGPA_PLUGIN_GNOSIS_VALIDATE_COSINE_THRESHOLD``."
+        ),
+        ge=-1.0,
+        le=1.0,
+    )
