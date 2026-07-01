@@ -1,9 +1,10 @@
 """Environment-driven settings for the Gnosis plugin.
 
 Env prefix: ``RIGPA_PLUGIN_GNOSIS_*``. Uses Pydantic v2 +
-pydantic-settings per ADR-025. Slice 4.1 only exposes an ``enabled``
-switch; Slice 4.2 will add model paths, ColBERT gate flag, and MCP
-port. All fields keep ``extra="forbid"`` so typos fail fast.
+pydantic-settings per ADR-025. Slice 4.2 adds the model identifiers,
+the ``phase_4_live_model`` gate flag, and the MCP port (reserved for
+Slice 4.12; nothing binds to it yet). All fields keep ``extra="forbid"``
+so typos fail fast.
 """
 
 from __future__ import annotations
@@ -15,12 +16,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class GnosisSettings(BaseSettings):
     """Environment-driven settings for the Gnosis embedding plugin.
 
-    Slice 4.2 will add:
-
-    - ``dense_model: str = "bge-base-en-v1.5"`` (768-dim)
-    - ``colbert_model: str = "colbert-v2"`` (128-dim tokens)
-    - ``phase_4_live_model: bool = False`` gate for lazy download
-    - ``mcp_port: int = 8012`` (no conflict with Knowsys 8011)
+    Slice 4.3 will start honouring ``dense_model`` / ``colbert_model``
+    when the live backend lands. Slice 4.2 only reads
+    ``phase_4_live_model`` to decide which flavour of
+    :class:`LocalEmbeddingService` to construct in
+    :py:meth:`GnosisPlugin.startup`.
     """
 
     model_config = SettingsConfigDict(
@@ -34,4 +34,39 @@ class GnosisSettings(BaseSettings):
     enabled: bool = Field(
         default=True,
         description="Master enable switch for the Gnosis plugin.",
+    )
+
+    dense_model: str = Field(
+        default="bge-base-en-v1.5",
+        description=(
+            "Dense sentence-embedding model identifier. 768-dim per "
+            "ADR-036. Honoured by the live backend in Slice 4.3."
+        ),
+    )
+
+    colbert_model: str = Field(
+        default="colbert-v2",
+        description=(
+            "ColBERT token-embedding model identifier. 128-dim per "
+            "ADR-036. Honoured by the live backend in Slice 4.3."
+        ),
+    )
+
+    phase_4_live_model: bool = Field(
+        default=False,
+        description=(
+            "Gate for lazy download / activation of the real fastembed "
+            "+ colbert-ai backends. Slice 4.2 accepts the flag and logs "
+            "a warning; live weights are wired in Slice 4.3."
+        ),
+    )
+
+    mcp_port: int = Field(
+        default=8012,
+        description=(
+            "Port reserved for the Gnosis MCP server (Slice 4.12). "
+            "Chosen to avoid the Knowsys MCP port (8011)."
+        ),
+        ge=1,
+        le=65535,
     )
