@@ -31,6 +31,9 @@ __all__ = [
     "DEFAULT_TIME_BUDGET_SECONDS",
     "Claim",
     "ClaimValidationResult",
+    "CritiqueNote",
+    "CritiqueRecommendation",
+    "CritiqueReport",
     "PlanOutput",
     "ResearchScope",
     "SearchResult",
@@ -397,3 +400,61 @@ class ValidationReport(BaseModel):
                 f"({self.total_claims})"
             )
         return self
+
+
+# ---------------------------------------------------------------------------
+# CRITIQUE stage — Slice 4.7 (phase-04-gnosis-plugin.md §4.G)
+# ---------------------------------------------------------------------------
+
+
+#: Frozen recommendation vocabulary. ``accept`` leaves the claim
+#: untouched; ``weaken`` softens phrasing (Slice 4.8 delivery step
+#: applies the transform); ``reject`` demotes ``validated=True`` claims
+#: to ``validated=False`` and forces the 5%-gate re-evaluation.
+from typing import Literal
+
+CritiqueRecommendation = Literal["accept", "weaken", "reject"]
+
+
+class CritiqueNote(BaseModel):
+    """Per-claim adversarial-review outcome (Slice 4.7).
+
+    Produced by the CRITIQUE stage's LLM call. Every ``Claim`` in the
+    ``SynthesisOutput`` gets exactly one ``CritiqueNote`` \u2014 the
+    CRITIQUE node fills in defaults (``accept``, ``challenge_strength=0.0``,
+    empty ``counter_argument``) when the model omits a claim so
+    downstream consumers always see a complete matrix.
+
+    ``claim_id`` is typed ``str`` (not ``uuid.UUID``) to align with
+    :class:`Claim.claim_id` (Slice 4.5 chose ``uuid.uuid4().hex``
+    strings).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    claim_id: str = Field(min_length=1, max_length=64)
+    challenge_strength: float = Field(ge=0.0, le=1.0)
+    counter_argument: str = Field(default="", max_length=2000)
+    recommendation: CritiqueRecommendation = "accept"
+
+
+class CritiqueReport(BaseModel):
+    """Aggregate CRITIQUE-stage output (Slice 4.7).
+
+    Consumed by DELIVER (Slice 4.8 \u2014 attaches to
+    :class:`ResearchReport`) and the graph runner (reads
+    ``post_critique_gate_passed`` to decide whether to halt with
+    ``failure_mode="critique_escalation"``).
+
+    ``humility_caveat`` is populated when the LOGOSQueryService lookup
+    for ``research.epistemic_humility`` returns non-empty text and the
+    LLM judged the topic to warrant a caveat. ``None`` on the default
+    path so DELIVER can skip the caveat block cleanly.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    thread_id: str = Field(min_length=1, max_length=64)
+    critique_notes: list[CritiqueNote] = Field(default_factory=list)
+    humility_caveat: str | None = Field(default=None, max_length=2000)
+    post_critique_gate_passed: bool
