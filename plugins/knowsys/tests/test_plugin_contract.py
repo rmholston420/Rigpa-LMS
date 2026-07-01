@@ -230,3 +230,83 @@ def test_no_cross_plugin_imports() -> None:
                         f"{mod_name} exposes {attr!r} (forbidden cross-plugin prefix {prefix!r})"
                     )
     assert not violations, "cross-plugin import violations:\n" + "\n".join(violations)
+
+
+# ---------------------------------------------------------------------------
+# ADR-007 letter — knowsys migrations never declare a cross-plugin FK
+# (Phase 2 §7 line 757)
+# ---------------------------------------------------------------------------
+
+
+_KNOWSYS_OWNED_TABLES: frozenset[str] = frozenset(
+    {
+        "notes",
+        "notes_embeddings",
+        "notes_links",
+        "notes_attachments",
+        "notes_ingest_jobs",
+        "notes_tags",
+        "notes_tag_associations",
+        "notes_review_cards",
+        "notes_export_envelopes",
+        "knowsys_saved_queries",  # SavedQuery (see models/query.py); knowsys-owned.
+    }
+)
+
+_MIGRATIONS_ROOT = Path(__file__).resolve().parents[1] / "migrations" / "versions"
+
+
+def _iter_migration_files() -> list[Path]:
+    """Return every ``versions/*.py`` under the knowsys migrations tree."""
+    if not _MIGRATIONS_ROOT.exists():
+        return []
+    return sorted(_MIGRATIONS_ROOT.glob("*.py"))
+
+
+def _extract_foreignkey_targets(source: str) -> list[tuple[str, int]]:
+    """Return ``(target_ref, lineno)`` for every ``ForeignKey('table.col')`` call.
+
+    Only string-literal targets are decoded; dynamic targets (``ForeignKey(some_var)``)
+    are ignored on the basis that the migration DSL always uses literal names.
+    """
+    tree = ast.parse(source)
+    targets: list[tuple[str, int]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = None
+        if isinstance(func, ast.Name):
+            name = func.id
+        elif isinstance(func, ast.Attribute):
+            name = func.attr
+        if name != "ForeignKey":
+            continue
+        if not node.args:
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            targets.append((first.value, node.lineno))
+    return targets
+
+
+def test_no_cross_plugin_fk() -> None:
+    """AST-walk migrations/versions/*.py: every ``ForeignKey`` targets an owned table.
+
+    Encodes the Phase 2 §7 line 757 acceptance: knowsys migrations may only
+    declare ``ForeignKey('<owned_table>.<col>')`` where ``<owned_table>`` is
+    one of the knowsys-owned tables listed above. Any reference to a table
+    from another plugin (or the kernel ``users`` table) violates ADR-007.
+    """
+    violations: list[str] = []
+    for mig_file in _iter_migration_files():
+        for target, lineno in _extract_foreignkey_targets(mig_file.read_text(encoding="utf-8")):
+            table = target.split(".", 1)[0]
+            if table not in _KNOWSYS_OWNED_TABLES:
+                violations.append(
+                    f"{mig_file.name}:{lineno} ForeignKey({target!r}) "
+                    f"references non-knowsys table {table!r} (ADR-007 violation)"
+                )
+    assert not violations, "cross-plugin FK violations in knowsys migrations:\n" + "\n".join(
+        violations
+    )

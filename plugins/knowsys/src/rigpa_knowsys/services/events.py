@@ -1,18 +1,22 @@
-"""Knowsys event constants and publisher shim (Phase 2 Slice 2.4).
+"""Knowsys event constants and publisher shims.
 
-Slice 2.4 emits a single event: ``knowsys.ingest.completed``. The kernel
-already provides a shared in-process :class:`~rigpa.core.events.EventBus`
-via :func:`~rigpa.core.events.get_event_bus`, so Knowsys does not roll its
-own bus. This module exists to:
+Slice 2.4 introduced ``knowsys.ingest.completed`` and Slice 2.6 adds
+``knowsys.note.linked``. The kernel already provides a shared in-process
+:class:`~rigpa.core.events.EventBus` via
+:func:`~rigpa.core.events.get_event_bus`, so Knowsys does not roll its own
+bus. This module exists to:
 
-* Centralise the event topic name so tests import a constant instead of
-  hard-coding ``"knowsys.ingest.completed"`` in six places.
-* Provide :func:`publish_ingest_completed` as a typed convenience wrapper
-  around the untyped kernel ``EventBus.publish(topic, payload)`` API.
-* Freeze the payload schema described in Slice 2.4 §4 line 311:
+* Centralise event topic names so tests import a constant instead of
+  hard-coding string literals in many places.
+* Provide typed publish shims around the untyped kernel
+  ``EventBus.publish(topic, payload)`` API.
+* Freeze the payload schemas described in Phase 2 §4 lines 311 (ingest)
+  and 379 (wikilink):
 
-    {job_id: UUID, note_id: UUID, title: str,
-     content_hash: str, ingest_duration_ms: int}
+  * ``knowsys.ingest.completed``: ``{job_id, note_id, title, content_hash,
+    ingest_duration_ms}``
+  * ``knowsys.note.linked``: ``{source_note_id, target_note_id,
+    anchor_text, is_broken}``
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from rigpa.core.events import get_event_bus
 # ---------------------------------------------------------------------------
 
 INGEST_COMPLETED_TOPIC: str = "knowsys.ingest.completed"
+NOTE_LINKED_TOPIC: str = "knowsys.note.linked"
 
 
 # ---------------------------------------------------------------------------
@@ -65,8 +70,48 @@ async def publish_ingest_completed(payload: IngestCompletedPayload) -> None:
     await bus.publish(INGEST_COMPLETED_TOPIC, asdict(payload))
 
 
+# ---------------------------------------------------------------------------
+# knowsys.note.linked — Slice 2.6 §4 line 379.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class NoteLinkedPayload:
+    """Fields emitted with :data:`NOTE_LINKED_TOPIC` per Slice 2.6 spec.
+
+    Attributes:
+        source_note_id: The note whose body contains the ``[[wikilink]]``.
+        target_note_id: The resolved ``notes.id`` of the wikilink target,
+            or ``None`` if the link is broken (target title not yet
+            present in the vault).
+        anchor_text: The display text of the wikilink (the alias after
+            ``|`` when present, else the raw target).
+        is_broken: ``True`` iff ``target_note_id is None``. Duplicated in
+            the payload so consumers can filter without touching the DB.
+    """
+
+    source_note_id: uuid.UUID
+    target_note_id: uuid.UUID | None
+    anchor_text: str
+    is_broken: bool
+
+
+async def publish_note_linked(payload: NoteLinkedPayload) -> None:
+    """Publish :data:`NOTE_LINKED_TOPIC` with ``payload`` on the shared bus.
+
+    ``EventBus.publish`` swallows handler exceptions internally, so callers
+    do not need a try/except around this. Structured logging happens inside
+    the bus.
+    """
+    bus = get_event_bus()
+    await bus.publish(NOTE_LINKED_TOPIC, asdict(payload))
+
+
 __all__ = [
     "INGEST_COMPLETED_TOPIC",
+    "NOTE_LINKED_TOPIC",
     "IngestCompletedPayload",
+    "NoteLinkedPayload",
     "publish_ingest_completed",
+    "publish_note_linked",
 ]

@@ -17,7 +17,12 @@ Slice status:
   sparse tsvector + RRF fusion + ColBERT MAX_SIM rerank). The concrete
   :class:`EmbeddingService` implementation lands with gnosis in Phase 4;
   until then callers see 503 unless the dependency is overridden.
-- Slices 2.6–2.11 wire wikilink watcher, FSRS review, PARA seeding, and
+- Slice 2.6 mounts ``GET /api/v1/knowsys/graph/{note_id}/backlinks`` and
+  ships the wikilink extractor + backlink graph service. The KuzuDB
+  wiring stays behind a :class:`GraphClient` Protocol — Slice 2.6 uses
+  the in-memory :class:`NoopGraphClient` default; Phase 1/2 plugin-loader
+  work will bind a real KuzuDB adapter.
+- Slices 2.7–2.11 wire export envelopes, FSRS review, PARA seeding, and
   the Knowsys MCP server.
 
 Dependency contract (ADR-009):
@@ -85,18 +90,20 @@ class KnowsysPlugin:
         # plugin (ADR-001: plugins avoid import-time framework coupling
         # so their models can be loaded from tooling like Alembic without
         # dragging in the web server).
+        from rigpa_knowsys.routers.graph import router as graph_router
         from rigpa_knowsys.routers.ingest import router as ingest_router
         from rigpa_knowsys.routers.search import router as search_router
 
         app.include_router(ingest_router, prefix="/api/v1/knowsys")
         app.include_router(search_router, prefix="/api/v1/knowsys")
+        app.include_router(graph_router, prefix="/api/v1/knowsys")
 
         self._started = True
         log.info(
             "plugin_startup",
             plugin=self.name,
             version=self.version,
-            routers_mounted=["ingest", "search"],
+            routers_mounted=["ingest", "search", "graph"],
         )
 
     async def shutdown(self: KnowsysPlugin) -> None:
