@@ -13,8 +13,12 @@ Slice status:
 - Slice 2.4 mounts ``POST /api/v1/knowsys/ingest/upload`` and the
   supporting ``ingest_service`` state machine (QUEUED → PARSING → OCR →
   VIRUS_SCAN → WRITING → COMPLETED | FAILED) plus SHA-256 dedup.
-- Slices 2.5–2.11 wire three-vector retrieval, FSRS review, PARA seeding,
-  and the Knowsys MCP server.
+- Slice 2.5 mounts ``POST /api/v1/knowsys/search`` (dense pgvector +
+  sparse tsvector + RRF fusion + ColBERT MAX_SIM rerank). The concrete
+  :class:`EmbeddingService` implementation lands with gnosis in Phase 4;
+  until then callers see 503 unless the dependency is overridden.
+- Slices 2.6–2.11 wire wikilink watcher, FSRS review, PARA seeding, and
+  the Knowsys MCP server.
 
 Dependency contract (ADR-009):
 
@@ -82,15 +86,17 @@ class KnowsysPlugin:
         # so their models can be loaded from tooling like Alembic without
         # dragging in the web server).
         from rigpa_knowsys.routers.ingest import router as ingest_router
+        from rigpa_knowsys.routers.search import router as search_router
 
         app.include_router(ingest_router, prefix="/api/v1/knowsys")
+        app.include_router(search_router, prefix="/api/v1/knowsys")
 
         self._started = True
         log.info(
             "plugin_startup",
             plugin=self.name,
             version=self.version,
-            routers_mounted=["ingest"],
+            routers_mounted=["ingest", "search"],
         )
 
     async def shutdown(self: KnowsysPlugin) -> None:
