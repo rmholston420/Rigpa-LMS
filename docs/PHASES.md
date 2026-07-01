@@ -17,10 +17,10 @@ Source of truth for phase ordering: Rigpa-LMS-Integration-Plan.md §7 and §11.
 | Phase | Title                               | Status  | Key ADRs          | Predecessor phases |
 |-------|-------------------------------------|---------|-------------------|--------------------|
 | 0     | Repo Rename + Freeze                | DONE    | 001–005, 024, 041, 045 | none          |
-| 1     | Kernel Cleanup                      | OPEN    | 001, 005, 006–010, 037–039, 041–045 | 0 |
-| 2     | Knowsys Plugin                      | BLOCKED | 002, 018, 022, 025 | 1              |
+| 1     | Kernel Cleanup                      | DONE    | 001, 005, 006–010, 037–039, 041–045 | 0 |
+| 2     | Knowsys Plugin                      | DONE    | 002, 018, 022, 025, 027, 036, 044, 045 | 1     |
 | 3     | Biolink Plugin                      | BLOCKED | 020, 026, 034     | 1              |
-| 4     | Gnosis Plugin                       | BLOCKED | 019, 036          | 1, 2           |
+| 4     | Gnosis Plugin                       | OPEN    | 019, 036          | 1, 2           |
 | 5     | Magi Plugin                         | BLOCKED | 016, 017          | 1              |
 | 6     | Forge Plugin                        | BLOCKED | 004, 039          | 1, 5           |
 | 7     | LOGOS / GUTOE Hardening             | BLOCKED | 011, 015          | 1              |
@@ -64,3 +64,35 @@ Source: Rigpa-LMS-Integration-Plan.md §13 gap G-21.
 - [x] docs/SLICE_TEMPLATE.md and docs/PHASES.md created.
 - [x] Renamed remote resolves: gh repo view rmholston420/Rigpa-LMS exits 0.
 - [x] All archived repos return archived=true via gh api.
+
+## Phase 2 DoD (completed)
+
+Phase 2 (Knowsys Plugin) completed on 2026-07-01. All 12 slices merged
+to ``main`` (PRs #7–#18) with per-slice merge commits preserved for
+``git bisect``. Aggregate test surface: ``make test-phase-2`` → 155/155
+passing on the sandbox in-memory SQLite harness; live-Postgres path
+verified on Colossus for Slices 2.3–2.10 during their respective CI
+runs.
+
+Slice ledger:
+
+- 2.1  Protocol-conformant scaffold (``KnowsysPlugin`` isinstance of ``RigpaPlugin``).
+- 2.2  ORM models ported from Gnosis-KB (10 tables, no cross-plugin FKs).
+- 2.3  Squashed initial migration ``knowsys_a001_initial.py`` (pgvector, HNSW/GIN).
+- 2.4  ``POST /api/v1/knowsys/ingest/upload`` + state machine + SHA-256 dedup.
+- 2.5  ``POST /api/v1/knowsys/search`` (dense pgvector + tsvector + RRF + ColBERT rerank).
+- 2.6  ``GET  /api/v1/knowsys/graph/{note_id}/backlinks`` + wikilink extractor.
+- 2.7  ``POST /api/v1/knowsys/export|import`` (JCS-canonical, Ed25519-signed envelopes).
+- 2.8  FSRS review scheduler + frontend Review view.
+- 2.9  Kernel frontend shell (React/TypeScript, generated SDK).
+- 2.10 PARA folder seed migration + ``vault_init.py`` service (+ 2.10.1 settings hotfix).
+- 2.11 ``fastapi-mcp`` server + ``HasMCPServer`` wiring (ADR-011a / ADR-027).
+- 2.12 LMS loop Knowsys side (``apex.intention.updated`` → INSIGHT note; ADR-045).
+
+Key ADR touchpoints ratified during Phase 2:
+
+- ADR-011a  MCP token audience/scope contract exercised by four tool routes.
+- ADR-027   Plugin MCP servers (``HasMCPServer`` optional Protocol).
+- ADR-036   Gnosis is the single embedding authority (``test_no_direct_embedding_model_import``).
+- ADR-044   Test taxonomy (unit / contract / integration / cybernetic / chaos).
+- ADR-045   LMS loop event schema (Knowsys terminal step).
