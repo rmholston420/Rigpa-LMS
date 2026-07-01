@@ -263,10 +263,22 @@ class LiveEmbeddingService:
         if not text.strip():
             return []
         colbert = self._load_colbert_model()
-        # ColBERT's ``docFromText`` returns a torch tensor of shape (tokens, 128).
-        tensors, _mask = colbert.docFromText([text], keep_dims="return_mask")
-        # Take the first (only) document; convert to python list-of-list-of-float.
-        rows = tensors[0].tolist()
+        # ColBERT ``Checkpoint.docFromText`` accepts ``keep_dims`` in
+        # ``[True, False, "flatten"]`` (see colbert/modeling/checkpoint.py).
+        # We want per-token 128-dim rows for a single document with padding
+        # already stripped, which is exactly the ``keep_dims=False`` branch:
+        # it returns a list of per-doc tensors of shape (n_real_tokens, 128).
+        # ``bsize`` is required (any positive int) to hit the batched path
+        # that assembles the returned_text tuple; ``bsize=1`` is fine for the
+        # single-document case.
+        result = colbert.docFromText([text], bsize=1, keep_dims=False)
+        # With ``return_tokens=False`` (default) the return shape is
+        # ``(list_of_doc_tensors,)`` — a length-1 tuple.
+        doc_tensors = result[0] if isinstance(result, tuple) else result
+        # First (only) document — shape (n_tokens, 128) on the model's
+        # device. Move to CPU + list.
+        first = doc_tensors[0]
+        rows = first.detach().cpu().tolist()
         # Sanity check dimension.
         for row in rows:
             if len(row) != COLBERT_TOKEN_DIM:
