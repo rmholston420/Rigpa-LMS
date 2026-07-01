@@ -1,4 +1,4 @@
-.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait gen-sdk frontend-install frontend-typecheck frontend-test frontend-build frontend-verify-chunk frontend-check
+.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 test-phase-2 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait gen-sdk frontend-install frontend-typecheck frontend-test frontend-build frontend-verify-chunk frontend-check
 
 # RUNTIME detection: prefer podman, fall back to docker. CI sets RUNTIME=docker.
 RUNTIME ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
@@ -78,6 +78,15 @@ test-neurolink:
 # any, should be invoked separately via their plugin make targets.
 test-phase-1:
 	cd backend && uv run pytest -q -m "phase1" --tb=short
+
+# test-phase-2: Phase 2 (Knowsys plugin) DoD aggregate.
+# Runs the full knowsys plugin test suite (unit, contract, integration,
+# cybernetic, chaos per Phase 02 spec §7) plus the MCP server and LMS-loop
+# suites. Path-based (not marker-based) because Knowsys tests do not carry
+# a ``@pytest.mark.phase2`` marker — the plugin's own test tree IS the
+# Phase 2 acceptance surface.
+test-phase-2:
+	uv run --project . python -m pytest plugins/knowsys/tests/ -q --tb=short
 
 lint:
 	uv run ruff check .
