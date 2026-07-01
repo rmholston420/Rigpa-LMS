@@ -1,0 +1,121 @@
+"""Pydantic schemas produced by Gnosis research pipeline stages.
+
+Slice 4.3 defines :class:`ResearchScope`, the frozen output of the SCOPE
+stage. It carries the refined query, 2–6 sub-questions, epistemic + time
+budgets, domain tags, and a canonical ``scope_hash`` derived from the
+other fields.
+
+The ``scope_hash`` is computed by hashing a canonical JSON serialisation
+of the model excluding the hash itself. Two identical inputs to SCOPE
+therefore produce identical hashes — a property tested end-to-end in
+``tests/stages/test_scope.py``.
+
+Later slices append sibling schemas (``SearchResult``, ``Synthesis``,
+``Critique``, etc.) as their stages land.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+__all__ = ["DEFAULT_EPISTEMIC_BUDGET", "DEFAULT_TIME_BUDGET_SECONDS", "ResearchScope"]
+
+
+#: Default LLM-call cap for a research thread. Advisory in Slice 4.3;
+#: enforced by the APEX Intention-budget aggregator in Slice 4.11+.
+DEFAULT_EPISTEMIC_BUDGET: int = 8
+
+#: Default wall-clock cap (seconds) for a research thread. Advisory in
+#: Slice 4.3; enforced by the graph timeout wrapper in Slice 4.8+.
+DEFAULT_TIME_BUDGET_SECONDS: int = 120
+
+
+class ResearchScope(BaseModel):
+    """Frozen output of the SCOPE stage.
+
+    Consumed by downstream stages (SEARCH reads ``sub_questions``,
+    SYNTHESIZE reads ``refined_query`` + ``domain_tags``) and pinned to
+    the research thread via ``scope_hash`` (stored in ``research_stages``
+    and echoed in every ``gnosis.research.stage_complete`` envelope for
+    the thread).
+
+    Attributes:
+        refined_query: The cleaned, unambiguous restatement of
+            ``raw_query`` produced by the SCOPE prompt.
+        sub_questions: 2–6 focused sub-questions that partition the
+            problem. SEARCH allocates a query budget per entry.
+        epistemic_budget: Cap on LLM calls the thread may make. Slice
+            4.3 treats this as advisory; APEX enforcement lands in Slice
+            4.11 (see :data:`DEFAULT_EPISTEMIC_BUDGET`). TODO(slice-4.11).
+        time_budget_seconds: Wall-clock cap for the thread. Advisory in
+            Slice 4.3; graph-level timeout lands in Slice 4.8.
+            TODO(slice-4.8).
+        domain_tags: Non-empty list of short topical tags (e.g.
+            ``["dzogchen", "phenomenology"]``). Consumers can filter
+            candidate documents by tag overlap.
+        scope_hash: Canonical ``sha256`` of the other fields. Computed
+            in :py:meth:`_finalize_hash` — callers should not set it
+            manually.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    refined_query: str = Field(min_length=1, max_length=2000)
+    sub_questions: list[str] = Field(min_length=2, max_length=6)
+    epistemic_budget: int = Field(
+        default=DEFAULT_EPISTEMIC_BUDGET,
+        ge=1,
+        le=32,
+        description=(
+            "Cap on LLM calls for the thread. Advisory in Slice 4.3; "
+            "enforcement lands in Slice 4.11 with APEX Intention budgets."
+        ),
+    )
+    time_budget_seconds: int = Field(
+        default=DEFAULT_TIME_BUDGET_SECONDS,
+        ge=1,
+        le=600,
+    )
+    domain_tags: list[str] = Field(min_length=1, max_length=16)
+    scope_hash: str = Field(
+        default="",
+        description=(
+            "sha256 hex of the other fields. Computed in the "
+            "after-validator; do not set manually."
+        ),
+    )
+
+    # ------------------------------------------------------------------
+    # canonical hash
+    # ------------------------------------------------------------------
+
+    @model_validator(mode="after")
+    def _finalize_hash(self) -> Self:
+        """Compute ``scope_hash`` from the frozen non-hash fields.
+
+        Uses a stable JSON serialisation (``sort_keys=True``) so byte-
+        identical inputs produce byte-identical digests. Runs **once**
+        at construction because ``model_config.frozen=True``.
+
+        Callers who leave ``scope_hash=""`` get the computed value. If a
+        caller passes a non-empty ``scope_hash`` that does not match the
+        computed digest, we overwrite it — this keeps the hash a pure
+        derived field with a single source of truth. Deserialisation
+        round-trips are handled because pydantic re-runs the validator
+        on the round-tripped model and lands on the same digest.
+        """
+        payload = self.model_dump(exclude={"scope_hash"})
+        digest = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+
+        # frozen=True → use object.__setattr__ to install the derived hash.
+        # This is the pydantic-v2 idiom for computed fields on a frozen model
+        # when the value is data-dependent (a plain @computed_field wouldn't
+        # serialise via model_dump the way we need for the outbox event).
+        object.__setattr__(self, "scope_hash", digest)
+        return self

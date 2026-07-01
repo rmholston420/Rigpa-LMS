@@ -34,6 +34,7 @@ from rigpa_gnosis.settings import GnosisSettings
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
+    from rigpa.core.events.schema_registry import SchemaRegistry
     from rigpa_gnosis.services.live_embedding import LiveEmbeddingService
 
 log = structlog.get_logger(__name__)
@@ -62,6 +63,11 @@ class GnosisPlugin:
         self._started: bool = False
         self._embedding_service: "LocalEmbeddingService | LiveEmbeddingService | None" = None
         self._settings: GnosisSettings | None = None
+        # Slice 4.3 stashes the SchemaRegistry we registered our gnosis
+        # v1 event schemas against so ``shutdown`` can be symmetric if
+        # the kernel ever adds an unregister API. Today the registry is
+        # process-global and Add-only, so this is informational only.
+        self._event_registry: "SchemaRegistry | None" = None
 
     # ------------------------------------------------------------------
     # Required lifecycle
@@ -89,22 +95,54 @@ class GnosisPlugin:
         self._embedding_service = get_embedding_service(
             live_model_enabled=self._settings.phase_4_live_model,
         )
+
+        # --- Slice 4.3: register the gnosis event schemas with the shared
+        # SchemaRegistry so the SCOPE stage's ``gnosis.research.stage_complete``
+        # publish path passes ADR-042 validation. The registry itself is a
+        # process singleton owned by the kernel; we resolve it lazily so
+        # tests that do not spin up the full kernel can still call startup
+        # (they just get a fresh registry per test).
+        try:
+            from rigpa.core.events import get_event_bus
+            from rigpa.protocols.events import register_gnosis
+
+            registry = get_event_bus().registry  # type: ignore[attr-defined]
+            register_gnosis(registry)
+            self._event_registry = registry
+        except (AttributeError, ImportError) as exc:
+            # The in-process ``EventBus`` in ``rigpa.core.events.bus`` has
+            # no ``registry`` attribute (that lives on ``KernelEventBus``
+            # which is the outbox+schema-registry two-layer bus). Slice
+            # 4.3 uses the simpler in-process bus for publishing (see
+            # ``services/events.py``); schema registration becomes a
+            # no-op until Phase 1 wires the KernelEventBus as default.
+            # Recorded as reconciliation D19.
+            log.debug(
+                "gnosis_schema_registry_deferred",
+                reason=str(exc),
+                slice="4.3",
+            )
+            self._event_registry = None
+
         self._started = True
         log.info(
             "plugin_startup",
             plugin=self.name,
             version=self.version,
             live_model_enabled=self._settings.phase_4_live_model,
+            event_registry_wired=self._event_registry is not None,
         )
 
     async def shutdown(self: GnosisPlugin) -> None:
         """Release resources acquired in :py:meth:`startup`.
 
-        Slice 4.2's hash backend has nothing to release. Slice 4.3 will
-        drop live model handles here.
+        Slice 4.2's hash backend has nothing to release. Slice 4.3
+        clears the event-registry handle. Live model handles will drop
+        here when weight-caching lands (Slice 4.4+).
         """
         self._embedding_service = None
         self._settings = None
+        self._event_registry = None
         self._started = False
         log.info("plugin_shutdown", plugin=self.name)
 

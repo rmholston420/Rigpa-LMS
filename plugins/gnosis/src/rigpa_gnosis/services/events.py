@@ -1,0 +1,71 @@
+"""Gnosis event constants and publisher shims (mirrors Knowsys pattern).
+
+The kernel provides a shared in-process
+:class:`~rigpa.core.events.EventBus` via
+:func:`~rigpa.core.events.get_event_bus`. This module:
+
+* Centralises Gnosis event topic names so tests import a constant.
+* Provides a typed publish shim wrapping the untyped
+  ``EventBus.publish(topic, payload)`` API.
+* Keeps payload construction aligned with the ADR-042 schemas registered
+  in ``rigpa.protocols.events.gnosis.v1``.
+
+Slice 4.3 wires ``gnosis.research.stage_complete`` (used by every stage
+of the Gnosis research pipeline, starting with SCOPE).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Literal
+
+from rigpa.core.events import get_event_bus
+from rigpa.protocols.events.gnosis.v1 import StageCompletePayload
+
+__all__ = [
+    "STAGE_COMPLETE_TOPIC",
+    "StageCompletePayload",
+    "publish_stage_complete",
+]
+
+
+#: ``gnosis.research.stage_complete`` — Phase 4 Gnosis research pipeline.
+#: Every stage of ``SCOPE → SEARCH → SYNTHESIZE → VALIDATE → CRITIQUE →
+#: DELIVER`` publishes exactly one envelope with this topic on successful
+#: completion (see ``phase-04-gnosis-plugin.md`` §4).
+STAGE_COMPLETE_TOPIC: str = "gnosis.research.stage_complete"
+
+
+async def publish_stage_complete(
+    *,
+    thread_id: str,
+    scope_hash: str,
+    stage: Literal["SCOPE", "SEARCH", "SYNTHESIZE", "VALIDATE", "CRITIQUE", "DELIVER"],
+    status: Literal["COMPLETE", "ERROR"] = "COMPLETE",
+) -> StageCompletePayload:
+    """Publish :data:`STAGE_COMPLETE_TOPIC` for one pipeline stage.
+
+    Returns the constructed payload so callers can log or assert against
+    it (tests do; production code usually discards). ``emitted_at`` is
+    stamped at publish time (UTC, tz-aware) so ``payload_version`` is
+    the only knob a Slice-4.3 caller must decide — and Slice 4.3 pins it
+    to 1 (the default).
+
+    Args:
+        thread_id: The ``research_threads.thread_id`` for this pipeline
+            invocation.
+        scope_hash: Frozen ``sha256`` of the ``ResearchScope`` produced
+            by SCOPE.
+        stage: Which pipeline stage completed (frozen to six values).
+        status: ``COMPLETE`` (default) or ``ERROR``.
+    """
+    payload = StageCompletePayload(
+        thread_id=thread_id,
+        scope_hash=scope_hash,
+        stage=stage,
+        status=status,
+        emitted_at=datetime.now(timezone.utc),
+    )
+    bus = get_event_bus()
+    await bus.publish(STAGE_COMPLETE_TOPIC, payload.model_dump(mode="json"))
+    return payload

@@ -90,6 +90,21 @@ python_version = "3.13"
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["backend/tests", "plugins/neurolink/tests"]
+# Slice 4.3 · fix repo-root pytest invocation.
+# Several plugin test modules import their local mocks via
+# ``from tests.mocks.<x> import <Y>``. Historically that resolved because
+# each plugin ran pytest with its own directory as CWD (per-plugin
+# ``pyproject.toml`` + ``testpaths=["tests"]``), which put the plugin
+# root on ``sys.path``. When pytest is invoked from the repo root — as
+# in the Slice 4.3 verification block — the plugin roots are not on
+# ``sys.path``, so the imports fail.  Add each plugin root here so
+# ``tests`` resolves as a namespace package across all plugins.
+pythonpath = [
+    ".",
+    "plugins/gnosis",
+    "plugins/knowsys",
+    "plugins/neurolink",
+]
 markers = [
     "phase1: Phase 1 (kernel cleanup + substrate) acceptance tests — run via `make test-phase-1`.",
 ]
