@@ -23,9 +23,14 @@ class NoteIngestJob(Base):
 
     __tablename__ = "notes_ingest_jobs"
 
+    # Python-side ``default=uuid.uuid4`` ensures every new row has a PK
+    # populated before flush without a DB round-trip. The Postgres
+    # ``server_default`` is retained so hand-authored INSERTs still get a
+    # UUID (e.g. ``psql`` / migrations replaying legacy data).
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         primary_key=True,
+        default=uuid.uuid4,
         server_default=text("gen_random_uuid()"),
     )
     # Nullable until ingest succeeds and a ``Note`` row is written.

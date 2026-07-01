@@ -1,0 +1,20 @@
+# Alembic versions/ hygiene guard (Phase 2 Slice 2.4).
+#
+# Rationale: on 2026-06-30 a stray ``scaffold_a00001_initial.py`` file
+# (copied by hand from the scaffold plugin during Slice 2.1 bootstrap)
+# survived into a local checkout, causing ``alembic upgrade head`` to
+# fail with "Multiple head revisions" because Alembic discovered two
+# unrelated migration graphs sharing the same versions/ directory.
+#
+# Rule: only ``knowsys_*.py`` migration modules (and their bytecode)
+# belong here. Anything else is either a scaffolding leftover or a
+# cross-plugin copy-paste accident. Make such files visible via
+# ``git status`` so they get cleaned up before they reach a live DB.
+
+# Ignore everything by default...
+*
+# ...then re-allow only files that belong.
+!.gitignore
+!.gitkeep
+!knowsys_*.py
+!__init__.py
