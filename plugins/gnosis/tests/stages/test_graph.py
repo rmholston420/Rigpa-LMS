@@ -13,8 +13,11 @@ Assertions (spec §4.H graph wiring + §4.G checkpoint expectation):
    stages (verified by tracking a call counter on the mocked nodes).
 5. ``make_checkpointer(None)`` returns a ``MemorySaver``; ``make_checkpointer(path)``
    returns a persisted saver rooted at ``path``.
-6. Missing ``synthesis`` on state entering DELIVER raises
-   ``DeliverNodeError`` (Slice 4.8 stub contract).
+6. Missing prerequisite state (any of ``scope`` / ``synthesis`` /
+   ``validation`` / ``critique``) on state entering DELIVER raises
+   ``DeliverNodeError``. Slice 4.9 broadens the Slice 4.8 stub check
+   (which only verified ``synthesis``) to cover the full prerequisite
+   set the DELIVER report-builder needs.
 
 Every test uses monkeypatched node functions rather than the real
 ``run_*`` shims — the goal is graph-plumbing coverage, not stage
@@ -327,30 +330,38 @@ def test_make_checkpointer_sqlite_when_path_given(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Assertion 6 — DELIVER stub contract
+# Assertion 6 — DELIVER prerequisite guard (Slice 4.9)
 # ---------------------------------------------------------------------------
+#
+# Slice 4.8 shipped a stub that only checked ``synthesis``. Slice 4.9
+# assembles a full ``ResearchReport`` and therefore needs ``scope``,
+# ``validation``, and ``critique`` as well. The graph-runner
+# ``test_end_to_end_run_reaches_deliver`` above uses mocked stubs and
+# is not affected — this test asserts the guard on the real
+# ``run_deliver`` shim directly.
 
 
 @pytest.mark.asyncio
-async def test_deliver_stub_raises_when_synthesis_missing() -> None:
+async def test_deliver_raises_when_synthesis_missing() -> None:
     state = GnosisState(
         thread_id=uuid.uuid4(),
         raw_query="does the pipeline reach deliver without synthesis?",
+        scope=_mk_scope(),
     )
     with pytest.raises(DeliverNodeError):
         await run_deliver(state, publish_event=False)
 
 
 @pytest.mark.asyncio
-async def test_deliver_stub_marks_current_stage_deliver() -> None:
+async def test_deliver_raises_when_scope_missing() -> None:
     tid = uuid.uuid4()
     state = GnosisState(
         thread_id=tid,
-        raw_query="minimal happy path",
+        raw_query="missing scope",
         synthesis=_mk_synthesis(tid),
     )
-    delta = await run_deliver(state, publish_event=False)
-    assert delta == {"current_stage": "DELIVER"}
+    with pytest.raises(DeliverNodeError):
+        await run_deliver(state, publish_event=False)
 
 
 # ---------------------------------------------------------------------------

@@ -22,15 +22,23 @@ from typing import Literal
 from rigpa.core.events import get_event_bus
 from rigpa.protocols.events.gnosis.v1 import (
     ConfidenceDeltaPayload,
+    EmbeddingReadyPayload,
+    ResearchStartedPayload,
     StageCompletePayload,
 )
 
 __all__ = [
     "CONFIDENCE_DELTA_TOPIC",
-    "ConfidenceDeltaPayload",
+    "EMBEDDING_READY_TOPIC",
+    "RESEARCH_STARTED_TOPIC",
     "STAGE_COMPLETE_TOPIC",
+    "ConfidenceDeltaPayload",
+    "EmbeddingReadyPayload",
+    "ResearchStartedPayload",
     "StageCompletePayload",
     "publish_confidence_delta",
+    "publish_embedding_ready",
+    "publish_research_started",
     "publish_stage_complete",
 ]
 
@@ -47,6 +55,22 @@ STAGE_COMPLETE_TOPIC: str = "gnosis.research.stage_complete"
 #: ``stage_complete`` because S3-Governance / APEX Intention consumers
 #: only care about confidence changes, not per-stage envelopes.
 CONFIDENCE_DELTA_TOPIC: str = "gnosis.confidence.delta"
+
+#: ``gnosis.research.started`` — Phase 4 pipeline thread-open envelope.
+#: Slice 4.9 registers the schema (see
+#: ``rigpa.protocols.events.gnosis.v1.research_started``) and emits
+#: the envelope from the DELIVER stage — spec §4.H line 405 makes
+#: DELIVER the authoritative emitter so ``started`` and the final
+#: ``stage_complete`` book-end the thread in one write path.
+RESEARCH_STARTED_TOPIC: str = "gnosis.research.started"
+
+#: ``gnosis.embedding.ready`` — Phase 4 knowledge-indexed envelope.
+#: Slice 4.9 registers the schema; Slice 4.10 lands the Qdrant upsert
+#: and starts emitting the envelope from DELIVER's ``finally`` block
+#: after the upsert is confirmed (spec §4.H line 427). Until then,
+#: :func:`publish_embedding_ready` exists so downstream integration
+#: tests can subscribe against a stable topic.
+EMBEDDING_READY_TOPIC: str = "gnosis.embedding.ready"
 
 
 async def publish_stage_complete(
@@ -134,4 +158,75 @@ async def publish_confidence_delta(
     )
     bus = get_event_bus()
     await bus.publish(CONFIDENCE_DELTA_TOPIC, payload.model_dump(mode="json"))
+    return payload
+
+
+async def publish_research_started(
+    *,
+    thread_id: str,
+    raw_query: str,
+    user_id: str = "",
+) -> ResearchStartedPayload:
+    """Publish :data:`RESEARCH_STARTED_TOPIC` — a new research thread opened.
+
+    Slice 4.9 emits this exactly once per thread, from the DELIVER
+    node (spec §4.H line 405 — DELIVER is the authoritative emitter
+    so ``started`` and the final ``stage_complete`` book-end the
+    thread in one write path).
+
+    Args:
+        thread_id: The ``research_threads.thread_id`` for the thread.
+        raw_query: The user's natural-language question, verbatim.
+        user_id: Opaque per-user id from the calling context. Empty
+            string when the pipeline runs without a user (batch
+            backfills, tests).
+
+    Returns:
+        The constructed :class:`ResearchStartedPayload` for tests to
+        assert against.
+    """
+    payload = ResearchStartedPayload(
+        thread_id=thread_id,
+        raw_query=raw_query,
+        user_id=user_id,
+        emitted_at=datetime.now(timezone.utc),
+    )
+    bus = get_event_bus()
+    await bus.publish(RESEARCH_STARTED_TOPIC, payload.model_dump(mode="json"))
+    return payload
+
+
+async def publish_embedding_ready(
+    *,
+    thread_id: str,
+    claim_count: int,
+    collection_name: str,
+    model_id: str,
+) -> EmbeddingReadyPayload:
+    """Publish :data:`EMBEDDING_READY_TOPIC` — new claim vectors are searchable.
+
+    Slice 4.9 registers the schema and provides this shim so the
+    Slice 4.10 Qdrant integration can subscribe against a stable
+    topic. Until Slice 4.10 lands the upsert, DELIVER does *not*
+    call this shim (spec §4.H line 427 requires the event be emitted
+    only after the Qdrant upsert is confirmed).
+
+    Args:
+        thread_id: The ``research_threads.thread_id`` for the thread.
+        claim_count: How many claim embeddings were upserted. Zero-claim
+            reports still emit with ``claim_count=0``.
+        collection_name: Qdrant collection the embeddings were written
+            to.
+        model_id: Embedding model identifier used (consumers must
+            re-embed with the same model to compare cosines).
+    """
+    payload = EmbeddingReadyPayload(
+        thread_id=thread_id,
+        claim_count=claim_count,
+        collection_name=collection_name,
+        model_id=model_id,
+        emitted_at=datetime.now(timezone.utc),
+    )
+    bus = get_event_bus()
+    await bus.publish(EMBEDDING_READY_TOPIC, payload.model_dump(mode="json"))
     return payload

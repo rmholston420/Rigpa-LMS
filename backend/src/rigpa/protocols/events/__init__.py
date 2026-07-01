@@ -15,19 +15,27 @@ from rigpa.protocols.events.apex.v1 import (
     ResourceDepletedPayload,
 )
 from rigpa.protocols.events.constitution.v1 import ConstitutionAmendedPayload
-from rigpa.protocols.events.gnosis.v1 import StageCompletePayload
+from rigpa.protocols.events.gnosis.v1 import (
+    ConfidenceDeltaPayload,
+    EmbeddingReadyPayload,
+    ResearchStartedPayload,
+    StageCompletePayload,
+)
 from rigpa.protocols.events.kernel.v1 import KernelBootPayload, KernelDegradedPayload
 from rigpa.protocols.events.meditation.v1 import MeditationStateChangedPayload
 
 __all__ = [
     "BOOTSTRAP_SCHEMAS",
     "GNOSIS_SCHEMAS",
+    "ConfidenceDeltaPayload",
     "ConstitutionAmendedPayload",
+    "EmbeddingReadyPayload",
     "IntentionApprovedPayload",
     "IntentionProposedPayload",
     "KernelBootPayload",
     "KernelDegradedPayload",
     "MeditationStateChangedPayload",
+    "ResearchStartedPayload",
     "ResourceDepletedPayload",
     "StageCompletePayload",
     "register_bootstrap",
@@ -54,10 +62,15 @@ def register_bootstrap(registry: SchemaRegistry) -> None:
 
 
 #: Gnosis domain event schemas registered from Phase 4 onward. Slice 4.3
-#: adds ``gnosis.research.stage_complete``; later Phase-4 slices append
-#: additional gnosis events here.
+#: adds ``gnosis.research.stage_complete``; Slice 4.6 adds
+#: ``gnosis.confidence.delta`` (registered here in Slice 4.9 alongside
+#: the two new envelopes to consolidate the mapping); Slice 4.9 adds
+#: ``gnosis.research.started`` and ``gnosis.embedding.ready``.
 GNOSIS_SCHEMAS: dict[str, type] = {
     "gnosis.research.stage_complete": StageCompletePayload,
+    "gnosis.confidence.delta": ConfidenceDeltaPayload,
+    "gnosis.research.started": ResearchStartedPayload,
+    "gnosis.embedding.ready": EmbeddingReadyPayload,
 }
 
 

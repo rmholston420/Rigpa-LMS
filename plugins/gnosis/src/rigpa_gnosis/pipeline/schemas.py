@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime
 from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -35,6 +36,8 @@ __all__ = [
     "CritiqueRecommendation",
     "CritiqueReport",
     "PlanOutput",
+    "ReportSection",
+    "ResearchReport",
     "ResearchScope",
     "SearchResult",
     "SubTask",
@@ -458,3 +461,72 @@ class CritiqueReport(BaseModel):
     critique_notes: list[CritiqueNote] = Field(default_factory=list)
     humility_caveat: str | None = Field(default=None, max_length=2000)
     post_critique_gate_passed: bool
+
+
+# ---------------------------------------------------------------------------
+# DELIVER stage — Slice 4.9 (phase-04-gnosis-plugin.md §4.H)
+# ---------------------------------------------------------------------------
+
+
+class ReportSection(BaseModel):
+    """One section of a :class:`ResearchReport` (Slice 4.9).
+
+    The DELIVER stage groups validated claims into sections keyed by
+    ``ResearchScope.sub_questions`` (one section per sub-question) so
+    consumers can render the report question-by-question. ``prose``
+    is a short human-readable paragraph assembled from the section's
+    claim texts; ``claims`` carries the same :class:`Claim` instances
+    (with :class:`~rigpa.protocols.provenance.ProvenanceRecord`
+    attached) so downstream renderers can build inline ``[N]``
+    citation markers.
+
+    Slice 4.9 uses a deterministic pure-Python assembly path — no LLM
+    call — because §4.H acceptance criterion #1 only requires
+    "non-empty sections", not a polished narrative. A future slice
+    (or Slice 4.M) can port the ``uia-research-agent`` report_writer
+    prompt without changing this schema.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    heading: str = Field(min_length=1, max_length=300)
+    prose: str = Field(default="", max_length=4000)
+    claims: list[Claim] = Field(default_factory=list)
+
+
+class ResearchReport(BaseModel):
+    """Final DELIVER-stage output for one research thread (Slice 4.9).
+
+    ``ResearchReport`` is the API response body returned to the HTTP
+    caller and the payload persisted to ``research_stages`` (stage=
+    ``DELIVER``). It carries the full audit trail: the frozen scope,
+    every validated claim with its
+    :class:`~rigpa.protocols.provenance.ProvenanceRecord`, the
+    validation report (so consumers can inspect which claims were
+    demoted by the 5%-gate), and the critique report (so consumers can
+    see which claims the adversarial reviewer flagged).
+
+    ``knowsys_note_id`` is ``None`` in Slice 4.9 — the Knowsys MCP
+    write-back lands with Slice 4.10 (debt D29). Consumers must treat
+    ``None`` as "write-back not yet attempted"; Slice 4.10 will
+    additionally distinguish ``None`` = "attempted, failed non-fatally"
+    per spec §4.H "risk" note (the write-back must be non-fatal).
+
+    Slice 4.9 aligns ``thread_id`` with :class:`SynthesisOutput.\
+thread_id` (str, not ``uuid.UUID``) to keep the pipeline state internally
+    consistent — the spec's ``uuid.UUID`` typing was aspirational when
+    Slice 4.3 chose 64-char strings for the checkpointer key.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    thread_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=500)
+    executive_summary: str = Field(default="", max_length=4000)
+    sections: list[ReportSection] = Field(default_factory=list)
+    claims: list[Claim] = Field(default_factory=list)
+    critique_report: CritiqueReport
+    validation_report: ValidationReport
+    scope: ResearchScope
+    knowsys_note_id: str | None = Field(default=None, max_length=64)
+    completed_at: datetime
