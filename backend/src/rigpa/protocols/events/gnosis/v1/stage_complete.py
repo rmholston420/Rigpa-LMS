@@ -53,6 +53,14 @@ class StageCompletePayload(BaseModel):
         emitted_at: Wall-clock timestamp (UTC, tz-aware) recorded at
             envelope creation. Not the same as ``EventEnvelope.occurred_at``
             because Slice 4.4+ may replay stages from durable state.
+        result_count: Optional per-stage cardinality — SEARCH sets this
+            to the number of :class:`SearchResult` rows produced after
+            dedup + ranking (Slice 4.4 §4.D acceptance criterion #5).
+            Stages with no natural cardinality leave it ``None``.
+            Adding the field with a ``None`` default preserves
+            payload_version=1 compatibility — pre-Slice-4.4 consumers
+            simply ignore it (``extra="forbid"`` guards emitters, not
+            consumers).
         payload_version: ADR-042 payload schema version. Slice 4.3 pins
             ``1``; bump on breaking payload changes.
     """
@@ -69,4 +77,5 @@ class StageCompletePayload(BaseModel):
     stage: _STAGE
     status: _STATUS = "COMPLETE"
     emitted_at: datetime
+    result_count: int | None = Field(default=None, ge=0)
     payload_version: int = Field(default=1, ge=1)

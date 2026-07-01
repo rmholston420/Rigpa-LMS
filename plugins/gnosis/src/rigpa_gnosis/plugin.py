@@ -124,6 +124,15 @@ class GnosisPlugin:
             )
             self._event_registry = None
 
+        # --- Slice 4.4: subscribe to knowsys.note.created so the Gnosis
+        # memory vector store can be populated as Knowsys writes notes
+        # (phase-04 §4.D acceptance criterion #3). The handler is a
+        # logger-only stub until Slice 4.5 wires the Knowsys MCP
+        # get_note + embed-and-upsert flow.
+        from rigpa_gnosis.subscribers import subscribe_note_created
+
+        subscribe_note_created()
+
         self._started = True
         log.info(
             "plugin_startup",
@@ -131,15 +140,29 @@ class GnosisPlugin:
             version=self.version,
             live_model_enabled=self._settings.phase_4_live_model,
             event_registry_wired=self._event_registry is not None,
+            subscribers=["knowsys.note.created"],
         )
 
     async def shutdown(self: GnosisPlugin) -> None:
         """Release resources acquired in :py:meth:`startup`.
 
         Slice 4.2's hash backend has nothing to release. Slice 4.3
-        clears the event-registry handle. Live model handles will drop
-        here when weight-caching lands (Slice 4.4+).
+        clears the event-registry handle. Slice 4.4 also unsubscribes
+        the ``knowsys.note.created`` handler so a plugin restart does
+        not double-deliver events to it. Live model handles will drop
+        here when weight-caching lands (Slice 4.5+).
         """
+        try:
+            from rigpa.core.events import get_event_bus
+            from rigpa_gnosis.subscribers.knowsys import (
+                NOTE_CREATED_TOPIC,
+                handle_note_created,
+            )
+
+            get_event_bus().unsubscribe(NOTE_CREATED_TOPIC, handle_note_created)
+        except Exception as exc:  # noqa: BLE001 — shutdown must not raise
+            log.debug("gnosis_unsubscribe_note_created_failed", error=str(exc))
+
         self._embedding_service = None
         self._settings = None
         self._event_registry = None

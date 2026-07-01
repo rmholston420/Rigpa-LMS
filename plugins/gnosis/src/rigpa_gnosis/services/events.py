@@ -42,6 +42,7 @@ async def publish_stage_complete(
     scope_hash: str,
     stage: Literal["SCOPE", "SEARCH", "SYNTHESIZE", "VALIDATE", "CRITIQUE", "DELIVER"],
     status: Literal["COMPLETE", "ERROR"] = "COMPLETE",
+    result_count: int | None = None,
 ) -> StageCompletePayload:
     """Publish :data:`STAGE_COMPLETE_TOPIC` for one pipeline stage.
 
@@ -58,6 +59,10 @@ async def publish_stage_complete(
             by SCOPE.
         stage: Which pipeline stage completed (frozen to six values).
         status: ``COMPLETE`` (default) or ``ERROR``.
+        result_count: Optional per-stage cardinality. SEARCH populates
+            this with the number of :class:`SearchResult` rows produced
+            after dedup + ranking (Slice 4.4 §4.D acceptance criterion
+            #5). Stages with no natural cardinality leave it ``None``.
     """
     payload = StageCompletePayload(
         thread_id=thread_id,
@@ -65,6 +70,7 @@ async def publish_stage_complete(
         stage=stage,
         status=status,
         emitted_at=datetime.now(timezone.utc),
+        result_count=result_count,
     )
     bus = get_event_bus()
     await bus.publish(STAGE_COMPLETE_TOPIC, payload.model_dump(mode="json"))
