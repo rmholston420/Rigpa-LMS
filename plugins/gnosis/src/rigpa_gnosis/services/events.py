@@ -20,11 +20,17 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from rigpa.core.events import get_event_bus
-from rigpa.protocols.events.gnosis.v1 import StageCompletePayload
+from rigpa.protocols.events.gnosis.v1 import (
+    ConfidenceDeltaPayload,
+    StageCompletePayload,
+)
 
 __all__ = [
+    "CONFIDENCE_DELTA_TOPIC",
+    "ConfidenceDeltaPayload",
     "STAGE_COMPLETE_TOPIC",
     "StageCompletePayload",
+    "publish_confidence_delta",
     "publish_stage_complete",
 ]
 
@@ -34,6 +40,13 @@ __all__ = [
 #: DELIVER`` publishes exactly one envelope with this topic on successful
 #: completion (see ``phase-04-gnosis-plugin.md`` §4).
 STAGE_COMPLETE_TOPIC: str = "gnosis.research.stage_complete"
+
+#: ``gnosis.confidence.delta`` — VALIDATE-stage 5%-gate signal (Slice 4.6).
+#: Emitted whenever the confidence gate flips (fails), and reserved for
+#: post-CRITIQUE re-evaluation in later slices. Distinct topic from
+#: ``stage_complete`` because S3-Governance / APEX Intention consumers
+#: only care about confidence changes, not per-stage envelopes.
+CONFIDENCE_DELTA_TOPIC: str = "gnosis.confidence.delta"
 
 
 async def publish_stage_complete(
@@ -74,4 +87,51 @@ async def publish_stage_complete(
     )
     bus = get_event_bus()
     await bus.publish(STAGE_COMPLETE_TOPIC, payload.model_dump(mode="json"))
+    return payload
+
+
+async def publish_confidence_delta(
+    *,
+    thread_id: str,
+    scope_hash: str,
+    delta: float,
+    rejection_fraction: float,
+    gate_passed: bool,
+    failure_mode: str = "",
+) -> ConfidenceDeltaPayload:
+    """Publish :data:`CONFIDENCE_DELTA_TOPIC` for the VALIDATE stage.
+
+    Slice 4.6 emits exactly one envelope per VALIDATE invocation: on
+    gate failure ``delta < 0`` and ``failure_mode="confidence_gate_triggered"``;
+    on gate success we still emit (with ``delta == 0``) so S3-Governance
+    can see the successful VALIDATE pass without polling. Later slices
+    (4.7 CRITIQUE re-evaluation, 4.10 Forge veto) reuse this shim with
+    their own ``failure_mode`` tags.
+
+    Args:
+        thread_id: The ``research_threads.thread_id`` for this pipeline
+            invocation.
+        scope_hash: Frozen ``sha256`` of the ``ResearchScope``.
+        delta: Signed confidence delta in ``[-1.0, 1.0]``.
+        rejection_fraction: ``failed_claims / total_claims`` at this
+            call.
+        gate_passed: Whether the 5% rejection gate passed.
+        failure_mode: Short frozen tag identifying the trigger (empty
+            string on success).
+
+    Returns:
+        The constructed :class:`ConfidenceDeltaPayload` for callers to
+        assert against in tests.
+    """
+    payload = ConfidenceDeltaPayload(
+        thread_id=thread_id,
+        scope_hash=scope_hash,
+        delta=delta,
+        rejection_fraction=rejection_fraction,
+        gate_passed=gate_passed,
+        failure_mode=failure_mode,
+        emitted_at=datetime.now(timezone.utc),
+    )
+    bus = get_event_bus()
+    await bus.publish(CONFIDENCE_DELTA_TOPIC, payload.model_dump(mode="json"))
     return payload

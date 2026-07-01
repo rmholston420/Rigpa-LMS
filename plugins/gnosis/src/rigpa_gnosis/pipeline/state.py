@@ -55,6 +55,7 @@ from rigpa_gnosis.pipeline.schemas import (
     SearchResult,
     SubTask,
     SynthesisOutput,
+    ValidationReport,
 )
 
 __all__ = ["GnosisState", "new_initial_state", "union_sets"]
@@ -100,6 +101,17 @@ class GnosisState(TypedDict, total=False):
     #: The full structured synthesis. ``None``/absent until SYNTHESIZE
     #: completes. Consumed by VALIDATE (Slice 4.6) and DELIVER (Slice 4.8).
     synthesis: "SynthesisOutput"
+
+    # --- VALIDATE stage output (Slice 4.6) -------------------------------
+    #: Aggregate confidence-gate outcome. Absent until VALIDATE runs.
+    #: Consumed by CRITIQUE (Slice 4.7) and DELIVER (Slice 4.8).
+    validation: "ValidationReport"
+
+    #: Short frozen tag identifying why the pipeline halted (Slice 4.6
+    #: emits ``"confidence_gate_triggered"``). Empty / absent on the
+    #: happy path. The graph runner (Slice 4.8) reads this to decide
+    #: whether to halt before CRITIQUE.
+    failure_mode: str
 
     # --- control flow ----------------------------------------------------
     current_stage: str
