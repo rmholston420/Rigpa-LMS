@@ -124,8 +124,11 @@ add lazy model-loader wiring gated by `PHASE_4_LIVE_MODEL=1`.
 Opt-in flow on a workstation with model download bandwidth:
 
 ```
-# 1. Install live extras (fastembed + colbert-ai)
-uv sync --project . --extra live
+# 1. Install live extras + keep dev tooling (pytest lives in backend's
+#    [dependency-groups] dev; a bare `uv sync --extra live` will strip
+#    the dev group and remove pytest from the venv — Colossus quirk
+#    already recorded in reconciliation D-notes).
+uv sync --all-packages --group dev --extra live
 
 # 2. Run the gated live-backend test suite
 PHASE_4_LIVE_MODEL=1 uv run --project . python -m pytest plugins/gnosis/tests/ -q
@@ -150,7 +153,7 @@ cd plugins/gnosis && uv run pytest -x
 Live backends (opt-in):
 
 ```
-uv sync --project . --extra live
+uv sync --all-packages --group dev --extra live
 PHASE_4_LIVE_MODEL=1 uv run --project . python -m pytest plugins/gnosis/tests/ -q
 ```
 
