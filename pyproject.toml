@@ -52,6 +52,11 @@ ignore = ["E501", "D100", "D101", "D102", "D103", "D104", "D105", "D107", "ANN40
 "backend/src/rigpa/dependencies.py" = ["S", "ANN", "D"]
 "backend/src/rigpa/__init__.py"    = ["D"]
 "plugins/neurolink/*"              = ["S", "ANN", "D"]
+# Knowsys ORM models: SQLAlchemy 2.0 requires `Mapped[uuid.UUID]` / `Mapped[datetime]`
+# annotations to be resolvable at runtime (introspects annotations even when
+# `from __future__ import annotations` is active). TC003 would push these imports
+# into a TYPE_CHECKING block and break mapper setup at import time.
+"plugins/knowsys/src/rigpa_knowsys/models/*" = ["TC003"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "pep257"
