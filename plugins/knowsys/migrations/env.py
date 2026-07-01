@@ -11,6 +11,12 @@ Slice 2.3 wiring:
 4. This env.py does NOT import other plugins' models. ADR-007 forbids
    cross-plugin FKs, so the target metadata is intentionally scoped to
    Knowsys via the shared Base populated by ``register_models()``.
+5. Knowsys owns its own Alembic version table — ``alembic_version_knowsys`` —
+   so the plugin migration chain does not collide with the backend kernel
+   chain (which uses the default ``alembic_version`` table) when both run
+   against the same database. Without this, the second migration to run
+   would either observe the wrong head or overwrite the other chain's
+   bookkeeping row.
 """
 
 from __future__ import annotations
@@ -44,6 +50,11 @@ if _runtime_url:
     config.set_main_option("sqlalchemy.url", _runtime_url)
 
 
+# Namespaced version table so the Knowsys migration chain doesn't collide
+# with the backend kernel chain when both run against the same database.
+_VERSION_TABLE = "alembic_version_knowsys"
+
+
 def run_migrations_offline() -> None:
     """Emit SQL to stdout without a live DB connection."""
     url = config.get_main_option("sqlalchemy.url")
@@ -52,6 +63,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        version_table=_VERSION_TABLE,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -65,7 +77,11 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            version_table=_VERSION_TABLE,
+        )
         with context.begin_transaction():
             context.run_migrations()
 

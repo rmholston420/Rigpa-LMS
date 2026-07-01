@@ -40,7 +40,7 @@ import logging
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-from sqlalchemy.exc import DatabaseError
+from sqlalchemy.exc import DBAPIError
 
 from alembic import op
 
@@ -54,14 +54,38 @@ log = logging.getLogger("alembic.kernel_bootstrap")
 
 
 def _try_execute(sql: str, label: str) -> None:
-    """Execute DDL; log a warning instead of raising on dialects/images that
-    do not support the statement (e.g. SQLite test DBs, vanilla Postgres
-    without TimescaleDB or pgvector pre-installed).
+    """Execute DDL inside a SAVEPOINT; log a warning on failure and continue.
+
+    Postgres wraps a failed statement's transaction in an aborted state,
+    so a bare try/except would let the caller ``rollback()`` clean up
+    but discard the entire migration. A ``SAVEPOINT`` scoped around the
+    risky DDL means a failure only rolls back the SAVEPOINT and the
+    outer alembic transaction stays healthy.
+
+    Catches :class:`sqlalchemy.exc.DBAPIError` — the *parent* of
+    ``DatabaseError``. The asyncpg + psycopg drivers surface Postgres
+    ``FeatureNotSupportedError`` (SQLSTATE 0A000) wrapped in a plain
+    ``DBAPIError`` rather than ``DatabaseError``; the previous narrower
+    ``except DatabaseError`` clause silently let the failure escape and
+    aborted the whole upgrade on any Postgres image missing TimescaleDB
+    (confirmed against ``pgvector/pgvector:pg16``). Non-DBAPI exceptions
+    are re-raised so genuine programming errors don't get swallowed.
     """
     bind = op.get_bind()
+    if bind.dialect.name != "postgresql":
+        # SQLite / other dialects: no savepoint dance, just try + swallow.
+        try:
+            bind.execute(sa.text(sql))
+        except DBAPIError as exc:  # pragma: no cover — environment dependent
+            log.warning("kernel_bootstrap: %s skipped: %s", label, exc)
+        return
+
+    savepoint = bind.begin_nested()
     try:
         bind.execute(sa.text(sql))
-    except DatabaseError as exc:  # pragma: no cover — environment dependent
+        savepoint.commit()
+    except DBAPIError as exc:  # pragma: no cover — environment dependent
+        savepoint.rollback()
         log.warning("kernel_bootstrap: %s skipped: %s", label, exc)
 
 
