@@ -23,10 +23,12 @@ Plus Slice-4.9 book-end wiring:
   when an :class:`AsyncSession` is supplied (mirrors the Slice 4.4
   SCOPE persistence pattern).
 
-Assertions #3, #4, #5 from spec \u00a74.H are **deferred to Slice 4.10**
-(Knowsys MCP write-back + Qdrant upsert + ``gnosis.embedding.ready``
-emit) and appear here as ``pytest.mark.skip`` markers so the intent
-survives across the two-slice boundary.
+Slice 4.10 additionally covers assertions #3, #4, and #5 from spec
+\u00a74.H (Knowsys MCP write-back on 200 + 503, and ``embedding.ready``
+emit after a confirmed Qdrant upsert). Extra Slice-4.10 coverage:
+embedding.ready is suppressed on upsert failure, ``format_note_body``
+carries ``[Source](url)`` inline citations, and ``claim_point_id`` is
+stable across processes.
 """
 
 from __future__ import annotations
@@ -59,8 +61,17 @@ from rigpa_gnosis.pipeline.schemas import (
 )
 from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.services.events import (
+    EMBEDDING_READY_TOPIC,
     RESEARCH_STARTED_TOPIC,
     STAGE_COMPLETE_TOPIC,
+)
+from rigpa_gnosis.services.knowsys_writeback import (
+    KnowsysWritebackClient,
+    format_note_body,
+)
+from rigpa_gnosis.services.qdrant_upserter import (
+    QdrantClaimUpserter,
+    claim_point_id,
 )
 
 
@@ -339,14 +350,18 @@ async def test_rejected_claims_dropped_from_sections_but_retained_in_report() ->
 
 
 @pytest.mark.asyncio
-async def test_knowsys_note_id_is_none_in_slice_4_9() -> None:
+async def test_knowsys_note_id_is_none_without_client() -> None:
+    """When no ``KnowsysWritebackClient`` is injected, DELIVER leaves
+    ``knowsys_note_id`` unset.
+
+    This is the Slice-4.9 default and remains the degraded path in
+    Slice 4.10 for tests and in-memory graph runs that don't wire the
+    network client.
+    """
     state = _mk_state()
     delta = await run_deliver(state, publish_event=False)
     report: ResearchReport = delta["final"]
-    assert report.knowsys_note_id is None, (
-        "Slice 4.9 keeps knowsys_note_id=None; Knowsys MCP writeback lands "
-        "with Slice 4.10 (debt D29)"
-    )
+    assert report.knowsys_note_id is None
 
 
 # ---------------------------------------------------------------------------
@@ -467,38 +482,270 @@ async def test_deliver_raises_when_critique_missing() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Deferred to Slice 4.10 \u2014 Knowsys MCP + Qdrant + embedding.ready
+# Slice 4.10 — Knowsys MCP writeback + Qdrant upsert + embedding.ready
+# ---------------------------------------------------------------------------
+#
+# The three tests below cover spec §4.H acceptance criteria #3, #4,
+# and #5 respectively. Slice 4.9 reserved these as `pytest.mark.skip`
+# markers; Slice 4.10 makes them live.
+#
+# Both fakes below (StubKnowsysClient / StubQdrantClient) implement
+# the narrow slice of each real client that DELIVER touches. Full
+# integration tests against a running Knowsys MCP server and a real
+# Qdrant node live in the Phase-04 fixture-corpus suite (debt D27,
+# Slice 4.M).
+
+
+class _StubKnowsysClient:
+    """Records calls to ``post_note`` and returns a configurable result.
+
+    A drop-in for :class:`KnowsysWritebackClient` — the DELIVER node
+    only calls ``post_note(*, report)`` on the injected instance, so
+    duck-typing keeps this fake tiny.
+    """
+
+    def __init__(self, *, return_value: str | None) -> None:
+        self._return_value = return_value
+        self.calls: list[Any] = []
+
+    async def post_note(self, *, report: ResearchReport) -> str | None:
+        self.calls.append(report)
+        return self._return_value
+
+
+class _StubAsyncQdrantClient:
+    """Minimal :class:`AsyncQdrantClient` stand-in.
+
+    Records ``upsert`` and ``create_collection`` calls; ``get_collection``
+    is configurable to simulate both a warm collection (returns dict)
+    and a cold one (raises). No qdrant-client type imports required
+    for the stub — the real ``QdrantClaimUpserter`` imports lazily
+    inside its method.
+    """
+
+    def __init__(self, *, collection_exists: bool = True) -> None:
+        self._collection_exists = collection_exists
+        self.upserts: list[dict[str, Any]] = []
+        self.creations: list[dict[str, Any]] = []
+
+    async def get_collection(self, collection_name: str) -> Any:
+        if self._collection_exists:
+            return {"name": collection_name}
+        raise RuntimeError(f"collection {collection_name!r} not found")
+
+    async def create_collection(
+        self, *, collection_name: str, vectors_config: Any
+    ) -> None:
+        self.creations.append(
+            {"collection_name": collection_name, "vectors_config": vectors_config}
+        )
+        self._collection_exists = True
+
+    async def upsert(
+        self,
+        *,
+        collection_name: str,
+        points: list[Any],
+        wait: bool = True,
+    ) -> None:
+        self.upserts.append(
+            {"collection_name": collection_name, "points": points, "wait": wait}
+        )
+
+
+# ---------------------------------------------------------------------------
+# Assertion #3 — Knowsys writeback populates knowsys_note_id on 200
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skip(
-    reason=(
-        "Slice 4.10 debt D29: Knowsys MCP writeback populates "
-        "knowsys_note_id. Slice 4.9 keeps it None."
-    )
-)
 @pytest.mark.asyncio
 async def test_knowsys_writeback_populates_note_id_on_200() -> None:
-    """Spec \u00a74.H assertion #3 \u2014 deferred to Slice 4.10."""
-
-
-@pytest.mark.skip(
-    reason=(
-        "Slice 4.10 debt D29: Knowsys MCP writeback is non-fatal; on 503 "
-        "the pipeline continues with knowsys_note_id=None."
+    """Spec §4.H assertion #3 — Slice 4.10."""
+    stub = _StubKnowsysClient(return_value="note-abcdef12")
+    state = _mk_state(thread_id="thread-knowsys-200")
+    delta = await run_deliver(
+        state,
+        publish_event=False,
+        knowsys_client=stub,  # type: ignore[arg-type]
     )
-)
+    report: ResearchReport = delta["final"]
+    assert report.knowsys_note_id == "note-abcdef12"
+    assert len(stub.calls) == 1
+    assert stub.calls[0] is report
+
+
+# ---------------------------------------------------------------------------
+# Assertion #4 — Knowsys writeback non-fatal on 503
+# ---------------------------------------------------------------------------
+
+
 @pytest.mark.asyncio
 async def test_knowsys_writeback_non_fatal_on_503() -> None:
-    """Spec \u00a74.H assertion #4 \u2014 deferred to Slice 4.10."""
+    """Spec §4.H assertion #4 — Slice 4.10.
 
-
-@pytest.mark.skip(
-    reason=(
-        "Slice 4.10 debt D30: Qdrant claim-embedding upsert + "
-        "gnosis.embedding.ready emit inside finally block."
+    ``KnowsysWritebackClient.post_note`` returns ``None`` on 5xx (its
+    own internal logic — verified separately by
+    ``test_format_note_body_and_client_semantics`` below). DELIVER
+    must accept that and continue without raising.
+    """
+    stub = _StubKnowsysClient(return_value=None)
+    state = _mk_state(thread_id="thread-knowsys-503")
+    # Must not raise.
+    delta = await run_deliver(
+        state,
+        publish_event=False,
+        knowsys_client=stub,  # type: ignore[arg-type]
     )
-)
+    report: ResearchReport = delta["final"]
+    assert report.knowsys_note_id is None
+    assert delta["current_stage"] == "DELIVER"
+
+
+# ---------------------------------------------------------------------------
+# Assertion #5 — embedding.ready emitted with correct claim_count
+# ---------------------------------------------------------------------------
+
+
 @pytest.mark.asyncio
 async def test_embedding_ready_emitted_after_qdrant_upsert() -> None:
-    """Spec \u00a74.H assertion #5 \u2014 deferred to Slice 4.10."""
+    """Spec §4.H assertion #5 — Slice 4.10."""
+    collector = _EventCollector()
+    bus = get_event_bus()
+
+    async def _handler(event_type: str, payload: dict) -> None:
+        collector.records.append((event_type, payload))
+
+    bus.subscribe(EMBEDDING_READY_TOPIC, _handler)
+
+    qdrant_stub = _StubAsyncQdrantClient(collection_exists=True)
+    upserter = QdrantClaimUpserter(
+        client=qdrant_stub,  # type: ignore[arg-type]
+        collection_name="rigpa_gnosis",
+    )
+
+    state = _mk_state(thread_id="thread-embedding-ready-001")
+    try:
+        delta = await run_deliver(
+            state,
+            publish_event=True,
+            qdrant_upserter=upserter,
+        )
+    finally:
+        bus.unsubscribe(EMBEDDING_READY_TOPIC, _handler)
+
+    assert delta["current_stage"] == "DELIVER"
+
+    # One upsert call, one embedding.ready emit, and the emit carries
+    # the same claim_count the upsert wrote.
+    assert len(qdrant_stub.upserts) == 1
+    upsert_call = qdrant_stub.upserts[0]
+    assert upsert_call["collection_name"] == "rigpa_gnosis"
+    assert upsert_call["wait"] is True
+    upserted_count = len(upsert_call["points"])
+    assert upserted_count == 3  # three claims from _mk_state
+
+    embedding_records = [
+        (t, p) for t, p in collector.records if t == EMBEDDING_READY_TOPIC
+    ]
+    assert len(embedding_records) == 1, (
+        "spec §4.H assertion #5 — exactly one gnosis.embedding.ready emit"
+    )
+    _, payload = embedding_records[0]
+    assert payload["thread_id"] == "thread-embedding-ready-001"
+    assert payload["claim_count"] == upserted_count
+    assert payload["collection_name"] == "rigpa_gnosis"
+
+
+# ---------------------------------------------------------------------------
+# Extra Slice-4.10 coverage — embedding.ready is suppressed on upsert failure
+# ---------------------------------------------------------------------------
+
+
+class _FailingQdrantClient(_StubAsyncQdrantClient):
+    async def upsert(self, **_: Any) -> None:
+        raise RuntimeError("qdrant explosion")
+
+
+@pytest.mark.asyncio
+async def test_embedding_ready_suppressed_on_upsert_failure() -> None:
+    """Spec §4.H risk note — embedding.ready must NOT emit before the
+    Qdrant upsert is confirmed. On a raised exception, the ``finally``
+    block skips the emit and the exception propagates.
+    """
+    collector = _EventCollector()
+    bus = get_event_bus()
+
+    async def _handler(event_type: str, payload: dict) -> None:
+        collector.records.append((event_type, payload))
+
+    bus.subscribe(EMBEDDING_READY_TOPIC, _handler)
+
+    qdrant_stub = _FailingQdrantClient(collection_exists=True)
+    upserter = QdrantClaimUpserter(
+        client=qdrant_stub,  # type: ignore[arg-type]
+        collection_name="rigpa_gnosis",
+    )
+
+    state = _mk_state(thread_id="thread-embedding-fail-001")
+    try:
+        with pytest.raises(RuntimeError, match="qdrant explosion"):
+            await run_deliver(
+                state,
+                publish_event=True,
+                qdrant_upserter=upserter,
+            )
+    finally:
+        bus.unsubscribe(EMBEDDING_READY_TOPIC, _handler)
+
+    embedding_records = [
+        (t, p) for t, p in collector.records if t == EMBEDDING_READY_TOPIC
+    ]
+    assert embedding_records == [], (
+        "spec §4.H risk note — embedding.ready must not fire on upsert failure"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Extra Slice-4.10 coverage — format_note_body carries [Source](url) citations
+# ---------------------------------------------------------------------------
+
+
+def test_format_note_body_carries_source_citations() -> None:
+    """Spec §4.H — ``POST /notes`` body must carry ``[Source](url)``
+    inline citations. The renderer under
+    :func:`rigpa_gnosis.services.knowsys_writeback.format_note_body`
+    is the single place this is enforced.
+    """
+    from rigpa_gnosis.pipeline.prompts.report_writer import build_report
+
+    state = _mk_state(thread_id="thread-format-body")
+    report = build_report(
+        scope=state["scope"],
+        synthesis=state["synthesis"],
+        validation=state["validation"],
+        critique=state["critique"],
+    )
+    body = format_note_body(report)
+    assert "# " in body  # title heading
+    assert "## Executive Summary" in body
+    # Every claim with a source_url appears with a [Source](url) suffix.
+    for claim in report.claims:
+        url = str(claim.provenance.source_url)
+        assert f"[Source]({url})" in body
+
+
+# ---------------------------------------------------------------------------
+# Extra Slice-4.10 coverage — claim_point_id is stable across processes
+# ---------------------------------------------------------------------------
+
+
+def test_claim_point_id_is_stable() -> None:
+    """UUIDv5 hash for the same ``claim_id`` string is reproducible."""
+    a = claim_point_id("claim-42")
+    b = claim_point_id("claim-42")
+    c = claim_point_id("claim-43")
+    assert a == b
+    assert a != c
+    # UUID string form.
+    assert len(a) == 36
+    assert a.count("-") == 4

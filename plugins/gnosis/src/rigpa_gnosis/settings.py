@@ -94,6 +94,50 @@ class GnosisSettings(BaseSettings):
         le=1.0,
     )
 
+    knowsys_writeback_url: str = Field(
+        default="http://localhost:8011/notes",
+        description=(
+            "Knowsys MCP notes endpoint (spec §4.H, ADR-027). DELIVER "
+            "posts a note here on every successful research thread "
+            "completion. Non-fatal on network failure or 5xx — the "
+            "pipeline continues with ``knowsys_note_id=None`` and logs "
+            "``knowsys_writeback_failed=True``. Env var: "
+            "``RIGPA_PLUGIN_GNOSIS_KNOWSYS_WRITEBACK_URL``."
+        ),
+    )
+
+    knowsys_writeback_timeout_seconds: float = Field(
+        default=5.0,
+        description=(
+            "HTTP timeout for the Knowsys write-back call. Kept short "
+            "because the call is non-fatal — blocking the caller for "
+            "more than a few seconds on a degraded Knowsys defeats the "
+            "purpose of the non-fatal path."
+        ),
+        gt=0.0,
+    )
+
+    qdrant_url: str = Field(
+        default="http://127.0.0.1:6333",
+        description=(
+            "Qdrant URL used by the DELIVER claim-embedding upsert ("
+            "Slice 4.10). Defaults to the kernel default so single-node "
+            "development just works; production overrides via env."
+        ),
+    )
+
+    qdrant_collection_name: str = Field(
+        default="rigpa_gnosis",
+        description=(
+            "Qdrant collection that holds DELIVER-stage claim embeddings "
+            "(spec §4.H seam note). Slice 4.10 upserts one point per "
+            "claim keyed by ``claim_id``. Downstream Magi/Forge consumers "
+            "read from this collection."
+        ),
+        min_length=1,
+        max_length=64,
+    )
+
     checkpoint_db_path: Path | None = Field(
         default=None,
         description=(
