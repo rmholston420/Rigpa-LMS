@@ -84,7 +84,15 @@ def _is_postgres() -> bool:
 def upgrade() -> None:
     """Create the Knowsys schema from an empty database."""
     # --- Postgres extensions ---------------------------------------------
+    # ``pgcrypto`` provides ``gen_random_uuid()`` on Postgres < 13. On PG >= 13
+    # the function ships in ``pg_catalog`` so the CREATE EXTENSION is a no-op,
+    # but we install it defensively so this migration works across supported
+    # versions without operator intervention.
     if _is_postgres():
+        _try_execute(
+            "CREATE EXTENSION IF NOT EXISTS pgcrypto;",
+            "CREATE EXTENSION pgcrypto",
+        )
         _try_execute(
             "CREATE EXTENSION IF NOT EXISTS vector;",
             "CREATE EXTENSION vector",
