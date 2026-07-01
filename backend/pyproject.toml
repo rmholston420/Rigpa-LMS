@@ -12,6 +12,10 @@ dependencies = [
     "python-multipart>=0.0.9",
     "sqlalchemy[asyncio]>=2.0.30",
     "asyncpg>=0.29.0",
+    # Sync Postgres driver required by Alembic's default sync engine
+    # (env.py uses ``engine_from_config`` + ``postgresql+psycopg://`` URLs).
+    # asyncpg above covers the runtime async path; psycopg covers migrations.
+    "psycopg[binary]>=3.1.18",
     "aiosqlite>=0.20.0",
     "alembic>=1.13.0",
     "python-jose[cryptography]>=3.3.0",
