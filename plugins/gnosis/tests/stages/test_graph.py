@@ -37,7 +37,40 @@ from rigpa_gnosis.pipeline.graph import (
     make_checkpointer,
 )
 from rigpa_gnosis.pipeline.nodes.deliver import DeliverNodeError, run_deliver
+from rigpa_gnosis.pipeline.schemas import ResearchScope, SynthesisOutput
 from rigpa_gnosis.pipeline.state import GnosisState
+
+# ---------------------------------------------------------------------------
+# Small Pydantic factories
+# ---------------------------------------------------------------------------
+#
+# LangGraph checkpoint serialisation goes through ormsgpack, which
+# refuses arbitrary Python objects but happily serialises Pydantic
+# ``BaseModel`` instances (via LangGraph's ``JsonPlusSerializer``).
+# Prior versions of this test used bare marker classes and tripped
+# ``TypeError: Type is not msgpack serializable`` inside the memory
+# checkpointer. We now use the real schemas with minimal valid data.
+
+
+def _mk_scope() -> ResearchScope:
+    return ResearchScope(
+        refined_query="minimal scope for graph-runner tests",
+        sub_questions=["q1", "q2"],
+        domain_tags=["test"],
+    )
+
+
+def _mk_synthesis(thread_id: uuid.UUID) -> SynthesisOutput:
+    # SynthesisOutput requires a non-empty synthesis_hash and validates
+    # citation_index against citation_list. An empty ``claims`` list
+    # sidesteps the index check entirely.
+    return SynthesisOutput(
+        thread_id=str(thread_id),
+        synthesis_prose="stub prose",
+        claims=[],
+        citation_list=[],
+        synthesis_hash="0" * 64,
+    )
 
 # ---------------------------------------------------------------------------
 # Fixtures & fakes
@@ -71,7 +104,7 @@ def mocked_deps(
 
     async def _fake_scope(state: GnosisState, **_: Any) -> dict[str, Any]:
         call_log.append("scope")
-        return {"current_stage": "SCOPE", "scope": _StubScope()}
+        return {"current_stage": "SCOPE", "scope": _mk_scope()}
 
     async def _fake_search(state: GnosisState, **_: Any) -> dict[str, Any]:
         call_log.append("search")
@@ -81,7 +114,11 @@ def mocked_deps(
         state: GnosisState, **_: Any
     ) -> dict[str, Any]:
         call_log.append("synthesize")
-        return {"current_stage": "SYNTHESIZE", "synthesis": _StubSynthesis()}
+        thread_id = state.get("thread_id") or uuid.uuid4()
+        return {
+            "current_stage": "SYNTHESIZE",
+            "synthesis": _mk_synthesis(thread_id),
+        }
 
     async def _fake_validate(
         state: GnosisState, **_: Any
@@ -111,16 +148,7 @@ def mocked_deps(
     return PipelineDependencies(publish_events=False)
 
 
-class _StubScope:
-    """Minimal scope stand-in; identity comparison is enough for tests."""
 
-    pass
-
-
-class _StubSynthesis:
-    """Minimal synthesis stand-in with the fields DELIVER stub reads."""
-
-    claims: list[Any] = []
 
 
 # ---------------------------------------------------------------------------
@@ -232,9 +260,10 @@ async def test_resume_skips_completed_stages(
         calls.append(name)
         delta: dict[str, Any] = {"current_stage": name.upper()}
         if name == "scope":
-            delta["scope"] = _StubScope()
+            delta["scope"] = _mk_scope()
         elif name == "synthesize":
-            delta["synthesis"] = _StubSynthesis()
+            thread_id = state.get("thread_id") or uuid.uuid4()
+            delta["synthesis"] = _mk_synthesis(thread_id)
         return delta
 
     # ``STAGE_NODE_NAMES`` uses the ``stage_`` prefix; the run_* shims
@@ -314,10 +343,11 @@ async def test_deliver_stub_raises_when_synthesis_missing() -> None:
 
 @pytest.mark.asyncio
 async def test_deliver_stub_marks_current_stage_deliver() -> None:
+    tid = uuid.uuid4()
     state = GnosisState(
-        thread_id=uuid.uuid4(),
+        thread_id=tid,
         raw_query="minimal happy path",
-        synthesis=_StubSynthesis(),  # type: ignore[typeddict-item]
+        synthesis=_mk_synthesis(tid),
     )
     delta = await run_deliver(state, publish_event=False)
     assert delta == {"current_stage": "DELIVER"}
