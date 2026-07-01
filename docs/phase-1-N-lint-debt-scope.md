@@ -57,7 +57,16 @@ methods. One-liner each.
 
 BrainFlow stub is Phase-1 filler; keep behavior identical.
 
-### 4. `bandit` argv-too-long
+### 4. Re-arm CI hard-fail on ruff + mypy
+
+`phase/1-M` set `continue-on-error: true` on the `Ruff lint check` and
+`Mypy type check` steps in `.github/workflows/ci.yml` so the CI merge gate
+was not held hostage by the pre-existing debt catalogued above. When this
+branch's Definition of Done is met, remove `continue-on-error: true` from
+both steps so regressions get caught. Also update the accompanying comment
+block to reflect that the debt has been paid.
+
+### 5. `bandit` argv-too-long
 
 Root cause: the local `bandit` hook is being handed the full list of
 changed files as CLI args instead of using `pass_filenames: false` (or
@@ -75,7 +84,7 @@ using its own recursive `-r` walk). Fix in `.pre-commit-config.yaml`:
 
 ## Suggested commit shape
 
-Aim for ≤ 7 commits so `git bisect` stays useful:
+Aim for ≤ 8 commits so `git bisect` stays useful:
 
 1. `phase/1-N-A: bandit config — pass_filenames: false`
 2. `phase/1-N-B: neurolink TCH + SIM cleanup`
@@ -83,15 +92,18 @@ Aim for ≤ 7 commits so `git bisect` stays useful:
 4. `phase/1-N-D: core/resilience decorators — ParamSpec + Callable types`
 5. `phase/1-N-E: core/auth + core/health type annotations`
 6. `phase/1-N-F: core/{config,security,database,secrets,valkey,kuzu,redis,llm} type annotations`
-7. `phase/1-N-G: verify pre-commit run --all-files + mypy --strict green`
+7. `phase/1-N-G: ruff-format + black autofix backlog (stash@{0} on Colossus)`
+8. `phase/1-N-H: re-arm CI (drop continue-on-error on ruff + mypy) + verify green`
 
 ## What this branch does NOT do
 
 - Does **not** modify plugin runtime behavior.
 - Does **not** touch `plugins/scaffold/` (already clean on `phase/1-M`).
 - Does **not** add new dependencies.
-- Does **not** relax any lint / mypy strictness — the goal is to make the
-  existing strictness pass, not to loosen it.
+- Does **not** relax any lint / mypy strictness at the tool level — the goal
+  is to make the existing strictness pass, not to loosen it. (`phase/1-M`
+  did temporarily wrap the CI steps in `continue-on-error: true`; this
+  branch removes that as its final commit — see item 4 above.)
 
 ## Non-goals for Phase 2 blocking
 
