@@ -60,7 +60,10 @@ echo "[gen-ts-sdk] output dir:  ${SDK_DIR}"
 # ---------------------------------------------------------------------------
 INPROC_OK=1
 echo "[gen-ts-sdk] dumping openapi.json in-process via TestClient(app)…"
-if ! uv run --project "${REPO_ROOT}/backend" python - "$TMP_SCHEMA" <<'PY'
+# Run from the uv-workspace root so plugin packages (rigpa-knowsys, etc.)
+# resolve alongside rigpa. Using --project backend/ only syncs the backend
+# member and misses plugins on a clean CI checkout.
+if ! uv run --project "${REPO_ROOT}" python - "$TMP_SCHEMA" <<'PY'
 import json
 import os
 import sys
@@ -104,7 +107,7 @@ PY
     echo "[gen-ts-sdk] starting uvicorn on 127.0.0.1:${PORT}…"
     (
         cd "${REPO_ROOT}"
-        uv run --project backend uvicorn rigpa.main:app \
+        uv run --project "${REPO_ROOT}" uvicorn rigpa.main:app \
             --host 127.0.0.1 --port "${PORT}" --log-level warning &
         echo $! > "${REPO_ROOT}/.gen-ts-sdk.pid"
     )

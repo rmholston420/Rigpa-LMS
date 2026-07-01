@@ -142,8 +142,11 @@ jobs:
       - name: Set up Python ${{ env.PYTHON_VERSION }}
         run: uv python install ${{ env.PYTHON_VERSION }}
 
-      - name: Install backend dependencies
-        working-directory: backend
+      - name: Install workspace dependencies
+        # Sync at repo root so plugin packages (rigpa-knowsys, etc.) resolve
+        # alongside rigpa. Syncing only backend/ misses plugins on a clean
+        # CI checkout and the in-process openapi dump produces a plugin-free
+        # schema, causing spurious drift.
         run: uv sync --dev
 
       - name: Set up Node ${{ env.NODE_VERSION }}
