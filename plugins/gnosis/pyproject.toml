@@ -24,9 +24,15 @@ dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
 # on and LiveEmbeddingService is selected. Base and dev installs never touch
 # these packages, so sandbox CI stays offline and small. Version pins mirror
 # Rigpa-LMS-Integration-Plan.md §19.4.
+# ``colbert-ai`` imports ``torch`` at package-load time (see
+# colbert/utils/utils.py), so torch has to ship in the same extra even
+# though we never invoke it directly. Broad range is intentional — CPU
+# and CUDA wheels alike satisfy the marker; GPU boxes typically
+# pre-install a CUDA-specific wheel outside the extra.
 live = [
     "fastembed>=0.3,<0.4",
     "colbert-ai>=0.2,<0.3",
+    "torch>=2.4,<3.0",
 ]
 
 # Kernel plugin loader discovers Gnosis through this entry point (ADR-001).

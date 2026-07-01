@@ -46,6 +46,13 @@ Cross-references
 - The tripwire test ``test_constants_match_protocol`` (Slice 4.2) also
   guards the constants used here — they're imported from
   ``local_embedding`` to keep drift impossible.
+- Logical vs. concrete model ids: the Knowsys Protocol frozen surface
+  publishes short *logical* identifiers (``bge-base-en-v1.5``,
+  ``colbert-v2``). fastembed and colbert-ai want the *concrete*
+  Hugging Face repo id (``BAAI/bge-base-en-v1.5``,
+  ``colbert-ir/colbertv2.0``). This module owns the mapping table
+  (``_LOGICAL_TO_CONCRETE_*``) so the Protocol contract stays clean
+  and the tripwire test keeps passing.
 """
 
 from __future__ import annotations
@@ -62,6 +69,35 @@ from rigpa_gnosis.services.local_embedding import (
 )
 
 log = structlog.get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Logical → concrete model-id mapping
+# ---------------------------------------------------------------------------
+#
+# The Knowsys Protocol frozen surface (PR #11, ADR-036) publishes short
+# *logical* model identifiers (``bge-base-en-v1.5``, ``colbert-v2``) that
+# describe *what* embedding is expected, not *which* library or checkpoint
+# provides it. The Live backend has to translate those logical ids to the
+# concrete Hugging Face repo paths that ``fastembed`` and ``colbert-ai``
+# actually accept.
+#
+# Keeping the tables *here* (not in ``local_embedding``) means:
+#   1. The tripwire test ``test_constants_match_protocol`` continues to see
+#      the exact logical strings from the Protocol module — no drift.
+#   2. Swapping fastembed for another dense provider (or moving to a
+#      different ColBERT checkpoint) is a one-line edit in this table,
+#      not a Protocol change.
+#
+# Any logical id not present in the table falls through to identity mapping
+# in ``_load_*`` — useful for tests that pass the concrete id directly.
+_LOGICAL_TO_CONCRETE_DENSE: dict[str, str] = {
+    "bge-base-en-v1.5": "BAAI/bge-base-en-v1.5",
+}
+
+_LOGICAL_TO_CONCRETE_COLBERT: dict[str, str] = {
+    "colbert-v2": "colbert-ir/colbertv2.0",
+}
 
 
 class LiveEmbeddingService:
@@ -111,38 +147,59 @@ class LiveEmbeddingService:
         """Return a cached fastembed ``TextEmbedding`` instance.
 
         Import is deliberately local — ``fastembed`` lives under the
-        ``live`` extra and is missing from base installs.
+        ``live`` extra and is missing from base installs. The logical
+        id (``bge-base-en-v1.5``) is mapped to the concrete Hugging
+        Face repo id (``BAAI/bge-base-en-v1.5``) that fastembed's
+        supported-models table registers.
         """
         if self._dense_model is None:
+            concrete = _LOGICAL_TO_CONCRETE_DENSE.get(
+                self.dense_model_id, self.dense_model_id
+            )
             log.info(
                 "gnosis.live_embedding.dense_load_start",
                 model=self.dense_model_id,
+                concrete=concrete,
             )
             from fastembed import TextEmbedding  # local import (see module docstring)
 
-            self._dense_model = TextEmbedding(model_name=self.dense_model_id)
+            self._dense_model = TextEmbedding(model_name=concrete)
             log.info(
                 "gnosis.live_embedding.dense_load_complete",
                 model=self.dense_model_id,
+                concrete=concrete,
             )
         return self._dense_model
 
     def _load_colbert_model(self) -> Any:
-        """Return a cached ColBERT-v2 checkpoint. Local import for the same reason as dense."""
+        """Return a cached ColBERT-v2 checkpoint. Local import for the same reason as dense.
+
+        The logical id (``colbert-v2``) is mapped to the concrete Hugging
+        Face repo id (``colbert-ir/colbertv2.0``) that ``colbert-ai``'s
+        ``Checkpoint`` class expects. ``colbert-ai`` also requires
+        ``torch`` at import time — which is declared in the ``live``
+        extra alongside ``colbert-ai`` itself.
+        """
         if self._colbert_model is None:
+            concrete = _LOGICAL_TO_CONCRETE_COLBERT.get(
+                self.colbert_model_id, self.colbert_model_id
+            )
             log.info(
                 "gnosis.live_embedding.colbert_load_start",
                 model=self.colbert_model_id,
+                concrete=concrete,
             )
-            # Local import — colbert-ai lives under the ``live`` extra.
+            # Local import — colbert-ai lives under the ``live`` extra
+            # and transitively pulls in torch (also in the extra).
             from colbert.modeling.checkpoint import Checkpoint
             from colbert.infra import ColBERTConfig
 
             config = ColBERTConfig(doc_maxlen=180, query_maxlen=32)
-            self._colbert_model = Checkpoint(self.colbert_model_id, colbert_config=config)
+            self._colbert_model = Checkpoint(concrete, colbert_config=config)
             log.info(
                 "gnosis.live_embedding.colbert_load_complete",
                 model=self.colbert_model_id,
+                concrete=concrete,
             )
         return self._colbert_model
 
