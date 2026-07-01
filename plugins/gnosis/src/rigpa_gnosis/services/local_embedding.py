@@ -226,20 +226,11 @@ class LocalEmbeddingService:
 
 
 # ---------------------------------------------------------------------------
-# Factory — used by :class:`GnosisPlugin.startup` and by any consumer
-# that wants a service without having to read settings itself.
+# The public factory ``get_embedding_service`` moved to
+# ``rigpa_gnosis.services.__init__`` in Slice 4.2.1 so it can select
+# between :class:`LocalEmbeddingService` and
+# :class:`~rigpa_gnosis.services.live_embedding.LiveEmbeddingService`.
+# Callers should import ``get_embedding_service`` from
+# ``rigpa_gnosis.services`` (or from the top-level ``rigpa_gnosis``
+# re-export).
 # ---------------------------------------------------------------------------
-
-
-def get_embedding_service(
-    *,
-    live_model_enabled: bool = False,
-) -> LocalEmbeddingService:
-    """Return a fresh :class:`LocalEmbeddingService`.
-
-    Kept as a plain factory (not a singleton) so tests can construct
-    independent instances without needing to reset shared state. The
-    plugin's ``startup`` caches the instance it constructs for use by
-    ``health_check``.
-    """
-    return LocalEmbeddingService(live_model_enabled=live_model_enabled)

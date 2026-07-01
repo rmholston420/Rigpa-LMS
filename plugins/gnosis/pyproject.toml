@@ -19,6 +19,15 @@ dependencies = [
 migrations = ["alembic>=1.13", "sqlalchemy>=2.0"]
 mcp = ["fastapi-mcp>=0.3"]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+# Live embedding backends: real fastembed (BGE-base-en-v1.5) + ColBERT-v2.
+# Only required when PHASE_4_LIVE_MODEL=1 flips GnosisSettings.phase_4_live_model
+# on and LiveEmbeddingService is selected. Base and dev installs never touch
+# these packages, so sandbox CI stays offline and small. Version pins mirror
+# Rigpa-LMS-Integration-Plan.md §19.4.
+live = [
+    "fastembed>=0.3,<0.4",
+    "colbert-ai>=0.2,<0.3",
+]
 
 # Kernel plugin loader discovers Gnosis through this entry point (ADR-001).
 [project.entry-points."rigpa.plugins"]
