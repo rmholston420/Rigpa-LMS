@@ -133,11 +133,13 @@ jobs:
             -f backend/Containerfile \
             .
 
-      - name: Smoke test — verify image starts and /health responds
+      - name: Smoke test — verify image starts and /healthz responds
         run: |
-          # Create minimal .env for smoke test
+          # Create minimal .env for smoke test. The smoke test only validates
+          # process liveness — no external services (DB, Redis) are provisioned,
+          # so we probe /healthz (liveness) rather than /health (readiness).
           cat > /tmp/smoke.env <<'EOF'
-          DATABASE_URL=sqlite+aiosqlite:///tmp/smoke.db
+          DATABASE_URL=sqlite+aiosqlite:////tmp/smoke.db
           SECRET_KEY=smoke-test-secret-key-minimum-32!!
           RIGPA_ENV=test
           RIGPA_PLUGIN_NEUROLINK_ENABLED=false
@@ -151,30 +153,30 @@ jobs:
 
           echo "Container started: $CONTAINER_ID"
 
-          # Wait up to 30 seconds for /health to respond
+          # Wait up to 30 seconds for /healthz to respond with 200
           TIMEOUT=30
           ELAPSED=0
-          until curl -sf http://localhost:18000/health > /dev/null 2>&1; do
+          until curl -sf http://localhost:18000/healthz > /dev/null 2>&1; do
             sleep 1
             ELAPSED=$((ELAPSED + 1))
             if [ $ELAPSED -ge $TIMEOUT ]; then
-              echo "ERROR: /health did not respond within ${TIMEOUT}s"
+              echo "ERROR: /healthz did not respond within ${TIMEOUT}s"
               podman logs "$CONTAINER_ID"
               podman stop "$CONTAINER_ID"
               exit 1
             fi
           done
 
-          echo "Smoke test PASSED: /health responded in ${ELAPSED}s"
+          echo "Smoke test PASSED: /healthz responded in ${ELAPSED}s"
 
-          # Verify response content
-          HEALTH=$(curl -sf http://localhost:18000/health)
-          echo "Health response: $HEALTH"
+          # Verify response body is exactly 'ok' (liveness contract)
+          HEALTHZ=$(curl -sf http://localhost:18000/healthz)
+          echo "Healthz response: $HEALTHZ"
 
-          if echo "$HEALTH" | grep -q '"status"'; then
-            echo "Status field present — OK"
+          if [ "$HEALTHZ" = "ok" ]; then
+            echo "Liveness response 'ok' — OK"
           else
-            echo "ERROR: 'status' field missing from health response"
+            echo "ERROR: unexpected /healthz body: '$HEALTHZ' (expected 'ok')"
             podman stop "$CONTAINER_ID"
             exit 1
           fi
