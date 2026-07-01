@@ -10,6 +10,12 @@ required-version = "==0.11.19"               # pin uv per ADR-045 / user spec
 
 [tool.uv.workspace]
 members = ["backend", "plugins/*"]
+# scaffold is a copy-me template, not a runtime plugin.
+# Excluded so its deps don't resolve into every `uv sync` and its inert
+# package doesn't clutter the workspace graph. Test it standalone from
+# plugins/scaffold/ if needed. (Slice 2.1 copies it to plugins/knowsys/
+# which the glob then picks up automatically.)
+exclude = ["plugins/scaffold"]
 
 [tool.uv.sources]
 rigpa            = { workspace = true }
