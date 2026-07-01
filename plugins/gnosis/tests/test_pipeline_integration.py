@@ -300,9 +300,16 @@ class _StubLogos:
     SCOPE calls ``query_axiom("research.scope_discipline")``; CRITIQUE
     reads a different key but the concrete string is only used for
     prompt interpolation, so a single canned response is safe.
+
+    NB: the real :class:`LOGOSQueryService.query_axiom` is *sync*, not
+    async — an ``async def`` here silently produces a coroutine object
+    that both consumers format straight into the system prompt without
+    awaiting (SCOPE at scope.py:127, CRITIQUE at critique.py:434). This
+    stub matches the sync contract to avoid the resulting
+    ``coroutine was never awaited`` RuntimeWarning.
     """
 
-    async def query_axiom(self, key: str) -> str:
+    def query_axiom(self, key: str) -> str:
         del key
         return "AXIOM: pursue truth with epistemic humility."
 
