@@ -180,6 +180,14 @@ jobs:
         working-directory: frontend
         run: npm test
 
+      - name: Production build (vite build)
+        # Slice 2.8 acceptance: TS compiles clean AND the Knowsys route
+        # bundle is code-split into its own chunk (ADR-010 lazy chunks).
+        run: make frontend-build
+
+      - name: Verify Knowsys chunk is code-split
+        run: make frontend-verify-chunk
+
   # ---------------------------------------------------------------------------
   # Job 3: Build container image and smoke test
   # ---------------------------------------------------------------------------

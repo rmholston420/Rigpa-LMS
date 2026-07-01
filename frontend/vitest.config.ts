@@ -1,21 +1,24 @@
+/// <reference types="node" />
 import { defineConfig } from "vitest/config";
-import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
+import path from "node:path";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-
+// Vitest config for Rigpa-LMS frontend.
+//
+// - jsdom environment for React component tests.
+// - Path aliases mirror tsconfig.json / vite.config.ts.
+// - Global setup file wires @testing-library/jest-dom matchers.
 export default defineConfig({
   test: {
+    environment: "jsdom",
     globals: true,
-    environment: "node",
-    include: ["tests/**/*.test.ts", "tests/**/*.spec.ts"],
-    reporters: ["default"],
-    testTimeout: 10_000,
+    setupFiles: ["./tests/setup.ts"],
+    include: ["tests/**/*.{test,spec}.{ts,tsx}"],
+    css: false,
   },
   resolve: {
     alias: {
-      "@": resolve(__dirname, "src"),
-      "@sdk": resolve(__dirname, "src/sdk"),
+      "@": path.resolve(__dirname, "src"),
+      "@sdk": path.resolve(__dirname, "src/sdk/index.ts"),
     },
   },
 });

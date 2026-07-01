@@ -1,4 +1,4 @@
-.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait gen-sdk frontend-install frontend-typecheck frontend-test frontend-check
+.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait gen-sdk frontend-install frontend-typecheck frontend-test frontend-build frontend-verify-chunk frontend-check
 
 # RUNTIME detection: prefer podman, fall back to docker. CI sets RUNTIME=docker.
 RUNTIME ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
@@ -201,10 +201,31 @@ frontend-typecheck:
 frontend-test:
 	cd frontend && npm test
 
-# frontend-check: full local gate (install + regen + diff + typecheck + tests).
+# frontend-build: production Vite build. Emits dist/assets/. Slice 2.8
+# acceptance requires a separate `plugin-knowsys-*.js` chunk to exist,
+# which proves ADR-010 lazy code-splitting is working end-to-end.
+frontend-build:
+	cd frontend && npm run build
+
+# frontend-verify-chunk: assert the Knowsys plugin chunk exists in the
+# production build output. Run this after `frontend-build`.
+frontend-verify-chunk:
+	@test -d frontend/dist/assets \
+	  || { echo "[frontend-verify-chunk] frontend/dist/assets missing; run frontend-build first."; exit 1; }
+	@if ls frontend/dist/assets/ | grep -q '^plugin-knowsys-.*\.js$$'; then \
+	  echo "[frontend-verify-chunk] OK: knowsys chunk present."; \
+	else \
+	  echo "[frontend-verify-chunk] FAIL: no plugin-knowsys-*.js chunk in frontend/dist/assets/"; \
+	  ls frontend/dist/assets/ || true; \
+	  exit 1; \
+	fi
+
+# frontend-check: full local gate (install + regen + diff + typecheck + tests + build + chunk check).
 # Mirrors what the CI frontend-sdk job runs.
 frontend-check: frontend-install gen-sdk
 	@git diff --exit-code frontend/src/sdk/ \
 	  || { echo "[frontend-check] frontend/src/sdk/ drift; commit the regenerated SDK."; exit 1; }
 	$(MAKE) frontend-typecheck
 	$(MAKE) frontend-test
+	$(MAKE) frontend-build
+	$(MAKE) frontend-verify-chunk
