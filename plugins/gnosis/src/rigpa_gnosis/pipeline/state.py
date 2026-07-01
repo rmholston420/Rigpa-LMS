@@ -49,7 +49,13 @@ import operator
 import uuid
 from typing import Annotated, TypedDict
 
-from rigpa_gnosis.pipeline.schemas import PlanOutput, ResearchScope, SearchResult, SubTask
+from rigpa_gnosis.pipeline.schemas import (
+    PlanOutput,
+    ResearchScope,
+    SearchResult,
+    SubTask,
+    SynthesisOutput,
+)
 
 __all__ = ["GnosisState", "new_initial_state", "union_sets"]
 
@@ -89,6 +95,11 @@ class GnosisState(TypedDict, total=False):
     all_sources: Annotated[list[SearchResult], operator.add]
     failed_urls: Annotated[set[str], union_sets]
     source_degraded: bool
+
+    # --- SYNTHESIZE stage output (Slice 4.5) -----------------------------
+    #: The full structured synthesis. ``None``/absent until SYNTHESIZE
+    #: completes. Consumed by VALIDATE (Slice 4.6) and DELIVER (Slice 4.8).
+    synthesis: "SynthesisOutput"
 
     # --- control flow ----------------------------------------------------
     current_stage: str

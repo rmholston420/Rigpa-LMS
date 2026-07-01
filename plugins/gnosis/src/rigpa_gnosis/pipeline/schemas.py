@@ -22,17 +22,19 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Self
+from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 __all__ = [
     "DEFAULT_EPISTEMIC_BUDGET",
     "DEFAULT_TIME_BUDGET_SECONDS",
+    "Claim",
     "PlanOutput",
     "ResearchScope",
     "SearchResult",
     "SubTask",
+    "SynthesisOutput",
 ]
 
 
@@ -244,3 +246,79 @@ class SearchResult(BaseModel):
     credibility_score: float = Field(default=0.0, ge=0.0, le=1.0)
     retrieved_at: str = Field(default="", description="ISO-8601 UTC")
     raw_embedding: list[float] | None = Field(default=None)
+
+
+class Claim(BaseModel):
+    """One structured factual claim produced by the SYNTHESIZE stage.
+
+    Each claim carries a canonical :class:`~rigpa.protocols.provenance\
+.ProvenanceRecord` copied from the underlying
+    :class:`SearchResult`, plus the pre-computed ``claim_embedding``
+    so the VALIDATE stage (Slice 4.6) can run its cosine gate without a
+    second embed call. ``citation_index`` is 1-based to match the
+    inline ``[N]`` markers in :attr:`SynthesisOutput.synthesis_prose`.
+
+    ``Claim`` is intentionally *not* re-exported from
+    ``rigpa.protocols`` — only :class:`ProvenanceRecord` is a kernel-
+    level contract. This preserves ADR-007's plugin isolation while
+    still letting Phase-6 Forge consume provenance metadata.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    claim_id: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=300)
+    # ``provenance`` is a :class:`~rigpa.protocols.provenance.\
+    # ProvenanceRecord` at runtime. Typed as ``Any`` in the schema to
+    # avoid a hard import from the kernel protocols layer at schema
+    # definition time (keeps ``schemas.py`` importable in isolation
+    # for unit tests). Runtime callers construct the field with a real
+    # ``ProvenanceRecord`` instance; pydantic v2 with
+    # ``arbitrary_types_allowed=True`` accepts it as-is.
+    provenance: Any
+    claim_embedding: list[float] = Field(default_factory=list)
+    citation_index: int = Field(ge=1, le=999)
+
+
+class SynthesisOutput(BaseModel):
+    """Structured output of the SYNTHESIZE stage.
+
+    Pinned to the research thread via ``synthesis_hash`` so replays
+    can detect when synthesis drifted (e.g. temperature bumped in a
+    later gateway config). Consumed by VALIDATE (Slice 4.6),
+    CRITIQUE (Slice 4.7), and DELIVER (Slice 4.8).
+
+    ``citation_list`` is deduplicated URLs in insertion order —
+    ``citation_index`` in each :class:`Claim` is a 1-based index into
+    this list.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    thread_id: str = Field(min_length=1, max_length=64)
+    synthesis_prose: str = Field(default="", max_length=1500)
+    claims: list[Claim] = Field(default_factory=list)
+    citation_list: list[str] = Field(default_factory=list)
+    synthesis_hash: str = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def _check_citation_indices(self) -> Self:
+        """Every claim's citation_index must be a valid list position."""
+        n = len(self.citation_list)
+        for claim in self.claims:
+            if not 1 <= claim.citation_index <= max(n, 1):
+                raise ValueError(
+                    f"claim {claim.claim_id!r} citation_index="
+                    f"{claim.citation_index} out of range (1..{n})"
+                )
+        return self
+
+    @classmethod
+    def compute_hash(cls, thread_id: str, prose: str, citations: list[str]) -> str:
+        """Return the deterministic synthesis_hash for a given payload."""
+        payload = json.dumps(
+            {"tid": thread_id, "prose": prose, "cites": citations},
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
