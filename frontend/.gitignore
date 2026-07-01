@@ -26,3 +26,6 @@ Thumbs.db
 
 # Vitest cache
 .vitest/
+
+# TS composite outDir for tsconfig.node.json
+.tsbuild-node/
