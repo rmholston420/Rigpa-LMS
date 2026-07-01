@@ -13,6 +13,14 @@ dependencies = [
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
     "structlog>=24.0",
+    # Slice 4.8 — pipeline graph runner + checkpointing.
+    # The Gnosis research pipeline is a LangGraph ``StateGraph[GnosisState]``
+    # per spec §4.H / §16.1. ``langgraph-checkpoint-sqlite`` provides the
+    # ``AsyncSqliteSaver`` used to persist state at the CRITIQUE-complete
+    # boundary so a failed run can resume without re-running SEARCH /
+    # SYNTHESIZE (spec §4.G risk note, line 388).
+    "langgraph>=0.2,<0.3",
+    "langgraph-checkpoint-sqlite>=1.0,<3.0",
 ]
 
 [project.optional-dependencies]
