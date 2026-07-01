@@ -4,6 +4,13 @@ version = "0.0.0"
 description = "Rigpa-LMS monorepo workspace root (not a distributable package)."
 requires-python = ">=3.13"
 
+[project.optional-dependencies]
+# Passthrough for Gnosis live-embedding backends (Slice 4.2.1). Lets
+# workstations run `uv sync --project . --extra live` from the repo root
+# instead of having to point at plugins/gnosis explicitly. The real pin
+# lives in plugins/gnosis/pyproject.toml (Integration Plan §19.4).
+live = ["rigpa-gnosis[live]"]
+
 [tool.uv]
 package = false                              # workspace root is not itself a package
 required-version = "==0.11.19"               # pin uv per ADR-045 / user spec

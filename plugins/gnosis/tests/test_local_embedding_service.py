@@ -28,13 +28,13 @@ from __future__ import annotations
 import math
 
 import pytest
+from rigpa_gnosis.services import get_embedding_service
 from rigpa_gnosis.services.local_embedding import (
     COLBERT_TOKEN_DIM,
     DEFAULT_COLBERT_MODEL,
     DEFAULT_DENSE_MODEL,
     DENSE_EMBEDDING_DIM,
     LocalEmbeddingService,
-    get_embedding_service,
 )
 from rigpa_knowsys.services.embedding_protocol import (
     COLBERT_TOKEN_DIM as PROTOCOL_COLBERT_DIM,
