@@ -1,54 +1,101 @@
 # SESSION_HANDOFF.md — rewrite at end of every session
 
 ## Phase status
-Phase 0: DONE. Phase 1: NOT STARTED.
+
+Phase 0: DONE. Phase 1: DONE (kernel cleanup + substrate). Phase 2: READY TO CUT.
 
 ## Last green commit
-0b72b63 phase(0): add docs/SLICE_TEMPLATE.md and docs/PHASES.md
 
-## Phase 0 commits on main (newest first)
-- 0b72b63 phase(0): add docs/SLICE_TEMPLATE.md and docs/PHASES.md
-- 5eb6786 phase(0): add AGENTS.md, SESSION_HANDOFF.md, IDENTITY.toml skeleton
-- d7b0d83 phase(0): add docs/adr/0001-0005 — five ratified ADRs verbatim
-- v0-pre-merge tag → d97c3da (baseline before Phase 0)
+`<to be set on push>` phase/1-M: add plugins/_template canonical scaffold
+
+Preceded by:
+
+- `fcf1ca0` phase/1-L: final docs artefacts, neurolink BrainFlow stub, Phase 1 COMPLETE
+
+## What this follow-up delivers (phase/1-M-plugin-template)
+
+Phase 1's Definition-of-Done referenced a `plugins/_template/` scaffold
+(G-20 / §13 / Phase 2 §0 preamble step 8 / Phase 2 §3 prereq check 2)
+that was not shipped in Groups A–L. This follow-up branch adds it as a
+prerequisite to `phase/2-knowsys-plugin`.
+
+Files added under `plugins/_template/`:
+
+- `README.md` — layout, rename checklist, Protocol contract summary.
+- `pyproject.toml` — hatchling build; deliberately omits the
+  `[project.entry-points."rigpa.plugins"]` entry (template is not a runtime plugin).
+- `src/rigpa_plugin_template/__init__.py` — re-exports `TemplatePlugin`.
+- `src/rigpa_plugin_template/plugin.py` — `TemplatePlugin` satisfies the
+  `RigpaPlugin` Protocol from `rigpa.core.plugins` (ADR-001, ADR-009): declares
+  `name`, `version`, `requires`, `provides`, `kernel_compat`, and async
+  `startup` / `shutdown` / `health_check`.
+- `src/rigpa_plugin_template/settings.py` — `RIGPA_PLUGIN_TEMPLATE_*` env prefix,
+  Pydantic v2 `extra="forbid"` + `frozen=True` (ADR-025).
+- `src/rigpa_plugin_template/mcp_server/__init__.py` — optional MCP stub (ADR-011a).
+- `migrations/alembic.ini` — per-plugin Alembic config, blank DSN.
+- `migrations/env.py` — reads `RIGPA_DATABASE_URL`; `target_metadata = None`.
+- `migrations/versions/template_a001_initial.py` — empty no-op revision using
+  ADR-022 naming (`<plugin>_a<NNN>_<slug>`).
+- `tests/conftest.py` + `tests/test_plugin_contract.py` — 8 Protocol conformance
+  tests (isinstance, required attrs, async lifecycle, startup/shutdown
+  round-trip, health-check-under-500-ms, importability, no cross-plugin
+  imports, asyncio.run smoke).
+
+Verified locally in sandbox:
+
+- `pytest plugins/_template/tests/ -v` — 8 passed in 0.03 s.
+- `alembic -c plugins/_template/migrations/alembic.ini history` — shows
+  `<base> -> template_a001_initial (head)`.
+
+Deferred to Colossus runtime (sandbox lacks the bits):
+
+- `alembic upgrade head` + `downgrade base` round-trip against live Postgres.
+- `ruff / black / mypy --strict` on the new files (CI will cover; matches
+  Group L's deferred list).
+- `make doctor` end-to-end.
+- `pre-commit run --all-files`.
+- CI green on GitHub Actions.
 
 ## Deviations from spec
-- Local remote URL uses the agent-proxy host (sandbox limitation), not the canonical
-  github.com URL. The GitHub-side rename succeeded; on the user's Colossus the local
-  remote should be set to https://github.com/rmholston420/Rigpa-LMS.git (or SSH
-  equivalent) with: `git remote set-url origin https://github.com/rmholston420/Rigpa-LMS.git`
-- Existing pre-Phase-0 AGENTS.md was replaced (not just created) by the ADR-045
-  canonical version. Old content (referenced rigpa_lms package) is preserved in
-  git history via the v0-pre-merge tag.
 
-## Phase 0 completion summary
-- v0-pre-merge tag pushed to origin.
-- Repo renamed Rigpa-v3 → Rigpa-LMS on GitHub.
-- Local remote: https://github.com/rmholston420/Rigpa-LMS.git
-- 7 source repos archived: Gnosis-KB, Neurolink-v1, Rigpa-v2, MuseLink,
-  rigpa-v0.1, MythOS, uia-research-agent.
-- docs/adr/0001-0005.md (ADRs 001-005 verbatim).
-- AGENTS.md, SESSION_HANDOFF.md, IDENTITY.toml skeleton at repo root.
-- docs/SLICE_TEMPLATE.md and docs/PHASES.md created.
+- Phase 2 §3 prereq check 2 (`ls plugins/_template/`) expected these files
+  as a Phase 1 deliverable but they were missing on `fcf1ca0`. This
+  follow-up branch, `phase/1-M-plugin-template`, closes that gap on top
+  of `phase/1-kernel-cleanup` so Slice 2.1's `cp -r plugins/_template
+  plugins/knowsys` command runs as written.
+- `pyproject.toml` in the template intentionally omits the
+  `rigpa.plugins` entry point. Adding one would auto-register a no-op
+  "template" plugin at kernel boot; forkers add it during rename.
+- Local remote URL uses the agent-proxy host (sandbox limitation), not
+  the canonical github.com URL — same caveat as Phase 0.
 
-## Phase 1 entry point
-Branch: git checkout -b phase/1-kernel-cleanup
-Read: AGENTS.md, then this file, then plan §12 items 4-12, then §20.9 items 45-53.
+## Phase 2 entry point (unblocked by this branch)
 
-## Phase 1 blockers (must land before Phase 2 — plan §20.9)
-- [ ] Root pyproject.toml with uv workspace config (ADR-005, item 4).
-- [ ] Delete plugins/base.py ABC; add core/plugins.py Protocol (ADR-001, item 6).
-- [ ] domains/goals → domains/cetana; add resources.py + budgets.py (item 5).
-- [ ] core/llm.py → core/llm/ package with gateway.py (item 7).
-- [ ] infra/quadlet/vllm.container (item 8).
-- [ ] Full IDENTITY.toml content (ADR-041, item 46).
-- [ ] domains/tektos → domains/forge (ADR-039, item 45).
-- [ ] APEX domain promotion with Intention model (ADR-038, item 47).
-- [ ] Versioned event schemas + SchemaRegistry (ADR-042, item 48).
-- [ ] TimescaleDB swap in compose files (ADR-037, item 49).
-- [ ] docs/CODING_STANDARD.md + pre-commit (ADR-025, item 37).
-- [ ] register_models() convention (G-02). make doctor exits 0. CI green.
+1. Merge `phase/1-M-plugin-template` into `phase/1-kernel-cleanup` (or
+   open two PRs to `main`: L then M).
+2. `git checkout -b phase/2-knowsys-plugin` from the merged tip.
+3. Read `phase-02-knowsys-plugin.md` §0 preamble; run every §3 prereq check.
+4. Start Slice 2.1: `cp -r plugins/_template plugins/knowsys` and follow
+   the rename checklist in `plugins/_template/README.md`.
+5. Rename `TemplatePlugin` → `KnowsysPlugin`; set
+   `name="knowsys"`, `requires=("apex",)`, `provides=("notes",
+   "vector_search")`, `kernel_compat=">=0.5,<1.0"`.
+6. Copy `plugins/_template/tests/test_plugin_contract.py` verbatim into
+   `plugins/knowsys/tests/` and update the imported class name — the
+   Slice 2.1 acceptance tests are already there.
 
 ## Open questions for user
-- Fill IDENTITY.toml vows/non-negotiables before Phase 1 boot validation is wired.
-- SSH or HTTPS remote preference on Colossus?
+
+- Confirm the follow-up should land as a small PR on top of
+  `phase/1-kernel-cleanup` (recommended, keeps Phase 1 DoD honest)
+  rather than being squashed into the existing branch.
+- Confirm CI on GitHub Actions is expected to cover
+  ruff/black/mypy/bandit for the template files — no separate lint
+  workflow needed.
+- ColBERT-v2 fastembed model download in Phase 2 Slice 2.5 needs
+  outbound network on CI. Confirm before starting Phase 2.
+- Phase 4 (Gnosis) is the actual producer of the `EmbeddingService`
+  Protocol that Knowsys consumes in Slice 2.5. Confirm whether a local
+  fastembed fallback should be wired for Phase 2 only, or whether
+  Slice 2.5 should ship with a `MockEmbeddingService` and the real
+  binding lands in Phase 4.

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rigpa-plugin-template"
+version = "0.1.0"
+description = "Canonical Rigpa-LMS plugin scaffold — copy, rename, implement."
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "structlog>=24.0",
+]
+
+[project.optional-dependencies]
+migrations = ["alembic>=1.13", "sqlalchemy>=2.0"]
+mcp = ["fastapi-mcp>=0.3"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+
+# Entry point deliberately omitted — this is a template, not a runtime plugin.
+# When forked, add:
+#   [project.entry-points."rigpa.plugins"]
+#   <name> = "rigpa_<name>.plugin:<Name>Plugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rigpa_plugin_template"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
