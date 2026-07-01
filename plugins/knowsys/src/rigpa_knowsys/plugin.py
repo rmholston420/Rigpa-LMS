@@ -22,8 +22,12 @@ Slice status:
   wiring stays behind a :class:`GraphClient` Protocol — Slice 2.6 uses
   the in-memory :class:`NoopGraphClient` default; Phase 1/2 plugin-loader
   work will bind a real KuzuDB adapter.
-- Slices 2.7–2.11 wire export envelopes, FSRS review, PARA seeding, and
-  the Knowsys MCP server.
+- Slice 2.7 mounts ``POST /api/v1/knowsys/export`` and
+  ``POST /api/v1/knowsys/import`` — JCS-canonicalised, Ed25519-signed
+  vault export envelopes (ADR-006/006a). Signing key is injected via a
+  FastAPI ``Depends`` seam so tests can supply an ephemeral keypair.
+- Slices 2.8–2.11 wire the FSRS review, PARA seeding, and the Knowsys
+  MCP server.
 
 Dependency contract (ADR-009):
 
@@ -90,6 +94,7 @@ class KnowsysPlugin:
         # plugin (ADR-001: plugins avoid import-time framework coupling
         # so their models can be loaded from tooling like Alembic without
         # dragging in the web server).
+        from rigpa_knowsys.routers.export import router as export_router
         from rigpa_knowsys.routers.graph import router as graph_router
         from rigpa_knowsys.routers.ingest import router as ingest_router
         from rigpa_knowsys.routers.search import router as search_router
@@ -97,13 +102,14 @@ class KnowsysPlugin:
         app.include_router(ingest_router, prefix="/api/v1/knowsys")
         app.include_router(search_router, prefix="/api/v1/knowsys")
         app.include_router(graph_router, prefix="/api/v1/knowsys")
+        app.include_router(export_router, prefix="/api/v1/knowsys")
 
         self._started = True
         log.info(
             "plugin_startup",
             plugin=self.name,
             version=self.version,
-            routers_mounted=["ingest", "search", "graph"],
+            routers_mounted=["ingest", "search", "graph", "export"],
         )
 
     async def shutdown(self: KnowsysPlugin) -> None:
