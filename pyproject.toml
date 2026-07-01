@@ -21,6 +21,7 @@ exclude = ["plugins/scaffold"]
 rigpa            = { workspace = true }
 rigpa-neurolink  = { workspace = true }
 rigpa-knowsys    = { workspace = true }
+rigpa-gnosis     = { workspace = true }
 
 [tool.ruff]
 line-length = 100
