@@ -52,7 +52,10 @@ from rigpa_gnosis.services.events import STAGE_COMPLETE_TOPIC
 
 DEFAULT_SCOPE = ResearchScope(
     refined_query="What is rigpa in Dzogchen?",
-    sub_questions=["How does Dzogchen define rigpa?"],
+    sub_questions=[
+        "How does Dzogchen define rigpa?",
+        "How is rigpa distinguished from sems?",
+    ],
     domain_tags=["dzogchen"],
 )
 
