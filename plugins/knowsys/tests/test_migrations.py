@@ -221,3 +221,72 @@ def test_upgrade_populates_named_table(table_name: str) -> None:
             mod.upgrade()
             present = set(sa.inspect(conn).get_table_names())
     assert table_name in present, f"upgrade did not create {table_name}"
+
+
+# =========================================================================
+# Hygiene guard — added after the Slice 2.3 stray-scaffold-migration
+# incident (2026-06-30). Fail loudly on any migration file that doesn't
+# belong to the Knowsys branch, so we catch the problem locally instead
+# of on a live-DB dry-run.
+# =========================================================================
+
+
+def test_only_knowsys_migrations_present() -> None:
+    """Every ``.py`` file under ``versions/`` must be a Knowsys migration.
+
+    Rules:
+    * Filename starts with ``knowsys_``.
+    * The module declares ``branch_labels`` containing ``"knowsys"``.
+
+    Rationale: on 2026-06-30 a stray ``scaffold_a00001_initial.py`` file
+    was left in ``versions/`` after Slice 2.1 bootstrapping. Alembic saw
+    it as a second, independent migration graph and refused to run with
+    the "Multiple head revisions" error. This test prevents recurrence.
+    """
+    versions_dir = _MIGRATION_PATH.parent
+    stray: list[str] = []
+    wrong_branch: list[str] = []
+    for py_file in sorted(versions_dir.glob("*.py")):
+        # Skip conventional Python package markers.
+        if py_file.name == "__init__.py":
+            continue
+        if not py_file.name.startswith("knowsys_"):
+            stray.append(py_file.name)
+            continue
+        # Parse without importing so we don't execute unrelated migration
+        # bodies at collection time. Alembic templates use ``AnnAssign``
+        # (``branch_labels: str | Sequence[str] | None = ("knowsys",)``);
+        # older hand-written revisions may use plain ``Assign``. Handle both.
+        tree = ast.parse(py_file.read_text())
+        labels_value: object = None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.AnnAssign):
+                target = node.target
+                if (
+                    isinstance(target, ast.Name)
+                    and target.id == "branch_labels"
+                    and node.value is not None
+                ):
+                    labels_value = ast.literal_eval(node.value)
+                    break
+            elif isinstance(node, ast.Assign):
+                for tgt in node.targets:
+                    if isinstance(tgt, ast.Name) and tgt.id == "branch_labels":
+                        labels_value = ast.literal_eval(node.value)
+                        break
+        if not (
+            labels_value == "knowsys"
+            or (isinstance(labels_value, (tuple, list)) and "knowsys" in labels_value)
+        ):
+            wrong_branch.append(py_file.name)
+
+    assert not stray, (
+        f"Non-Knowsys migration file(s) found under versions/: {stray}. "
+        "Only ``knowsys_*.py`` belongs here. Delete stray files (they're "
+        "almost certainly copy-paste artifacts from another plugin's "
+        "scaffolding)."
+    )
+    assert not wrong_branch, (
+        f"Migration file(s) missing ``branch_labels=('knowsys',)``: {wrong_branch}. "
+        "Every Knowsys migration must declare the ``knowsys`` branch label."
+    )

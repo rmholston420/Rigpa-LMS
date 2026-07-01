@@ -1,15 +1,19 @@
 """Per-plugin settings for Knowsys.
 
 Env prefix: ``RIGPA_PLUGIN_KNOWSYS_*``. Uses Pydantic v2 + pydantic-settings
-per ADR-025. Slice 2.1 exposes only the master enable switch; downstream
-slices add vault paths (ADR-035), embedding-model IDs (ADR-036), and
-FSRS tuning (ADR-018).
+per ADR-025. Slice 2.1 exposed only the master enable switch; Slice 2.4
+adds the ingest gate settings; downstream slices add vault paths (ADR-035),
+embedding-model IDs (ADR-036), and FSRS tuning (ADR-018).
 """
 
 from __future__ import annotations
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# 50 MiB — matches Slice 2.4 spec line 307. Kept as a module constant so
+# tests and services can reference the ceiling without depending on env.
+DEFAULT_MAX_UPLOAD_BYTES: int = 50 * 1024 * 1024
 
 
 class KnowsysSettings(BaseSettings):
@@ -31,4 +35,20 @@ class KnowsysSettings(BaseSettings):
     enabled: bool = Field(
         default=True,
         description="Master enable switch for the Knowsys plugin.",
+    )
+    max_upload_bytes: int = Field(
+        default=DEFAULT_MAX_UPLOAD_BYTES,
+        ge=1,
+        description=(
+            "Maximum accepted multipart upload size in bytes. Enforced at "
+            "the ingest router (413 when exceeded). Default 50 MiB."
+        ),
+    )
+    virusscan_enabled: bool = Field(
+        default=False,
+        description=(
+            "Enable the virus-scan hook. Slice 2.4 has no real scanner "
+            "wired, so setting this to True causes ingest to FAIL every "
+            "upload. Intended for later slices with ClamAV integration."
+        ),
     )

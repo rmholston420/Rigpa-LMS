@@ -57,6 +57,11 @@ ignore = ["E501", "D100", "D101", "D102", "D103", "D104", "D105", "D107", "ANN40
 # `from __future__ import annotations` is active). TC003 would push these imports
 # into a TYPE_CHECKING block and break mapper setup at import time.
 "plugins/knowsys/src/rigpa_knowsys/models/*" = ["TC003"]
+# Knowsys ingest surfaces: `uuid.UUID` and `AsyncSession` appear both in runtime
+# call sites (FastAPI response models, dataclass fields, `Depends()`) and
+# annotations. TC002/TC003 would move them into TYPE_CHECKING and break runtime.
+"plugins/knowsys/src/rigpa_knowsys/routers/*"  = ["TC002", "TC003"]
+"plugins/knowsys/src/rigpa_knowsys/services/*" = ["TC002", "TC003"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "pep257"

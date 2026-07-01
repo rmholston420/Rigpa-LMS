@@ -10,8 +10,11 @@ Slice status:
 - Slice 2.3 lands the squashed initial migration ``knowsys_a001_initial.py``
   under :attr:`migrations_path` (pgvector extension, HNSW/GIN indexes,
   10 tables per Phase 2 §5).
-- Slices 2.4–2.11 wire vault ingest, three-vector retrieval, FSRS review,
-  PARA seeding, and the Knowsys MCP server.
+- Slice 2.4 mounts ``POST /api/v1/knowsys/ingest/upload`` and the
+  supporting ``ingest_service`` state machine (QUEUED → PARSING → OCR →
+  VIRUS_SCAN → WRITING → COMPLETED | FAILED) plus SHA-256 dedup.
+- Slices 2.5–2.11 wire three-vector retrieval, FSRS review, PARA seeding,
+  and the Knowsys MCP server.
 
 Dependency contract (ADR-009):
 
@@ -69,11 +72,26 @@ class KnowsysPlugin:
     async def startup(self: KnowsysPlugin, app: FastAPI) -> None:
         """Initialise plugin resources; mount routers on ``app``.
 
-        Slice 2.1 performs no I/O — routers, MCP server, and event
-        subscribers are wired in later slices.
+        Slice 2.4 wires the ingest router at ``/api/v1/knowsys``. Router
+        registration is scoped inside :meth:`startup` so importing this
+        module does not pull FastAPI into environments that only need the
+        ORM models (e.g. the standalone Alembic env).
         """
+        # Local import to keep FastAPI a runtime-only dependency of the
+        # plugin (ADR-001: plugins avoid import-time framework coupling
+        # so their models can be loaded from tooling like Alembic without
+        # dragging in the web server).
+        from rigpa_knowsys.routers.ingest import router as ingest_router
+
+        app.include_router(ingest_router, prefix="/api/v1/knowsys")
+
         self._started = True
-        log.info("plugin_startup", plugin=self.name, version=self.version)
+        log.info(
+            "plugin_startup",
+            plugin=self.name,
+            version=self.version,
+            routers_mounted=["ingest"],
+        )
 
     async def shutdown(self: KnowsysPlugin) -> None:
         """Release resources acquired in :py:meth:`startup`."""
