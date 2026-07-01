@@ -1,34 +1,46 @@
-"""DELIVER stage — pipeline terminus (Slice 4.9 full body).
+"""DELIVER stage — pipeline terminus (Slice 4.10 network write-backs).
 
-Slice 4.9 replaces the Slice 4.8 stub with the report-assembly + event
-book-end path described in phase-04-gnosis-plugin.md §4.H (lines 403–
-440). The Knowsys MCP write-back and Qdrant claim-embedding upsert
-land with Slice 4.10 (debts D29 + D30) — until then, the DELIVER node
-returns a :class:`ResearchReport` with ``knowsys_note_id=None`` and
-does not emit ``gnosis.embedding.ready``.
+Slice 4.9 shipped the pure-Python report assembly + in-process
+persistence + event book-end schemas. Slice 4.10 now adds the two
+network write-back paths from phase-04-gnosis-plugin.md §4.H (lines
+403–440):
 
-Responsibilities (Slice 4.9):
+1. **Knowsys MCP write-back** — ``POST http://localhost:8011/notes``
+   with the report body rendered with ``[Source](url)`` inline
+   citations. Non-fatal: on network failure or 5xx, log
+   ``knowsys_writeback_failed=True`` and continue with
+   ``knowsys_note_id=None`` per spec §4.H "risk" note.
+2. **Qdrant claim-embedding upsert** into the ``rigpa_gnosis``
+   collection. Uses the pre-computed ``claim_embedding`` from
+   SYNTHESIZE — no re-embed. Failure is captured, ``embedding.ready``
+   is suppressed, and the exception is re-raised to the caller
+   (Qdrant upserts are fatal per the spec — unlike Knowsys, they are
+   an on-cluster dependency that must succeed).
+3. **``gnosis.embedding.ready`` emit inside a ``finally`` block** so
+   the event fires only after a confirmed upsert (spec §4.H "risk"
+   note: "emit only after Qdrant upsert is confirmed, not before").
 
-1. Assemble a :class:`~rigpa_gnosis.pipeline.schemas.ResearchReport`
-   from ``state["scope"]`` / ``state["synthesis"]`` /
-   ``state["validation"]`` / ``state["critique"]`` via the pure-Python
+Full responsibility list for the DELIVER stage as of Slice 4.10:
+
+1. Guard: all four upstream state keys must be present.
+2. Assemble the :class:`ResearchReport` via the pure-Python
    :func:`rigpa_gnosis.pipeline.prompts.report_writer.build_report`.
-2. Persist the report to ``research_stages`` (stage=``DELIVER``,
+3. Knowsys MCP write-back → populate ``report.knowsys_note_id`` (or
+   leave ``None`` on non-fatal failure).
+4. Persist the report to ``research_stages`` (stage=``DELIVER``,
    status=``COMPLETE``) mirroring the Slice 4.4 SCOPE persistence
    pattern; bump ``research_threads.updated_at``.
-3. Emit ``gnosis.research.started`` (§4.H line 405 makes DELIVER the
+5. Qdrant claim-embedding upsert; emit ``gnosis.embedding.ready``
+   inside a ``finally`` block only when the upsert succeeded.
+6. Emit ``gnosis.research.started`` (§4.H line 405 makes DELIVER the
    authoritative emitter so ``started`` and the final ``stage_complete``
    book-end the thread in one write path).
-4. Emit ``gnosis.research.stage_complete`` with ``stage="DELIVER"``,
+7. Emit ``gnosis.research.stage_complete`` with ``stage="DELIVER"``,
    ``scope_hash=state["scope"].scope_hash``, and
    ``result_count=len(report.claims)``.
 
-Deferred to Slice 4.10 (spec §4.H acceptance criteria #3, #4, #5):
-
-* Knowsys MCP write-back → non-None ``knowsys_note_id``.
-* Qdrant claim-embedding upsert into ``rigpa_gnosis`` collection.
-* ``gnosis.embedding.ready`` emit inside a ``finally`` block after
-  the upsert is confirmed.
+Debts D29 (Knowsys write-back) and D30 (Qdrant upsert + emit) are
+repaid by this slice.
 
 Contract kept stable across the Slice 4.8 → 4.9 transition:
 
@@ -52,9 +64,12 @@ from rigpa_gnosis.pipeline.prompts.report_writer import build_report
 from rigpa_gnosis.pipeline.schemas import ResearchReport
 from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.services.events import (
+    publish_embedding_ready,
     publish_research_started,
     publish_stage_complete,
 )
+from rigpa_gnosis.services.knowsys_writeback import KnowsysWritebackClient
+from rigpa_gnosis.services.qdrant_upserter import QdrantClaimUpserter
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,12 +82,13 @@ log = logging.getLogger(__name__)
 class DeliverNodeError(RuntimeError):
     """Raised when DELIVER cannot assemble or persist the report.
 
-    Slice 4.9 raises this when a prerequisite state key is missing
-    (``synthesis`` / ``validation`` / ``critique`` / ``scope`` /
-    ``thread_id``) — those all mean the graph is malformed or an
-    upstream node returned without setting its output key. Slice 4.10
-    will broaden the taxonomy for Knowsys / Qdrant transport failures
-    (which will be non-fatal per §4.H "risk" note).
+    Raised when a prerequisite state key is missing (``synthesis`` /
+    ``validation`` / ``critique`` / ``scope`` / ``thread_id``) — those
+    all mean the graph is malformed or an upstream node returned
+    without setting its output key. Not raised for Knowsys transport
+    failures (those are non-fatal per §4.H "risk" note) but IS raised
+    for Qdrant upsert failures, which the caller re-raises after the
+    ``finally`` block has suppressed the ``embedding.ready`` emit.
     """
 
 
@@ -90,9 +106,13 @@ class ResearchDeliverNode:
         *,
         session: "AsyncSession | None" = None,
         publish_event: bool = True,
+        knowsys_client: KnowsysWritebackClient | None = None,
+        qdrant_upserter: QdrantClaimUpserter | None = None,
     ) -> None:
         self._session = session
         self._publish_event = publish_event
+        self._knowsys_client = knowsys_client
+        self._qdrant_upserter = qdrant_upserter
 
     async def __call__(self, state: GnosisState) -> dict[str, Any]:
         """Execute the DELIVER stage and return a LangGraph state delta.
@@ -138,6 +158,21 @@ class ResearchDeliverNode:
             critique=critique,
         )
 
+        # --- Slice 4.10: Knowsys MCP write-back (non-fatal) -----------
+        if self._knowsys_client is not None:
+            note_id = await self._knowsys_client.post_note(report=report)
+            if note_id is not None:
+                # ResearchReport is not frozen — mutate in place so the
+                # persistence path and the returned delta both see the
+                # populated note_id. model_copy would work too but
+                # would force re-construction of the whole report.
+                report.knowsys_note_id = note_id
+        else:
+            log.debug(
+                "gnosis.deliver.no_knowsys_client",
+                extra={"thread_id": thread_id},
+            )
+
         if self._session is not None:
             await self._persist_stage(
                 session=self._session,
@@ -150,6 +185,57 @@ class ResearchDeliverNode:
                 "gnosis.deliver.no_session",
                 extra={"thread_id": thread_id},
             )
+
+        # --- Slice 4.10: Qdrant upsert + embedding.ready in finally ---
+        # Per spec §4.H "risk" note: emit gnosis.embedding.ready ONLY
+        # after the Qdrant upsert is confirmed. The ``finally`` block
+        # captures the confirmed count and emits (or suppresses) the
+        # event; Qdrant exceptions propagate to the caller.
+        upsert_ok = False
+        upsert_count = 0
+        upsert_error: BaseException | None = None
+        try:
+            if self._qdrant_upserter is not None:
+                upsert_count = await self._qdrant_upserter.upsert_claims(
+                    report=report,
+                )
+                upsert_ok = True
+            else:
+                log.debug(
+                    "gnosis.deliver.no_qdrant_upserter",
+                    extra={"thread_id": thread_id},
+                )
+        except Exception as exc:  # noqa: BLE001 — propagate after finally
+            upsert_error = exc
+            log.error(
+                "gnosis.deliver.qdrant_upsert_failed",
+                extra={
+                    "thread_id": thread_id,
+                    "error_class": type(exc).__name__,
+                },
+                exc_info=True,
+            )
+        finally:
+            if upsert_ok and self._publish_event and self._qdrant_upserter is not None:
+                try:
+                    await publish_embedding_ready(
+                        thread_id=thread_id,
+                        claim_count=upsert_count,
+                        collection_name=self._qdrant_upserter.collection_name,
+                        model_id=self._first_embedding_model_id(report) or "",
+                    )
+                except Exception:  # noqa: BLE001 — event bus is best-effort
+                    log.warning(
+                        "gnosis.deliver.embedding_ready_publish_failed",
+                        extra={"thread_id": thread_id},
+                        exc_info=True,
+                    )
+
+        if upsert_error is not None:
+            # Re-raise AFTER the finally block has run — keeps the
+            # spec §4.H invariant that embedding.ready must not fire
+            # on failure, while still surfacing the fault upward.
+            raise upsert_error
 
         if self._publish_event:
             # ``gnosis.research.started`` — spec §4.H line 405 book-end.
@@ -188,6 +274,7 @@ class ResearchDeliverNode:
                 "thread_id": thread_id,
                 "scope_hash": scope.scope_hash,
                 "section_count": len(report.sections),
+                "qdrant_upsert_count": upsert_count,
                 "claim_count": len(report.claims),
                 "knowsys_note_id": report.knowsys_note_id,  # None in 4.9
             },
@@ -276,12 +363,31 @@ class ResearchDeliverNode:
 
         await session.flush()
 
+    @staticmethod
+    def _first_embedding_model_id(report: ResearchReport) -> str | None:
+        """Return the ``embedding_model_id`` of the first claim, or None.
+
+        Slice 4.10 assumes all claims share an embedding model within a
+        single research thread (SYNTHESIZE uses one
+        :class:`LocalEmbeddingService` instance per invocation), so
+        the first claim's model id is representative. Used to populate
+        :attr:`EmbeddingReadyPayload.model_id`.
+        """
+        for claim in report.claims:
+            prov = claim.provenance
+            model_id = getattr(prov, "embedding_model_id", None)
+            if model_id:
+                return str(model_id)
+        return None
+
 
 async def run_deliver(
     state: GnosisState,
     *,
     session: "AsyncSession | None" = None,
     publish_event: bool = True,
+    knowsys_client: KnowsysWritebackClient | None = None,
+    qdrant_upserter: QdrantClaimUpserter | None = None,
 ) -> dict[str, Any]:
     """Functional shim over :class:`ResearchDeliverNode` for LangGraph.
 
@@ -297,12 +403,27 @@ async def run_deliver(
             events but does not write to ``research_stages`` (Slice
             4.9 mirrors the Slice 4.3 SCOPE degradation path so
             in-memory graph tests can run without a database).
-        publish_event: When False, skip the two event emits (used by
-            unit tests that assert on the returned delta only).
+        publish_event: When False, skip the three event emits
+            (``research.started`` / ``stage_complete`` /
+            ``embedding.ready``). Used by unit tests that assert on the
+            returned delta only.
+        knowsys_client: Optional :class:`KnowsysWritebackClient` for
+            the Slice 4.10 write-back. When omitted, DELIVER skips the
+            call and leaves ``report.knowsys_note_id=None``.
+        qdrant_upserter: Optional :class:`QdrantClaimUpserter` for the
+            Slice 4.10 claim-embedding upsert. When omitted, DELIVER
+            skips the upsert and suppresses the ``embedding.ready``
+            emit (the event fires only after a confirmed upsert per
+            spec §4.H "risk" note).
 
     Returns:
         Partial ``GnosisState`` delta with keys ``final`` and
         ``current_stage``.
     """
-    node = ResearchDeliverNode(session=session, publish_event=publish_event)
+    node = ResearchDeliverNode(
+        session=session,
+        publish_event=publish_event,
+        knowsys_client=knowsys_client,
+        qdrant_upserter=qdrant_upserter,
+    )
     return await node(state)
