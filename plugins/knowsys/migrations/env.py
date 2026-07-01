@@ -1,17 +1,16 @@
 """Alembic environment for the Knowsys plugin.
 
-Slice 2.1 keeps this file scaffold-parity (no models registered yet):
+Slice 2.3 wiring:
 
-1. Slice 2.3 will import ``rigpa_knowsys.db.register_models`` here so all
-   Knowsys tables attach to a shared ``Base.metadata`` (G-02).
-2. The database URL is read from ``RIGPA_DATABASE_URL`` at runtime — never
+1. Import ``rigpa_knowsys.db.register_models`` so all Knowsys tables attach
+   to the shared ``rigpa.db.base.Base.metadata`` (G-02 central registry).
+2. Set ``target_metadata = Base.metadata`` so ``alembic revision --autogenerate``
+   diffs against the full Knowsys schema on the next slice.
+3. Database URL comes from ``RIGPA_DATABASE_URL`` at runtime — never
    hard-coded in ``alembic.ini`` (ADR-007).
-3. This env.py does NOT import other plugins' models. ADR-007 forbids
-   cross-plugin FKs.
-
-The file below is deliberately minimal but syntactically valid, so
-``alembic upgrade head`` / ``downgrade base`` round-trip against an empty
-metadata succeeds on a fresh database until Slice 2.3 lands.
+4. This env.py does NOT import other plugins' models. ADR-007 forbids
+   cross-plugin FKs, so the target metadata is intentionally scoped to
+   Knowsys via the shared Base populated by ``register_models()``.
 """
 
 from __future__ import annotations
@@ -20,15 +19,23 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
+from rigpa.db.base import Base
+from rigpa_knowsys.db import register_models
 from sqlalchemy import engine_from_config, pool
+
+# Populate Base.metadata with the 10 Knowsys ORM classes before Alembic
+# introspects target_metadata. Safe to call multiple times (idempotent
+# thanks to SQLAlchemy's declarative registry).
+register_models()
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Real plugins: replace with a `MetaData()` populated by `register_models()`.
-target_metadata = None
+# Alembic diffs against this metadata during --autogenerate. All Knowsys
+# tables live on the shared Base per G-02.
+target_metadata = Base.metadata
 
 # Runtime DSN override. The empty default lets `alembic --sql` offline mode
 # still parse the config without a live DB.

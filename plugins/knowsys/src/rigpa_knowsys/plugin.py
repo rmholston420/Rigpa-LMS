@@ -3,11 +3,13 @@
 Satisfies the runtime-checkable ``RigpaPlugin`` Protocol from
 ``rigpa.core.plugins`` (ADR-001, ADR-009).
 
-Slice 2.1 scope: scaffold-parity contract only. Real capability arrives in
-subsequent slices:
+Slice status:
 
-- Slice 2.2 ports ORM models from Gnosis-KB (namespace stripped).
-- Slice 2.3 squashes migrations into ``knowsys_a001_initial.py``.
+- Slice 2.1 shipped the Protocol-conformant scaffold.
+- Slice 2.2 ported ORM models from Gnosis-KB (namespace stripped).
+- Slice 2.3 lands the squashed initial migration ``knowsys_a001_initial.py``
+  under :attr:`migrations_path` (pgvector extension, HNSW/GIN indexes,
+  10 tables per Phase 2 §5).
 - Slices 2.4–2.11 wire vault ingest, three-vector retrieval, FSRS review,
   PARA seeding, and the Knowsys MCP server.
 
@@ -52,8 +54,9 @@ class KnowsysPlugin:
 
     # --- optional HasMigrations (ADR-022) ---------------------------------
     #
-    # ``versions/`` is empty in Slice 2.1 — Slice 2.3 introduces
-    # ``knowsys_a001_initial.py`` when the schema squash lands.
+    # ``versions/`` holds ``knowsys_a001_initial.py`` as of Slice 2.3.
+    # The kernel plugin loader discovers this directory via the
+    # ``HasMigrations`` runtime-checkable Protocol.
     migrations_path: Path = Path(__file__).resolve().parents[2] / "migrations"
 
     def __init__(self: KnowsysPlugin) -> None:
