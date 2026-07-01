@@ -71,8 +71,15 @@ def extract_claims_from_prose(prose: str) -> list[tuple[str, int]]:
             continue
         # Strip the trailing citation markers from the claim text so
         # VALIDATE's cosine check embeds the assertion, not the marker.
-        cleaned = CITATION_RE.sub("", sentence).strip()
-        if cleaned.endswith(("(",)):
+        # Collapse any whitespace runs introduced by the removal, then
+        # trim a stray leading space before terminal punctuation (e.g.
+        # ``"Foo [1]."`` → ``"Foo ."`` → ``"Foo."``).
+        cleaned = CITATION_RE.sub("", sentence)
+        cleaned = re.sub(r"\s+([\.\?\!,;:])", r"\1", cleaned)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if cleaned.endswith(".") or cleaned.endswith("?") or cleaned.endswith("!"):
+            cleaned = cleaned[:-1].rstrip()
+        if cleaned.endswith("("):
             cleaned = cleaned[:-1].rstrip()
         if cleaned:
             claims.append((cleaned, indices[0]))
