@@ -28,12 +28,19 @@ class KnowsysSettings(BaseSettings):
     ``extra="forbid"`` fails fast on typos (ADR-025). ``frozen=True`` keeps
     settings immutable after construction so plugin code cannot mutate
     configuration at runtime.
+
+    ``env_file`` is intentionally NOT set here: pydantic-settings loads every
+    key from a dotenv file into a case-insensitive namespace and only THEN
+    applies ``env_prefix`` — which means non-prefixed keys like ``RIGPA_ENV``
+    or ``SECRET_KEY`` (both live in the kernel's ``.env``) trip
+    ``extra="forbid"`` at construction time. Kernel bootstrap (or the
+    developer's shell) is responsible for loading ``.env`` into the process
+    environment; plugin settings then read only real OS env vars, which
+    ``env_prefix`` filters correctly.
     """
 
     model_config = SettingsConfigDict(
         env_prefix="RIGPA_PLUGIN_KNOWSYS_",
-        env_file=".env",
-        env_file_encoding="utf-8",
         extra="forbid",
         frozen=True,
     )
