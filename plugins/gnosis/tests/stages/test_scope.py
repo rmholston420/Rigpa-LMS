@@ -449,37 +449,65 @@ class TestScopeEventPublication:
 # ---------------------------------------------------------------------------
 
 
+class _RecordingResult:
+    """Minimal ``Result`` stand-in supporting ``.scalar_one_or_none()``."""
+
+    def scalar_one_or_none(self) -> None:
+        return None
+
+
 class _RecordingSession:
-    """Minimal AsyncSession stand-in that records ``execute`` calls."""
+    """Minimal AsyncSession stand-in for the Slice-4.4 ORM persistence path.
+
+    Records ``get`` lookups and ``add`` insertions so the test can assert
+    that both the ``research_threads`` and ``research_stages`` rows are
+    materialised. Returns ``None`` from ``get`` and an empty result from
+    ``execute(select(...))`` so the node exercises the create branch.
+    """
 
     def __init__(self) -> None:
-        self.executions: list[tuple[str, dict[str, Any]]] = []
+        self.gets: list[tuple[Any, Any]] = []
+        self.added: list[Any] = []
+        self.executions: list[Any] = []
 
-    async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> None:
-        # ``statement`` is a sqlalchemy TextClause; ``.text`` yields the SQL.
-        sql = getattr(statement, "text", str(statement))
-        self.executions.append((sql, params or {}))
+    async def get(self, model: Any, ident: Any) -> Any:
+        self.gets.append((model, ident))
+        return None
+
+    async def execute(self, statement: Any) -> _RecordingResult:
+        self.executions.append(statement)
+        return _RecordingResult()
+
+    def add(self, instance: Any) -> None:
+        self.added.append(instance)
 
 
 class TestScopePersistence:
     async def test_persistence_writes_thread_and_stage_rows(
         self, fake_gateway: FakeGateway
     ) -> None:
+        from rigpa_gnosis.models.research import ResearchStage, ResearchThread
+
         session = _RecordingSession()
         state = new_initial_state("q", thread_id="abc")
         await ResearchScopeNode(session=session, publish_event=False)(state)  # type: ignore[arg-type]
 
-        assert len(session.executions) == 2
-        sql_thread, params_thread = session.executions[0]
-        sql_stage, params_stage = session.executions[1]
+        # Thread lookup then stage lookup — 1 get + 1 execute(select).
+        assert len(session.gets) == 1
+        assert session.gets[0][0] is ResearchThread
+        assert session.gets[0][1] == "abc"
+        assert len(session.executions) == 1
 
-        assert "research_threads" in sql_thread
-        assert params_thread["thread_id"] == "abc"
-        assert "research_stages" in sql_stage
-        assert params_stage["stage"] == "SCOPE"
-        assert params_stage["status"] == "COMPLETE"
-        assert params_stage["thread_id"] == "abc"
-        assert len(params_stage["scope_hash"]) == 64
+        # Two ORM inserts: one ResearchThread + one ResearchStage.
+        assert len(session.added) == 2
+        thread_row = next(r for r in session.added if isinstance(r, ResearchThread))
+        stage_row = next(r for r in session.added if isinstance(r, ResearchStage))
+
+        assert thread_row.thread_id == "abc"
+        assert stage_row.thread_id == "abc"
+        assert stage_row.stage == "SCOPE"
+        assert stage_row.status == "COMPLETE"
+        assert len(stage_row.scope_hash) == 64
 
     async def test_no_session_skips_persistence(self, fake_gateway: FakeGateway) -> None:
         # Just make sure the no-session path doesn't crash.

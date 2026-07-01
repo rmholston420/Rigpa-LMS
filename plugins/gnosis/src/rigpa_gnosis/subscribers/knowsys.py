@@ -98,6 +98,18 @@ async def handle_note_created(event_type: str, payload: Any) -> None:
         # gnosis_memory Qdrant collection.
         deferred_action="embed_and_upsert",
     )
+    # Mirror to the stdlib logger so pytest's ``caplog`` fixture (which
+    # does not intercept structlog's default stdout renderer) can
+    # assert on receipt without needing a structlog processor rig.
+    _stdlog.info(
+        "gnosis_note_created_received note_id=%s note_type=%s para_folder=%s "
+        "source_topic=%s external_ref=%s deferred_action=embed_and_upsert",
+        note_id,
+        note_type,
+        para_folder,
+        source_topic,
+        external_ref,
+    )
 
 
 def subscribe_note_created() -> None:
