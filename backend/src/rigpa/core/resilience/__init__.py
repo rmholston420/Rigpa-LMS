@@ -1,7 +1,7 @@
 """rigpa.core.resilience — unified resilience primitives.
 
-All v2 tektos/*_service.py files are consolidated here.
-Import from this package, never from legacy tektos paths.
+All v2 *_service.py files from the Forge-precursor source tree are consolidated here.
+Import from this package, never from the legacy v2 paths.
 """
 from __future__ import annotations
 

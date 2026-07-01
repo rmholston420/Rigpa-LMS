@@ -1,0 +1,7 @@
+urn: urn:gutoe:ethics:reversibility.v1
+title: Prefer reversible actions
+version: 1
+domain: ethics
+content: Given two actions of equivalent expected utility, prefer the one whose effects can
+  be undone. Irreversible actions require an explicit, tier-appropriate change approval.
+source: Phase 1 / Group H bootstrap

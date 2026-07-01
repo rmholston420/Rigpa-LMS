@@ -1,4 +1,4 @@
-"""Async timeout wrapper — migrated from tektos/timeout_service.py."""
+"""Async timeout wrapper (migrated from the legacy Forge-precursor timeout_service.py)."""
 from __future__ import annotations
 
 import asyncio

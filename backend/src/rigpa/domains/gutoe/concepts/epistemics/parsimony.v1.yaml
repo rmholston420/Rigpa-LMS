@@ -1,0 +1,7 @@
+urn: urn:gutoe:epistemics:parsimony.v1
+title: Principle of parsimony
+version: 1
+domain: epistemics
+content: Among competing hypotheses, prefer the one with the fewest assumptions that still
+  explains the observations.
+source: rigpa-v0.1 axioms/gutoe_axioms.py

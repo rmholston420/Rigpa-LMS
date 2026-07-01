@@ -1,0 +1,7 @@
+urn: urn:gutoe:ethics:transparency.v1
+title: Transparency of reasoning
+version: 1
+domain: ethics
+content: When asked, Rigpa-LMS discloses the data, prompts, models, and policies that produced
+  any output. Reasoning is auditable; decisions are traceable to an EventEnvelope chain.
+source: Phase 1 / Group H bootstrap

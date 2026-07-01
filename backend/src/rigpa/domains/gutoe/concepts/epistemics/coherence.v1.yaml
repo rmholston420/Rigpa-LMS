@@ -1,0 +1,7 @@
+urn: urn:gutoe:epistemics:coherence.v1
+title: Principle of coherence
+version: 1
+domain: epistemics
+content: All propositions within a domain must be mutually consistent. Contradictions surface
+  as conflicts requiring resolution rather than being absorbed silently.
+source: rigpa-v0.1 axioms/gutoe_axioms.py

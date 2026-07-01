@@ -1,8 +1,10 @@
 # Containerfile — OCI image for rigpa-backend.
-# Build:  podman build -t rigpa-backend:latest backend/
+# Build:  podman build -t rigpa-backend:latest -f backend/Containerfile .
+#         (build context is the repo root so IDENTITY.toml is reachable)
 # Run:    podman run --env-file .env -p 8000:8000 rigpa-backend:latest
 
-FROM python:3.12-slim AS base
+# Python 3.13 matches pyproject.toml `requires-python = ">=3.13"`.
+FROM python:3.13-slim AS base
 
 # Install system deps needed by asyncpg, bleak, pylsl
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -13,18 +15,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     bluetooth \
     && rm -rf /var/lib/apt/lists/*
 
-# Install uv (fast Python package manager)
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh
-ENV PATH="/root/.cargo/bin:$PATH"
+# Install uv (fast Python package manager).
+# Pin to ADR-045 (matches root pyproject.toml `required-version = "==0.11.19"`).
+# The installer places binaries at /root/.local/bin, not /root/.cargo/bin.
+ENV UV_INSTALL_VERSION=0.11.19
+RUN curl -LsSf https://astral.sh/uv/${UV_INSTALL_VERSION}/install.sh | sh
+ENV PATH="/root/.local/bin:$PATH"
 
 WORKDIR /app
 
-# Copy dependency manifest first for layer-cache efficiency
-COPY pyproject.toml uv.lock* ./
+# Build context is repo root (see .github/workflows/ci.yml).
+# Copy dependency manifest first for layer-cache efficiency.
+COPY backend/pyproject.toml backend/uv.lock* ./
 RUN uv sync --no-dev
 
 # Copy application source
-COPY src/ ./src/
+COPY backend/src/ ./src/
+
+# Copy IDENTITY.toml — required at kernel boot (ADR-041). Lives at repo root.
+COPY IDENTITY.toml ./
 
 EXPOSE 8000
 

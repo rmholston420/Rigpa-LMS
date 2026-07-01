@@ -1,6 +1,6 @@
 # SLICE_TEMPLATE.md — 5-Axis Spec Slice Format
 
-This is the canonical input format for Tektos/Forge and for Computer build specs
+This is the canonical input format for Forge and for Computer build specs
 from Phase 2 onward (ADR-024, ADR-045). Slices below 5 LOC or above 300 LOC of
 net change are rejected for re-slicing.
 

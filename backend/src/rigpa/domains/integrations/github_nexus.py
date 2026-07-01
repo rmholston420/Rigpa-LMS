@@ -1,6 +1,6 @@
 """domains/integrations/github_nexus.py — Git/GitHub operations.
 
-Merges tektos/gitnexus.py and tektos/git_ops.py.
+Merges the legacy gitnexus.py and git_ops.py from the Forge-precursor source tree.
 """
 from __future__ import annotations
 

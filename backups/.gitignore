@@ -1,0 +1,4 @@
+# Track this directory but not the dumps themselves (ADR-014).
+*.sql.gz
+*.tar.zst
+!.gitignore

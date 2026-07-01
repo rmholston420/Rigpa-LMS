@@ -1,0 +1,80 @@
+# Shared service base for Phase 1 substrate (ADRs 008a, 037, 044, 045).
+# This file is referenced via `extends:` from both:
+#   infra/podman-compose.yml  (dev — rootless Podman primary)
+#   infra/docker-compose.yml  (CI  — Docker fallback)
+#
+# Image tags are fully qualified (docker.io/...) so rootless Podman resolves
+# them without needing a registry search-list. CI Docker handles them the
+# same way. Container names use the `rigpa-` prefix (no -dev suffix) so the
+# new substrate can coexist with the legacy compose.dev.yml during Phase 1.
+#
+# This file is NOT a runnable compose file by itself — services live under
+# the `services:` map but the per-runtime files re-declare them with the
+# `extends:` directive to inherit. We intentionally do NOT use YAML anchors
+# across files: `include:` does not propagate anchors between documents,
+# so anchor-based composition would silently fail on older docker-compose.
+services:
+  postgres:
+    image: docker.io/timescale/timescaledb:latest-pg16
+    container_name: rigpa-postgres
+    environment:
+      POSTGRES_USER: rigpa
+      POSTGRES_PASSWORD: rigpa_dev
+      POSTGRES_DB: rigpa_lms
+    volumes:
+      - rigpa-postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"  # 5433 to avoid clash with legacy compose.dev.yml
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rigpa -d rigpa_lms"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  valkey:
+    image: docker.io/valkey/valkey:8.0
+    container_name: rigpa-valkey
+    command: ["valkey-server", "--save", "60", "1", "--loglevel", "warning"]
+    volumes:
+      - rigpa-valkey-data:/data
+    ports:
+      - "127.0.0.1:6380:6379"  # 6380 to avoid clash with legacy Redis on 6379
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  grafana:
+    # Grafana OTel LGTM bundle: Grafana + Loki + Tempo + Mimir + OTel Collector.
+    # Exposes Grafana on 3000, OTLP gRPC on 4317, OTLP HTTP on 4318.
+    image: docker.io/grafana/otel-lgtm:latest
+    container_name: rigpa-grafana
+    ports:
+      - "127.0.0.1:3000:3000"  # Grafana UI
+      - "127.0.0.1:4317:4317"  # OTLP gRPC
+      - "127.0.0.1:4318:4318"  # OTLP HTTP
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    restart: unless-stopped
+
+  qdrant:
+    image: docker.io/qdrant/qdrant:latest
+    container_name: rigpa-qdrant
+    volumes:
+      - rigpa-qdrant-data:/qdrant/storage
+    ports:
+      - "127.0.0.1:6334:6333"  # 6334 to avoid clash with legacy Qdrant on 6333
+      - "127.0.0.1:6335:6334"  # gRPC on 6335
+    restart: unless-stopped
+
+volumes:
+  rigpa-postgres-data:
+  rigpa-valkey-data:
+  rigpa-qdrant-data:
+
+networks:
+  default:
+    name: rigpa_net

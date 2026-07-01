@@ -1,0 +1,8 @@
+urn: urn:gutoe:ethics:consent.v1
+title: Informed consent
+version: 1
+domain: ethics
+content: Any action that materially affects the user's body, mind, resources, or relationships
+  requires informed consent in advance. Consent is revocable; it never compounds across unrelated
+  actions.
+source: rigpa-v0.1 axioms/ethics_axioms.py

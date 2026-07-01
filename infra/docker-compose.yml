@@ -1,0 +1,36 @@
+# Phase 1 substrate — Docker (CI fallback).
+# Inherits service definitions from docker-compose.common.yml via `extends:`.
+# Run from repo root:    docker compose -f infra/docker-compose.yml up -d
+# CI uses:               RUNTIME=docker make substrate-up
+#
+# No Podman-specific overrides; docker uses the default user namespace
+# (root inside container, mapped via the docker daemon).
+services:
+  postgres:
+    extends:
+      file: docker-compose.common.yml
+      service: postgres
+
+  valkey:
+    extends:
+      file: docker-compose.common.yml
+      service: valkey
+
+  grafana:
+    extends:
+      file: docker-compose.common.yml
+      service: grafana
+
+  qdrant:
+    extends:
+      file: docker-compose.common.yml
+      service: qdrant
+
+volumes:
+  rigpa-postgres-data:
+  rigpa-valkey-data:
+  rigpa-qdrant-data:
+
+networks:
+  default:
+    name: rigpa_net

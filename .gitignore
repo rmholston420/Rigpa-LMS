@@ -41,10 +41,8 @@ volumes/
 dist/
 build/
 
-# uv
-uv.lock
-!backend/uv.lock
-!plugins/neurolink/uv.lock
+# uv (workspace lock at root is tracked per Slice 1.1 / ADR-005)
+.venv/
 
 # IDE
 .idea/
@@ -61,5 +59,19 @@ Thumbs.db
 .coverage
 htmlcov/
 
-# RSA keypairs — never commit
+# Local SQLite dev databases (never commit)
+*.db
+*.sqlite
+*.sqlite3
+!plugins/**/data.db.template
+
+# Phase 1: Postgres backups land here via `make backup` — never commit dumps.
+# We track the directory's own .gitignore (ADR-014) so the path exists in a
+# fresh clone, but dumps themselves stay ignored via backups/.gitignore.
+backups/*
+!backups/.gitignore
+
+# RSA / age keypairs — never commit. Public keys are allow-listed per-file.
 *.pem
+!backend/src/rigpa/domains/governance/constitution/pubkey.pem
+*.orig

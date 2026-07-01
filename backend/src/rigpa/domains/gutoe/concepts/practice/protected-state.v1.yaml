@@ -1,0 +1,7 @@
+urn: urn:gutoe:practice:protected-state.v1
+title: Protected contemplative state
+version: 1
+domain: practice
+content: While the user is in a deep contemplative state (shamatha, vipashyana, rigpa), no
+  interruptive output is produced. The kernel honors the protected window declared by ContemplativeState.
+source: Phase 1 / Group G CONTEMPLATIVE_STATE_ONTOLOGY.md

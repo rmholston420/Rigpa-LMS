@@ -1,19 +1,75 @@
+[project]
+name = "rigpa-lms-workspace"
+version = "0.0.0"
+description = "Rigpa-LMS monorepo workspace root (not a distributable package)."
+requires-python = ">=3.13"
+
+[tool.uv]
+package = false                              # workspace root is not itself a package
+required-version = "==0.11.19"               # pin uv per ADR-045 / user spec
+
+[tool.uv.workspace]
+members = ["backend", "plugins/*"]
+# scaffold is a copy-me template, not a runtime plugin.
+# Excluded so its deps don't resolve into every `uv sync` and its inert
+# package doesn't clutter the workspace graph. Test it standalone from
+# plugins/scaffold/ if needed. (Slice 2.1 copies it to plugins/knowsys/
+# which the glob then picks up automatically.)
+exclude = ["plugins/scaffold"]
+
+[tool.uv.sources]
+rigpa            = { workspace = true }
+rigpa-neurolink  = { workspace = true }
+
 [tool.ruff]
 line-length = 100
-select = ["E", "F", "I", "UP", "B", "SIM", "TCH"]
-ignore = ["E501"]
+target-version = "py313"
+
+[tool.ruff.lint]
+# Baseline rules apply repo-wide. The stricter Phase 1 ruleset
+# (security S, annotations ANN, docstrings D) is scoped to new kernel surfaces
+# via per-file-ignores below — see also ADR-025 (Coding Standard).
+select = ["E", "F", "I", "UP", "B", "SIM", "TCH", "S", "ANN", "D"]
+ignore = ["E501", "D100", "D101", "D102", "D103", "D104", "D105", "D107", "ANN401"]
 
 [tool.ruff.lint.per-file-ignores]
-"*/tests/*" = ["S101"]   # Allow assert in tests
+# Tests: assertions allowed; annotations/docstrings optional.
+"*/tests/*"      = ["S101", "ANN", "D"]
+"backend/tests/*" = ["S101", "ANN", "D"]
+# Migrations: auto-generated; do not enforce annotations/docstrings.
+"*/migrations/*" = ["D", "ANN", "E501"]
+# Scripts: utility CLIs; docstrings/security relaxed (subprocess use is expected).
+"scripts/*"      = ["D", "S"]
+# Legacy domain code (pre-Phase-1): keep baseline only; new kernel/protocols/core code
+# below remains under the full strict ruleset. Lift these ignores domain-by-domain as
+# each domain is hardened post-Phase-1.
+"backend/src/rigpa/domains/*"      = ["S", "ANN", "D"]
+"backend/src/rigpa/api/*"          = ["S", "ANN", "D"]
+"backend/src/rigpa/db/*"           = ["S", "ANN", "D"]
+"backend/src/rigpa/plugins/*"      = ["S", "ANN", "D"]
+"backend/src/rigpa/main.py"        = ["S", "ANN", "D"]
+"backend/src/rigpa/dependencies.py" = ["S", "ANN", "D"]
+"backend/src/rigpa/__init__.py"    = ["D"]
+"plugins/neurolink/*"              = ["S", "ANN", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.black]
+line-length = 100
+target-version = ["py313"]
 
 [tool.mypy]
 strict = false
 ignore_missing_imports = true
-python_version = "3.12"
+python_version = "3.13"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["backend/tests", "plugins/neurolink/tests"]
+markers = [
+    "phase1: Phase 1 (kernel cleanup + substrate) acceptance tests — run via `make test-phase-1`.",
+]
 filterwarnings = [
     "ignore::DeprecationWarning",
 ]

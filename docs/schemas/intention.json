@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rigpa-lms.local/schemas/intention.v1.json",
+  "title": "Intention",
+  "description": "APEX unified intention model (ADR-038, ADR-043). An Intention is the kernel target-trajectory primitive: a desired state, the path from current to target, and an approval tier governing how changes are applied.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "intention_id",
+    "subject",
+    "target_trajectory",
+    "current_state",
+    "owning_domain",
+    "change_approval_tier",
+    "created_at"
+  ],
+  "properties": {
+    "intention_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Server-generated UUID identifying this Intention."
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The thing being intended (e.g. 'meditation.daily_minutes', 'forge.queued_jobs')."
+    },
+    "target_trajectory": {
+      "type": "object",
+      "description": "JSON document describing the desired trajectory. Shape is owning-domain-specific; APEX validates only that it is JSON.",
+      "additionalProperties": true
+    },
+    "current_state": {
+      "type": "object",
+      "description": "JSON snapshot of the current observable state for this Intention.",
+      "additionalProperties": true
+    },
+    "time_horizon": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "Optional UTC deadline by which the trajectory should converge."
+    },
+    "owning_domain": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Domain or plugin that owns this Intention (e.g. 'apex', 'forge', 'neurolink')."
+    },
+    "change_approval_tier": {
+      "type": "string",
+      "enum": ["AUTONOMOUS", "POLICY_REVIEW", "HUMAN_REVIEW"],
+      "default": "HUMAN_REVIEW",
+      "description": "ChangeApprovalProtocol tier governing how deltas are applied (ADR-043)."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC timestamp when the Intention was first proposed."
+    },
+    "updated_at": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "UTC timestamp of the most recent server-side mutation."
+    }
+  }
+}
