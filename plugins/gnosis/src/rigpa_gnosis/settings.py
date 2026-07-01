@@ -21,12 +21,20 @@ class GnosisSettings(BaseSettings):
     ``phase_4_live_model`` to decide which flavour of
     :class:`LocalEmbeddingService` to construct in
     :py:meth:`GnosisPlugin.startup`.
+
+    ``env_file`` is intentionally NOT set here: pydantic-settings loads every
+    key from a dotenv file into a case-insensitive namespace and only THEN
+    applies ``env_prefix`` — which means non-prefixed keys like ``RIGPA_ENV``
+    or ``SECRET_KEY`` (both live in the kernel's ``.env``) trip
+    ``extra="forbid"`` at construction time. Kernel bootstrap (or the
+    developer's shell) is responsible for loading ``.env`` into the process
+    environment; plugin settings then read only real OS env vars, which
+    ``env_prefix`` filters correctly. This mirrors the Knowsys pattern
+    (see ``rigpa_knowsys.settings``).
     """
 
     model_config = SettingsConfigDict(
         env_prefix="RIGPA_PLUGIN_GNOSIS_",
-        env_file=".env",
-        env_file_encoding="utf-8",
         extra="forbid",
         frozen=True,
     )
