@@ -50,6 +50,7 @@ import uuid
 from typing import Annotated, TypedDict
 
 from rigpa_gnosis.pipeline.schemas import (
+    CritiqueReport,
     PlanOutput,
     ResearchScope,
     SearchResult,
@@ -107,10 +108,15 @@ class GnosisState(TypedDict, total=False):
     #: Consumed by CRITIQUE (Slice 4.7) and DELIVER (Slice 4.8).
     validation: "ValidationReport"
 
-    #: Short frozen tag identifying why the pipeline halted (Slice 4.6
-    #: emits ``"confidence_gate_triggered"``). Empty / absent on the
-    #: happy path. The graph runner (Slice 4.8) reads this to decide
-    #: whether to halt before CRITIQUE.
+    # --- CRITIQUE stage output (Slice 4.7) -------------------------------
+    #: Aggregate adversarial-review outcome. Absent until CRITIQUE runs.
+    #: Consumed by DELIVER (Slice 4.8) and the graph runner.
+    critique: "CritiqueReport"
+
+    #: Short frozen tag identifying why the pipeline halted. Slice 4.6
+    #: emits ``"confidence_gate_triggered"``; Slice 4.7 emits
+    #: ``"critique_escalation"`` when adversarial demotion re-trips the
+    #: 5% gate. Empty / absent on the happy path.
     failure_mode: str
 
     # --- control flow ----------------------------------------------------

@@ -14,7 +14,7 @@ inlined into LLM system prompts and long text bloats the token budget.
 
 from __future__ import annotations
 
-__all__ = ["AXIOMS", "SCOPE_DISCIPLINE"]
+__all__ = ["AXIOMS", "EPISTEMIC_HUMILITY", "SCOPE_DISCIPLINE"]
 
 
 #: Scoping-discipline axiom text. Read by the SCOPE stage's system prompt
@@ -28,8 +28,22 @@ SCOPE_DISCIPLINE: str = (
 )
 
 
+#: Epistemic-humility axiom text. Read by the CRITIQUE stage (Slice 4.7)
+#: to decide whether to append a humility caveat to the synthesis. When
+#: this axiom lookup returns a non-empty string the topic is treated as
+#: a domain of genuine uncertainty and the caveat is inlined into the
+#: CritiqueReport.
+EPISTEMIC_HUMILITY: str = (
+    "Epistemic humility: when a topic lies in a domain of genuine "
+    "uncertainty, name it. Prefer 'we do not yet know' to false "
+    "precision. Attach explicit humility caveats when the evidence base "
+    "is thin, contested, or spans multiple incompatible frameworks."
+)
+
+
 #: Registry of axiom-key → axiom-text for LOGOSQueryService's stub lookup.
 #: Slice 4.9 replaces this with a graph-backed loader.
 AXIOMS: dict[str, str] = {
     "research.scope_discipline": SCOPE_DISCIPLINE,
+    "research.epistemic_humility": EPISTEMIC_HUMILITY,
 }
