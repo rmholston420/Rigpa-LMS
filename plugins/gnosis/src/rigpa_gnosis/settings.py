@@ -9,6 +9,8 @@ so typos fail fast.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -90,4 +92,18 @@ class GnosisSettings(BaseSettings):
         ),
         ge=-1.0,
         le=1.0,
+    )
+
+    checkpoint_db_path: Path | None = Field(
+        default=None,
+        description=(
+            "Filesystem path for the LangGraph SQLite checkpointer used by "
+            "the Gnosis research pipeline (Slice 4.8, spec §4.G risk note). "
+            "When ``None`` (the default), the pipeline uses an in-process "
+            "``MemorySaver`` — suitable for tests and single-invocation "
+            "runs. Pointing at a file (e.g. ``/var/lib/rigpa/gnosis/"
+            "checkpoints.db``) enables resume-after-crash semantics between "
+            "the SEARCH+SYNTHESIZE-complete and CRITIQUE stages. Env var: "
+            "``RIGPA_PLUGIN_GNOSIS_CHECKPOINT_DB_PATH``."
+        ),
     )
