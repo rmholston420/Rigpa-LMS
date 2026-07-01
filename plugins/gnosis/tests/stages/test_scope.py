@@ -33,7 +33,6 @@ from rigpa.core.llm import LLMMessage, LLMResponse, WorkloadHint, set_gateway
 from rigpa_gnosis.pipeline.nodes.scope import (
     ResearchScopeNode,
     ScopeNodeError,
-    _extract_json_object,
     run_scope,
 )
 from rigpa_gnosis.pipeline.schemas import (
@@ -41,6 +40,7 @@ from rigpa_gnosis.pipeline.schemas import (
     DEFAULT_TIME_BUDGET_SECONDS,
     ResearchScope,
 )
+from rigpa_gnosis.pipeline.utils.parsing import extract_json_object as _extract_json_object
 from rigpa_gnosis.pipeline.state import GnosisState, new_initial_state
 from rigpa_gnosis.services.events import STAGE_COMPLETE_TOPIC
 from rigpa_gnosis.services.logos_query import (

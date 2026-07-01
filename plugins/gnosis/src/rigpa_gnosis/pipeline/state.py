@@ -1,6 +1,6 @@
 """``GnosisState`` — LangGraph state schema for the Gnosis research pipeline.
 
-Slice 4.3 introduces the minimum set of keys the SCOPE stage needs to
+Slice 4.3 introduced the minimum set of keys the SCOPE stage needs to
 run and hand off to SEARCH:
 
 * ``thread_id``: durable identifier for the research thread; also used
@@ -13,17 +13,31 @@ run and hand off to SEARCH:
   checkpointing).
 * ``error_log``: append-only reducer collecting stage failures.
 
-Later slices append their own keys (``search_results``, ``draft``,
-``critique``, ``final``, etc.) — kept out of Slice 4.3 to avoid dead
-state fields.
+Slice 4.4 adds SEARCH-stage keys:
+
+* ``plan``: :class:`PlanOutput` from the PLAN sub-stage.
+* ``subtasks``: list[SubTask] the supervisor is dispatching (a subset of
+  ``plan.subtasks`` with ``assigned_to`` filled in).
+* ``all_sources``: append-only accumulator of every :class:`SearchResult`
+  each subagent kept. Deduped by ``result_id`` before write-out.
+* ``failed_urls``: session-wide "tar-pit" cache of URLs we already know
+  are bad (fetch error, too short, low credibility, low relevance). Set
+  is unordered so we merge via ``|=`` at the reducer level.
+* ``source_degraded``: True if any SEARCH arm timed out; downstream
+  stages can decide whether to proceed with partial results.
+
+Later slices append their own keys (``draft``, ``critique``, ``final``,
+etc.) — kept out of Slice 4.4 to avoid dead state fields.
 
 Design notes:
 
 * The container is a plain ``TypedDict(total=False)`` so LangGraph node
   functions can return partial dicts and the graph runtime merges them
   in per the field reducers.
-* ``error_log`` uses ``operator.add`` as a LangGraph reducer so parallel
-  stage-error paths (Slice 4.6+) merge cleanly.
+* ``error_log`` and ``all_sources`` use ``operator.add`` as a LangGraph
+  reducer so parallel subagent completions merge cleanly.
+* ``failed_urls`` uses a set-union reducer so the tar-pit cache is
+  monotonic across the SEARCH fan-out.
 * We do **not** carry the ORM ``ResearchThread`` row here — persistence
   is handled by the node's session boundary. The thread_id string is
   the sole cross-node link.
@@ -35,9 +49,19 @@ import operator
 import uuid
 from typing import Annotated, TypedDict
 
-from rigpa_gnosis.pipeline.schemas import ResearchScope
+from rigpa_gnosis.pipeline.schemas import PlanOutput, ResearchScope, SearchResult, SubTask
 
-__all__ = ["GnosisState", "new_initial_state"]
+__all__ = ["GnosisState", "new_initial_state", "union_sets"]
+
+
+def union_sets(left: set[str], right: set[str]) -> set[str]:
+    """Set-union reducer for ``GnosisState.failed_urls``.
+
+    LangGraph reducers must be pure, associative, and total; ``|`` on
+    sets satisfies all three. Kept as a named callable so the annotation
+    below reads clearly and tests can import it.
+    """
+    return (left or set()) | (right or set())
 
 
 class GnosisState(TypedDict, total=False):
@@ -46,7 +70,8 @@ class GnosisState(TypedDict, total=False):
     All keys are optional (``total=False``) because individual nodes
     populate only what they produce. Slice 4.3 populates
     ``thread_id`` / ``raw_query`` at graph-construction time and
-    ``scope`` / ``current_stage`` at SCOPE completion.
+    ``scope`` / ``current_stage`` at SCOPE completion. Slice 4.4 adds
+    the PLAN + SEARCH fields.
     """
 
     # --- session identity -------------------------------------------------
@@ -57,6 +82,13 @@ class GnosisState(TypedDict, total=False):
 
     # --- SCOPE stage output ----------------------------------------------
     scope: ResearchScope
+
+    # --- PLAN / SEARCH stage output (Slice 4.4) --------------------------
+    plan: PlanOutput
+    subtasks: list[SubTask]
+    all_sources: Annotated[list[SearchResult], operator.add]
+    failed_urls: Annotated[set[str], union_sets]
+    source_degraded: bool
 
     # --- control flow ----------------------------------------------------
     current_stage: str
@@ -81,4 +113,7 @@ def new_initial_state(raw_query: str, *, thread_id: str | None = None) -> Gnosis
         raw_query=raw_query,
         current_stage="init",
         error_log=[],
+        all_sources=[],
+        failed_urls=set(),
+        source_degraded=False,
     )

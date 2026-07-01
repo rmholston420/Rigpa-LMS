@@ -16,6 +16,11 @@
 #     * ``check_prior_research`` / ``emit_step`` dropped — memory lookup
 #       is a Slice 4.5+ concern; progress events flow through the shared
 #       kernel EventBus (``gnosis.research.stage_complete``).
+#     * Slice 4.4 update: raw-SQL ``_persist_stage`` replaced with the
+#       declarative :class:`~rigpa_gnosis.models.research.ResearchStage`
+#       ORM path (D19 debt-repayment). Private ``_extract_json_object``
+#       extracted to :mod:`rigpa_gnosis.pipeline.utils.parsing` so PLAN
+#       and subagent nodes can share it.
 
 Consumes the caller's :class:`~rigpa_gnosis.pipeline.state.GnosisState`
 (specifically ``thread_id`` + ``raw_query``); produces an update dict
@@ -36,12 +41,14 @@ from typing import TYPE_CHECKING
 import structlog
 
 from rigpa.core.llm import LLMMessage, get_gateway
+from rigpa_gnosis.models.research import ResearchStage, ResearchThread
 from rigpa_gnosis.pipeline.prompts.scope import (
     SCOPE_SYSTEM_PROMPT,
     SCOPE_USER_TEMPLATE,
 )
 from rigpa_gnosis.pipeline.schemas import ResearchScope
 from rigpa_gnosis.pipeline.state import GnosisState
+from rigpa_gnosis.pipeline.utils.parsing import extract_json_object
 from rigpa_gnosis.services.events import publish_stage_complete
 from rigpa_gnosis.services.logos_query import LOGOSQueryService
 
@@ -59,25 +66,6 @@ class ScopeNodeError(RuntimeError):
     Callers catch this to record ``status=ERROR`` on the stage event and
     surface a diagnostic to the graph runner.
     """
-
-
-def _extract_json_object(text: str) -> dict:
-    """Extract the first JSON object embedded in ``text``.
-
-    LLMs occasionally wrap JSON in markdown fences or prose despite
-    instructions to the contrary. We scan for the first ``{`` and the
-    last ``}`` and parse the enclosed slab. Raises :class:`ValueError`
-    if no balanced object is found.
-
-    Kept private because the semantics are stricter than a general JSON
-    extractor: we assume exactly one top-level object.
-    """
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError(f"No JSON object found in LLM output: {text[:200]!r}")
-    slab = text[start : end + 1]
-    return json.loads(slab)
 
 
 class ResearchScopeNode:
@@ -214,7 +202,7 @@ class ResearchScopeNode:
             raise ScopeNodeError(f"SCOPE gateway call failed: {exc}") from exc
 
         try:
-            data = _extract_json_object(response.content)
+            data = extract_json_object(response.content)
         except (ValueError, json.JSONDecodeError) as exc:
             raise ScopeNodeError(
                 f"SCOPE LLM returned invalid JSON: {response.content[:200]!r}"
@@ -235,57 +223,53 @@ class ResearchScopeNode:
         thread_id: str,
         scope: ResearchScope,
     ) -> None:
-        """Insert (or upsert) the SCOPE row in ``research_stages``.
+        """Upsert the SCOPE row in ``research_stages`` via the declarative ORM.
 
-        Uses raw SQL (via ``sqlalchemy.text``) so we do not need an ORM
-        model in Slice 4.3 — the table is trivial and the migration
-        (``gnosis_a00002_research_tables``) is the source of truth for
-        its shape. Slice 4.4 will introduce declarative models when the
-        graph runner needs them.
+        Slice 4.4 repays D19 by dropping the Slice-4.3 raw-SQL escape
+        hatch. Uses a dialect-agnostic
+        ``SELECT``-then-``INSERT/UPDATE`` pattern so the same code path
+        works on the Postgres production dialect and the SQLite CI
+        dialect. ADR-007's within-plugin FK carve-out still applies:
+        both ``research_threads`` and ``research_stages`` are Gnosis-
+        owned.
         """
-        from sqlalchemy import text
+        from sqlalchemy import select
 
-        # Ensure the thread row exists (idempotent upsert). ADR-007
-        # forbids cross-plugin FKs; ``research_threads`` and
-        # ``research_stages`` are both gnosis-owned so within-plugin FKs
-        # are fine (see migration).
-        await session.execute(
-            text(
-                """
-                INSERT INTO research_threads (thread_id, raw_query, created_at)
-                VALUES (:thread_id, :raw_query, :created_at)
-                ON CONFLICT (thread_id) DO NOTHING
-                """
-            ),
-            {
-                "thread_id": thread_id,
-                "raw_query": scope.refined_query,
-                "created_at": datetime.now(timezone.utc),
-            },
+        now = datetime.now(timezone.utc)
+
+        # Ensure the thread row exists (idempotent).
+        existing_thread = await session.get(ResearchThread, thread_id)
+        if existing_thread is None:
+            session.add(
+                ResearchThread(
+                    thread_id=thread_id,
+                    raw_query=scope.refined_query,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+
+        stmt = select(ResearchStage).where(
+            ResearchStage.thread_id == thread_id,
+            ResearchStage.stage == "SCOPE",
         )
-        await session.execute(
-            text(
-                """
-                INSERT INTO research_stages
-                    (thread_id, stage, status, scope_hash, payload_json, completed_at)
-                VALUES
-                    (:thread_id, :stage, :status, :scope_hash, :payload_json, :completed_at)
-                ON CONFLICT (thread_id, stage) DO UPDATE SET
-                    status = EXCLUDED.status,
-                    scope_hash = EXCLUDED.scope_hash,
-                    payload_json = EXCLUDED.payload_json,
-                    completed_at = EXCLUDED.completed_at
-                """
-            ),
-            {
-                "thread_id": thread_id,
-                "stage": "SCOPE",
-                "status": "COMPLETE",
-                "scope_hash": scope.scope_hash,
-                "payload_json": scope.model_dump_json(),
-                "completed_at": datetime.now(timezone.utc),
-            },
-        )
+        existing = (await session.execute(stmt)).scalar_one_or_none()
+        if existing is None:
+            session.add(
+                ResearchStage(
+                    thread_id=thread_id,
+                    stage="SCOPE",
+                    status="COMPLETE",
+                    scope_hash=scope.scope_hash,
+                    payload_json=scope.model_dump_json(),
+                    completed_at=now,
+                )
+            )
+        else:
+            existing.status = "COMPLETE"
+            existing.scope_hash = scope.scope_hash
+            existing.payload_json = scope.model_dump_json()
+            existing.completed_at = now
 
 
 async def run_scope(
