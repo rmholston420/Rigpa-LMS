@@ -2225,7 +2225,9 @@ name = "rigpa-knowsys"
 version = "0.1.0"
 source = { editable = "plugins/knowsys" }
 dependencies = [
+    { name = "cryptography" },
     { name = "fastapi" },
+    { name = "jcs" },
     { name = "pgvector" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -2251,8 +2253,10 @@ migrations = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", marker = "extra == 'migrations'", specifier = ">=1.13" },
+    { name = "cryptography", specifier = ">=42" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "fastapi-mcp", marker = "extra == 'mcp'", specifier = ">=0.3" },
+    { name = "jcs", specifier = ">=0.2.1" },
     { name = "pgvector", specifier = ">=0.3" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic-settings", specifier = ">=2.0" },

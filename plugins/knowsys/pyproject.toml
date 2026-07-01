@@ -16,6 +16,8 @@ dependencies = [
     "sqlalchemy>=2.0",           # ORM (Slice 2.2)
     "pgvector>=0.3",             # Vector(768) column for notes_embeddings (ADR-036)
     "watchfiles>=0.20",          # vault file watcher for wikilink extraction (Slice 2.6, ADR-035)
+    "jcs>=0.2.1",                # JCS canonical JSON for signed export envelopes (Slice 2.7, ADR-006a)
+    "cryptography>=42",          # Ed25519 signing/verify for export envelopes (Slice 2.7, ADR-006)
 ]
 
 [project.optional-dependencies]
