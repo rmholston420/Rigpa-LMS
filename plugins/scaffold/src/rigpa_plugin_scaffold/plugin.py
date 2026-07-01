@@ -19,6 +19,7 @@ The scaffold's ``startup``/``shutdown`` are intentionally no-ops. Health
 returns ``ok`` immediately so the contract test can measure a sub-500 ms
 budget without touching I/O.
 """
+
 from __future__ import annotations
 
 from pathlib import Path

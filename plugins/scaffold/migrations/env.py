@@ -12,6 +12,7 @@ The scaffold file below is deliberately minimal but syntactically valid, so
 ``alembic upgrade head`` / ``downgrade base`` round-trip against an empty
 metadata succeeds on a fresh database.
 """
+
 from __future__ import annotations
 
 import os

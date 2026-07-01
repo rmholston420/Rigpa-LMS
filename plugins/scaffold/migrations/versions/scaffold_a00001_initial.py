@@ -14,18 +14,19 @@ When forking:
 4. Do NOT create ForeignKey constraints targeting other plugins' tables
    (ADR-007). Use logical UUID references instead.
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from typing import Sequence
+    from collections.abc import Sequence
 
 # Alembic identifiers ------------------------------------------------------
 revision: str = "scaffold_a00001_initial"
 down_revision: str | None = None
-branch_labels: "Sequence[str] | None" = None
-depends_on: "Sequence[str] | None" = None
+branch_labels: Sequence[str] | None = None
+depends_on: Sequence[str] | None = None
 
 
 def upgrade() -> None:

@@ -5,6 +5,7 @@ forking the scaffold (e.g. ``RIGPA_PLUGIN_KNOWSYS_*`` for the Knowsys plugin).
 
 Uses Pydantic v2 + pydantic-settings per ADR-025.
 """
+
 from __future__ import annotations
 
 from pydantic import Field

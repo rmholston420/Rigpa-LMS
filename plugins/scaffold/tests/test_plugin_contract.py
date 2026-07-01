@@ -13,6 +13,7 @@ Covers:
 - ``health_check()`` returns in under 500 ms without touching I/O
   (Slice 2.1 acceptance budget).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +23,6 @@ import time
 
 import pytest
 from fastapi import FastAPI
-
 from rigpa.core.plugins import RigpaPlugin
 from rigpa_plugin_scaffold.plugin import ScaffoldPlugin
 
@@ -100,9 +100,7 @@ def test_no_cross_plugin_imports() -> None:
         "rigpa_vlife",
         "rigpa_neurolink",
     )
-    scaffold_modules = [
-        name for name in sys.modules if name.startswith("rigpa_plugin_scaffold")
-    ]
+    scaffold_modules = [name for name in sys.modules if name.startswith("rigpa_plugin_scaffold")]
     for mod_name in scaffold_modules:
         mod = sys.modules[mod_name]
         for attr in dir(mod):
