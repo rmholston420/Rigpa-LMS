@@ -26,8 +26,15 @@ Slice status:
   ``POST /api/v1/knowsys/import`` — JCS-canonicalised, Ed25519-signed
   vault export envelopes (ADR-006/006a). Signing key is injected via a
   FastAPI ``Depends`` seam so tests can supply an ephemeral keypair.
-- Slices 2.8–2.11 wire the FSRS review, PARA seeding, and the Knowsys
-  MCP server.
+- Slices 2.8–2.10 wire the FSRS review, kernel frontend shell, and the
+  PARA folder seed.
+- Slice 2.11 wires the ``fastapi-mcp`` server via the ``HasMCPServer``
+  optional Protocol (ADR-011a / ADR-027). ``get_mcp_server()`` returns
+  the FastAPI application built by
+  :func:`mcp_servers.knowsys.server.build_knowsys_mcp_app`; the plugin
+  caches the instance so the aggregating proxy and the stand-alone
+  uvicorn process share the same app object.
+- Slice 2.12 subscribes to ``apex.intention.updated`` to close the LMS loop.
 
 Dependency contract (ADR-009):
 
@@ -51,6 +58,12 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
 log = structlog.get_logger(__name__)
+
+# Default port for the stand-alone Knowsys MCP server (ADR-027, spec §2.11).
+# Not bound at import time; the plugin only records the assignment so an
+# operator running ``uvicorn mcp_servers.knowsys.server:app --port ...``
+# has a single source of truth for the canonical port.
+KNOWSYS_MCP_PORT: int = 8011
 
 
 class KnowsysPlugin:
@@ -77,6 +90,10 @@ class KnowsysPlugin:
 
     def __init__(self: KnowsysPlugin) -> None:
         self._started: bool = False
+        # Lazy MCP-app cache. Populated on first ``get_mcp_server()``
+        # call so importing this module (e.g. from Alembic env) never
+        # constructs a FastAPI app and never touches the token service.
+        self._mcp_app: FastAPI | None = None
 
     # ------------------------------------------------------------------
     # Required lifecycle
@@ -128,4 +145,41 @@ class KnowsysPlugin:
             "status": "ok" if self._started else "degraded",
             "name": self.name,
             "version": self.version,
+            "mcp_server_ready": self._mcp_app is not None,
         }
+
+    # ------------------------------------------------------------------
+    # Optional HasMCPServer (ADR-011a / ADR-027 — Slice 2.11)
+    # ------------------------------------------------------------------
+
+    def get_mcp_server(self: KnowsysPlugin) -> object:
+        """Return the FastAPI app hosting the Knowsys MCP tool routes.
+
+        Cached after the first call so the aggregating proxy
+        (:mod:`rigpa.mcp_proxy`) and any in-process caller share one app
+        instance — critical because FastAPI's ``dependency_overrides``
+        dict is per-app, and diverging instances would silently ignore
+        overrides applied to the "other" copy.
+
+        Return type is ``object`` (not ``FastAPI``) to match the
+        ``HasMCPServer`` Protocol signature; the concrete type is
+        :class:`fastapi.FastAPI` and callers may cast as needed.
+        """
+        if self._mcp_app is None:
+            # Local import: keeps ``fastapi`` and the tools module off
+            # the plugin's import graph for tooling (Alembic env, model
+            # discovery) that only needs the ORM.
+            from mcp_servers.knowsys.server import build_knowsys_mcp_app
+
+            self._mcp_app = build_knowsys_mcp_app()
+            log.info(
+                "knowsys_mcp_server_built",
+                port=KNOWSYS_MCP_PORT,
+                tools=[
+                    "search_notes",
+                    "create_note",
+                    "get_review_queue",
+                    "list_tags",
+                ],
+            )
+        return self._mcp_app
