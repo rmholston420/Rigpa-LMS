@@ -42,6 +42,11 @@ from rigpa_knowsys.services.events import (
     IngestCompletedPayload,
     publish_ingest_completed,
 )
+from rigpa_knowsys.services.graph_protocol import GraphClient, NoopGraphClient
+from rigpa_knowsys.services.graph_service import (
+    resolve_broken_links_for_note,
+    resync_note_links,
+)
 from rigpa_knowsys.services.ocr_stub import run_ocr
 from rigpa_knowsys.services.virusscan_hook import (
     VirusScanError,
@@ -213,6 +218,55 @@ async def embed_and_store_note(
         )
 
 
+async def resync_backlinks_for_note(
+    session: AsyncSession,
+    note: Note,
+    graph_client: GraphClient,
+) -> None:
+    """Write ``note``'s ``[[wikilinks]]`` into ``notes_links`` (Slice 2.6 wiring).
+
+    Mirrors :func:`embed_and_store_note`'s best-effort contract: this function
+    NEVER raises, so a wikilink/graph failure can never fail an otherwise
+    successful ingest. Two graph-service calls run under one try/except:
+
+    * :func:`resync_note_links` — persists this note's *outgoing* wikilinks as
+      ``notes_links`` rows (resolved + broken), so backlink reads for the
+      targets it points at start returning this note.
+    * :func:`resolve_broken_links_for_note` — back-fills previously-broken links
+      from *other* notes that pointed at this note's title, so ingest order
+      does not matter (a note linked before its target existed resolves once
+      the target lands).
+
+    Neither graph-service function commits internally, so we commit here after
+    both mutate ``notes_links``. On any failure we log a structured
+    ``knowsys_backlink_resync_failed`` event and continue; the caller advances
+    the job to ``COMPLETED`` regardless.
+    """
+    try:
+        await resync_note_links(
+            session,
+            source_note_id=note.id,
+            body=note.body or "",
+            graph_client=graph_client,
+        )
+        await resolve_broken_links_for_note(
+            session,
+            note_id=note.id,
+            title=note.title,
+            graph_client=graph_client,
+        )
+        await session.commit()
+        log.info("knowsys_ingest_backlinks_resynced", note_id=str(note.id))
+    except Exception as exc:  # noqa: BLE001 — backlinks must never fail ingest.
+        await session.rollback()
+        log.error(
+            "knowsys_backlink_resync_failed",
+            note_id=str(note.id),
+            error_type=type(exc).__name__,
+            error=str(exc),
+        )
+
+
 # ---------------------------------------------------------------------------
 # Public API — router calls these two functions.
 # ---------------------------------------------------------------------------
@@ -263,6 +317,7 @@ async def run_ingest_pipeline(
     job_id: uuid.UUID,
     upload: UploadRequest,
     embedding_service: EmbeddingService | None = None,
+    graph_client: GraphClient | None = None,
 ) -> None:
     """Advance ``job_id`` through the ingest state machine.
 
@@ -280,6 +335,13 @@ async def run_ingest_pipeline(
     written after the ``Note`` is committed. It is optional and best-effort:
     a missing or failing service never fails the ingest (see
     :func:`embed_and_store_note`).
+
+    ``graph_client`` (Slice 2.6 wiring) is the backlink graph adapter. The
+    router resolves it from ``app.state.graph_client`` when a concrete client
+    is bound; otherwise it stays ``None`` and the pipeline defaults to a
+    :class:`NoopGraphClient`. The ``notes_links`` rows are written to Postgres
+    regardless of the graph client, so the noop is sufficient for backlinks
+    (see :func:`resync_backlinks_for_note`). Best-effort: never fails ingest.
     """
     started_wall = time.monotonic()
     job = await session.get(NoteIngestJob, job_id)
@@ -346,6 +408,14 @@ async def run_ingest_pipeline(
         # (degraded:true → false). Best-effort: never fails the ingest.
         await embed_and_store_note(session, note, embedding_service)
 
+        # ---- BACKLINKS (Slice 2.6 wiring) -------------------------------
+        # Extract this note's [[wikilinks]] into notes_links and back-fill
+        # any previously-broken links that pointed at this note's title.
+        # Best-effort: a wikilink/graph failure never fails the ingest.
+        await resync_backlinks_for_note(
+            session, note, graph_client if graph_client is not None else NoopGraphClient()
+        )
+
         # ---- COMPLETED --------------------------------------------------
         ingest_duration_ms = int((time.monotonic() - started_wall) * 1000)
         await _advance_state(session, job, STATE_COMPLETED)
@@ -395,5 +465,6 @@ __all__ = [
     "compute_content_hash",
     "create_ingest_job",
     "embed_and_store_note",
+    "resync_backlinks_for_note",
     "run_ingest_pipeline",
 ]
