@@ -117,6 +117,41 @@ class GnosisSettings(BaseSettings):
         gt=0.0,
     )
 
+    knowsys_search_url: str = Field(
+        default="http://localhost:8000/api/v1/knowsys/search",
+        description=(
+            "Knowsys retrieval endpoint (spec §4.D, ADR-007). The SEARCH "
+            "stage's ``knowsys`` arm POSTs ``{query, top_k}`` here per "
+            "sub-task query and maps the hits to ``SearchResult``s. "
+            "Non-fatal on network failure, non-200, or ``degraded=true`` — "
+            "the arm returns ``[]`` and the supervisor marks the source "
+            "degraded. Env var: "
+            "``RIGPA_PLUGIN_GNOSIS_KNOWSYS_SEARCH_URL``."
+        ),
+    )
+
+    knowsys_search_timeout_seconds: float = Field(
+        default=5.0,
+        description=(
+            "HTTP timeout for a single Knowsys search call. Kept short "
+            "because the arm is non-fatal — blocking the SEARCH supervisor "
+            "on a degraded Knowsys defeats the purpose of the fail-open "
+            "contract."
+        ),
+        gt=0.0,
+    )
+
+    knowsys_search_top_k: int = Field(
+        default=10,
+        description=(
+            "``top_k`` sent to the Knowsys search endpoint per query. "
+            "Bounded upstream at 100 by the router; the arm defaults to a "
+            "modest fan-in so a single sub-task cannot flood SYNTHESIZE."
+        ),
+        ge=1,
+        le=100,
+    )
+
     qdrant_url: str = Field(
         default="http://127.0.0.1:6333",
         description=(

@@ -104,6 +104,7 @@ if TYPE_CHECKING:
 __all__ = [
     "PipelineDependencies",
     "build_graph",
+    "build_pipeline_dependencies",
     "make_checkpointer",
     "STAGE_NODE_NAMES",
 ]
@@ -366,3 +367,51 @@ def build_graph(
     if checkpointer is not None:
         return graph.compile(checkpointer=checkpointer)
     return graph.compile()
+
+
+def build_pipeline_dependencies(
+    *,
+    settings: Any,
+    logos: _LOGOSLike | None = None,
+    embedding_service: LocalEmbeddingService | None = None,
+    session: AsyncSession | None = None,
+    knowsys_auth_token: str | None = None,
+    scope_constraints: str = "",
+    publish_events: bool = True,
+) -> PipelineDependencies:
+    """Assemble the production :class:`PipelineDependencies` bundle.
+
+    This is the natural graph-construction seam for a real research run:
+    a research entrypoint resolves the runtime collaborators (LOGOS, the
+    embedding service, a DB session) and hands them here alongside the
+    :class:`~rigpa_gnosis.settings.GnosisSettings`. The factory populates
+    the live ``knowsys`` SEARCH arm from settings while leaving
+    ``open_web`` and ``gnosis_memory`` as ``None`` — the SEARCH node
+    falls back to their Slice-4.4 stubs, which are still genuinely
+    blocked (open-web MCP + governance token minting; the Qdrant upsert
+    subscriber). Every field stays injectable so tests can substitute
+    fakes.
+
+    NOTE (wiring): as of this slice the pipeline is only invoked via
+    tests — there is no live research entrypoint calling
+    :func:`build_graph` yet. This factory is the seam that entrypoint
+    will call; wiring it here keeps the ``knowsys`` arm's construction in
+    one place so the eventual entrypoint is a thin adapter.
+    """
+    # Deferred import so ``graph`` stays importable without the arm's
+    # httpx dependency chain when a caller only needs ``build_graph``.
+    from rigpa_gnosis.pipeline.arms import KnowsysSearchArm
+
+    knowsys_arm = KnowsysSearchArm.from_settings(
+        settings,
+        auth_token=knowsys_auth_token,
+    )
+    return PipelineDependencies(
+        logos=logos,
+        embedding_service=embedding_service,
+        session=session,
+        knowsys_arm=knowsys_arm,
+        scope_constraints=scope_constraints,
+        settings=settings,
+        publish_events=publish_events,
+    )
