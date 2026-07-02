@@ -12,9 +12,11 @@
  */
 import { useEffect, useState } from "react";
 import { BrowserRouter, NavLink, useNavigate } from "react-router-dom";
+import { Moon, Sun } from "lucide-react";
 import { listPlugins } from "./shell/extensions";
 import { PluginRoutes } from "./shell/PluginRoutes";
 import { selectIsAuthenticated, useAuthStore } from "./shell/authStore";
+import { selectTheme, useThemeStore } from "./shell/themeStore";
 
 // Side-effect import: each plugin's index.ts calls registerPlugin() at
 // module load. Adding an import here is the only place the kernel
@@ -23,6 +25,38 @@ import "./plugins/knowsys";
 import "./plugins/magi";
 import "./plugins/gnosis";
 import "./plugins/dashboard";
+
+function ThemeToggle() {
+  const theme = useThemeStore(selectTheme);
+  const toggleTheme = useThemeStore((s) => s.toggleTheme);
+  const isDark = theme === "dark";
+
+  return (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-pressed={isDark}
+      data-testid="theme-toggle"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "var(--space-2)",
+        marginTop: "var(--space-2)",
+        padding: "var(--space-2) 0",
+        justifyContent: "center",
+        background: "none",
+        border: "1px solid var(--color-border)",
+        borderRadius: 4,
+        color: "var(--color-fg)",
+        cursor: "pointer",
+      }}
+    >
+      {isDark ? <Sun aria-hidden size={16} /> : <Moon aria-hidden size={16} />}
+      {isDark ? "Light" : "Dark"}
+    </button>
+  );
+}
 
 function Shell() {
   const navigate = useNavigate();
@@ -84,6 +118,7 @@ function Shell() {
           >
             Log out
           </button>
+          <ThemeToggle />
         </nav>
       )}
       <main style={{ flex: 1, padding: "var(--space-6)" }}>
@@ -95,7 +130,12 @@ function Shell() {
 
 export function App() {
   const restore = useAuthStore((s) => s.restore);
+  const initTheme = useThemeStore((s) => s.initTheme);
   const [restored, setRestored] = useState(false);
+
+  useEffect(() => {
+    initTheme();
+  }, [initTheme]);
 
   useEffect(() => {
     void restore().finally(() => setRestored(true));

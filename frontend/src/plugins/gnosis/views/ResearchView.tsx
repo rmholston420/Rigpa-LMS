@@ -472,7 +472,7 @@ export default function ResearchView() {
               padding: "var(--space-3)",
               borderRadius: 6,
               border: "1px solid var(--color-danger, #b00020)",
-              background: "rgba(176, 0, 32, 0.06)",
+              background: "var(--color-danger-surface, rgba(176, 0, 32, 0.06))",
               color: "var(--color-danger, #b00020)",
             }}
           >

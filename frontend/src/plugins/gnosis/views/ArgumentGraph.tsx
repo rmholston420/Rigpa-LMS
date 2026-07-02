@@ -15,13 +15,27 @@
  */
 import { useMemo } from "react";
 import ForceGraph2D from "react-force-graph-2d";
+import { readThemeColor, selectTheme, useThemeStore } from "@/shell/themeStore";
 import type { ClaimGraph, ClaimRelation } from "@/plugins/gnosis/store";
 
-const RELATION_COLOR: Record<ClaimRelation, string> = {
+// Light-mode fallbacks; live values come from the theme tokens
+// (--relation-*) via readThemeColor so the edges stay legible on both the
+// light and dark force-graph canvas.
+const RELATION_FALLBACK: Record<ClaimRelation, string> = {
   supports: "#2d6a4f",
   contradicts: "#b00020",
   refines: "#b8860b",
 };
+
+const RELATION_VAR: Record<ClaimRelation, string> = {
+  supports: "--relation-supports",
+  contradicts: "--relation-contradicts",
+  refines: "--relation-refines",
+};
+
+function relationColor(rel: ClaimRelation): string {
+  return readThemeColor(RELATION_VAR[rel], RELATION_FALLBACK[rel]);
+}
 
 const RELATION_LABEL: Record<ClaimRelation, string> = {
   supports: "Supports",
@@ -44,7 +58,7 @@ function Legend() {
         flexWrap: "wrap",
       }}
     >
-      {(Object.keys(RELATION_COLOR) as ClaimRelation[]).map((rel) => (
+      {(Object.keys(RELATION_LABEL) as ClaimRelation[]).map((rel) => (
         <li
           key={rel}
           style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}
@@ -55,7 +69,7 @@ function Legend() {
               display: "inline-block",
               width: 16,
               height: 3,
-              background: RELATION_COLOR[rel],
+              background: relationColor(rel),
             }}
           />
           {RELATION_LABEL[rel]}
@@ -66,6 +80,11 @@ function Legend() {
 }
 
 export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
+  // Re-render (and re-read the JS-driven canvas colors) on a theme flip.
+  useThemeStore(selectTheme);
+  const graphBg = readThemeColor("--graph-bg", "#ffffff");
+  const graphNode = readThemeColor("--graph-node", "#333333");
+
   const graphData = useMemo(() => {
     if (graph === null) return { nodes: [], links: [] };
     return {
@@ -106,10 +125,12 @@ export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
               graphData={graphData}
               width={600}
               height={400}
+              backgroundColor={graphBg}
+              nodeColor={() => graphNode}
               linkColor={(link) =>
-                RELATION_COLOR[
-                  (link as { relation?: ClaimRelation }).relation ?? "supports"
-                ] ?? "#2d6a4f"
+                relationColor(
+                  (link as { relation?: ClaimRelation }).relation ?? "supports",
+                )
               }
               linkLabel={(link) => (link as { label?: string }).label ?? ""}
               linkDirectionalArrowLength={6}

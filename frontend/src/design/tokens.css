@@ -4,16 +4,46 @@
  * Global CSS variables live here. Plugin-scoped overrides are declared
  * inline via `RigpaFrontendPlugin.designTokens` and are applied to the
  * plugin's route subtree only (see shell/PluginRoutes.tsx).
+ *
+ * Theming (Slice UI-1): the palette is semantic and dual-valued. Light
+ * values are the `:root` default; a `[data-theme="dark"]` selector on the
+ * document root overrides them for dark mode. The shell's theme store
+ * (shell/themeStore.ts) sets that attribute from localStorage / the OS
+ * `prefers-color-scheme`. Components reference only the semantic tokens
+ * (never a raw hex), so a single attribute flip re-themes the whole app.
  */
-:root {
-  /* Neutrals */
+:root,
+:root[data-theme="light"] {
+  /* Neutrals / surfaces */
   --color-bg: #ffffff;
+  --color-surface: #f7f7f8;
   --color-fg: #1a1a1a;
+  --color-text: #1a1a1a;
   --color-muted: #6b6b6b;
+  --color-text-muted: #6b6b6b;
   --color-border: #e5e5e5;
 
   /* Kernel accent (overridable per plugin) */
   --color-accent: #333333;
+  --on-accent: #ffffff;
+
+  /* Status colors */
+  --color-success: #2d6a4f;
+  --color-warning: #b7791f;
+  --color-danger: #b00020;
+  --color-danger-surface: rgba(176, 0, 32, 0.06);
+
+  /* Force-graph canvas (react-force-graph-2d, colors set in JS) */
+  --graph-bg: #ffffff;
+  --graph-node: #333333;
+  --graph-label: #1a1a1a;
+  --graph-link: #2d6a4f;
+  --graph-link-broken: #b00020;
+
+  /* Argument-graph relation edges (gnosis Layer 3) */
+  --relation-supports: #2d6a4f;
+  --relation-contradicts: #b00020;
+  --relation-refines: #b8860b;
 
   /* Typography */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -30,6 +60,39 @@
   --space-8: 32px;
 }
 
+:root[data-theme="dark"] {
+  /* Neutrals / surfaces */
+  --color-bg: #121417;
+  --color-surface: #1c1f24;
+  --color-fg: #e8e9eb;
+  --color-text: #e8e9eb;
+  --color-muted: #9aa0a8;
+  --color-text-muted: #9aa0a8;
+  --color-border: #2c313a;
+
+  /* Kernel accent (overridable per plugin) */
+  --color-accent: #c9ccd1;
+  --on-accent: #121417;
+
+  /* Status colors — brightened for contrast on the dark canvas */
+  --color-success: #4caf7f;
+  --color-warning: #e0a13c;
+  --color-danger: #ff6b81;
+  --color-danger-surface: rgba(255, 107, 129, 0.12);
+
+  /* Force-graph canvas */
+  --graph-bg: #16181d;
+  --graph-node: #c9ccd1;
+  --graph-label: #e8e9eb;
+  --graph-link: #4caf7f;
+  --graph-link-broken: #ff6b81;
+
+  /* Argument-graph relation edges — brighter shades for the dark canvas */
+  --relation-supports: #4caf7f;
+  --relation-contradicts: #ff6b81;
+  --relation-refines: #e0b84c;
+}
+
 html,
 body,
 #root {
@@ -41,4 +104,11 @@ body,
   font-family: var(--font-sans);
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
+}
+
+/* Smooth the light↔dark flip without animating layout. */
+html {
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
 }

@@ -168,7 +168,7 @@ export function LoginView() {
             border: "none",
             borderRadius: 4,
             background: "var(--color-accent, #3b5bdb)",
-            color: "#fff",
+            color: "var(--on-accent, #fff)",
             cursor: isLoading ? "default" : "pointer",
             opacity: isLoading ? 0.7 : 1,
           }}
