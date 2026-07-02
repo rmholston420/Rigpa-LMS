@@ -20,6 +20,8 @@ import type { components } from "@sdk";
 type SearchHitPayload = components["schemas"]["SearchHitPayload"];
 type BacklinkHit = components["schemas"]["BacklinkHit"];
 type IngestUploadResponse = components["schemas"]["IngestUploadResponse"];
+type PropertyGraphNode = components["schemas"]["PropertyGraphNode"];
+type PropertyGraphEdge = components["schemas"]["PropertyGraphEdge"];
 
 /** Shared four-state async lifecycle used by every knowsys workflow. */
 export type KnowsysAsyncStatus = "idle" | "loading" | "success" | "error";
@@ -47,6 +49,12 @@ export interface KnowsysState {
   backlinksError: string | null;
   backlinksNoteId: string | null;
 
+  // ---- Property graph (GET /knowsys/graph/property) ----
+  propertyGraphNodes: PropertyGraphNode[];
+  propertyGraphEdges: PropertyGraphEdge[];
+  propertyGraphStatus: KnowsysAsyncStatus;
+  propertyGraphError: string | null;
+
   // ---- Ingest upload (POST /knowsys/ingest/upload) ----
   ingestStatus: KnowsysAsyncStatus;
   ingestError: string | null;
@@ -62,6 +70,13 @@ export interface KnowsysState {
   setBacklinksLoading: (noteId: string) => void;
   setBacklinksSuccess: (noteId: string, backlinks: BacklinkHit[]) => void;
   setBacklinksError: (noteId: string, message: string) => void;
+
+  setPropertyGraphLoading: () => void;
+  setPropertyGraphSuccess: (
+    nodes: PropertyGraphNode[],
+    edges: PropertyGraphEdge[],
+  ) => void;
+  setPropertyGraphError: (message: string) => void;
 
   setIngestLoading: () => void;
   setIngestSuccess: (result: IngestUploadResponse) => void;
@@ -82,6 +97,11 @@ export const useKnowsysStore = create<KnowsysState>((set) => ({
   backlinksStatus: "idle",
   backlinksError: null,
   backlinksNoteId: null,
+
+  propertyGraphNodes: [],
+  propertyGraphEdges: [],
+  propertyGraphStatus: "idle",
+  propertyGraphError: null,
 
   ingestStatus: "idle",
   ingestError: null,
@@ -127,6 +147,23 @@ export const useKnowsysStore = create<KnowsysState>((set) => ({
       backlinks: [],
     }),
 
+  setPropertyGraphLoading: () =>
+    set({ propertyGraphStatus: "loading", propertyGraphError: null }),
+  setPropertyGraphSuccess: (propertyGraphNodes, propertyGraphEdges) =>
+    set({
+      propertyGraphNodes,
+      propertyGraphEdges,
+      propertyGraphStatus: "success",
+      propertyGraphError: null,
+    }),
+  setPropertyGraphError: (message) =>
+    set({
+      propertyGraphStatus: "error",
+      propertyGraphError: message,
+      propertyGraphNodes: [],
+      propertyGraphEdges: [],
+    }),
+
   setIngestLoading: () =>
     set({ ingestStatus: "loading", ingestError: null, ingestResult: null }),
   setIngestSuccess: (ingestResult) =>
@@ -154,6 +191,15 @@ export const selectKnowsysBacklinksError = (s: KnowsysState) =>
   s.backlinksError;
 export const selectKnowsysBacklinksNoteId = (s: KnowsysState) =>
   s.backlinksNoteId;
+
+export const selectKnowsysPropertyGraphNodes = (s: KnowsysState) =>
+  s.propertyGraphNodes;
+export const selectKnowsysPropertyGraphEdges = (s: KnowsysState) =>
+  s.propertyGraphEdges;
+export const selectKnowsysPropertyGraphStatus = (s: KnowsysState) =>
+  s.propertyGraphStatus;
+export const selectKnowsysPropertyGraphError = (s: KnowsysState) =>
+  s.propertyGraphError;
 
 export const selectKnowsysIngestStatus = (s: KnowsysState) => s.ingestStatus;
 export const selectKnowsysIngestError = (s: KnowsysState) => s.ingestError;

@@ -3731,6 +3731,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+graph = [
+    { name = "rigpa", extra = ["graph"] },
+]
 live = [
     { name = "rigpa-gnosis", extra = ["live"] },
 ]
@@ -3738,12 +3741,13 @@ live = [
 [package.metadata]
 requires-dist = [
     { name = "rigpa", editable = "backend" },
+    { name = "rigpa", extras = ["graph"], marker = "extra == 'graph'", editable = "backend" },
     { name = "rigpa-gnosis", editable = "plugins/gnosis" },
     { name = "rigpa-gnosis", extras = ["live"], marker = "extra == 'live'", editable = "plugins/gnosis" },
     { name = "rigpa-knowsys", editable = "plugins/knowsys" },
     { name = "rigpa-magi", editable = "plugins/magi" },
 ]
-provides-extras = ["live"]
+provides-extras = ["live", "graph"]
 
 [[package]]
 name = "rigpa-magi"
