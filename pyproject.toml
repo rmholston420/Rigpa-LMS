@@ -22,6 +22,11 @@ dependencies = [
 # instead of having to point at plugins/gnosis explicitly. The real pin
 # lives in plugins/gnosis/pyproject.toml (Integration Plan §19.4).
 live = ["rigpa-gnosis[live]"]
+# Passthrough for the backend graph store (ADR-017 / Slice 1.C2 KuzuDB). Lets
+# workstations run `uv sync --project . --extra graph` from the repo root
+# instead of having to target the backend package explicitly. The real pin
+# lives in backend/pyproject.toml.
+graph = ["rigpa[graph]"]
 
 [tool.uv]
 package = false                              # workspace root is not itself a package
