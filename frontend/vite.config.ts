@@ -45,6 +45,12 @@ export default defineConfig({
         target: "http://localhost:8000",
         changeOrigin: true,
       },
+      // POST /magi/council is mounted at ROOT (no /api/v1 prefix), so it
+      // needs its own proxy rule or it hits the Vite dev server and 404s.
+      "/magi": {
+        target: "http://localhost:8000",
+        changeOrigin: true,
+      },
     },
   },
 });

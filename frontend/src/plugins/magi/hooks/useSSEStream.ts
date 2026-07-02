@@ -28,6 +28,11 @@ import type {
   ResolutionStrategy,
   SSEDeltaFrame,
 } from "../types";
+// Read the bearer token the SAME way the SDK does — via the shell's
+// module-level tokenHolder (never the auth store) to avoid a store↔SDK
+// circular import. POST /magi/council is gated by JWTMiddleware, so the
+// hand-written SSE fetch must attach Authorization itself.
+import { getToken } from "../../../shell/tokenHolder";
 
 // Base URL sourced the SAME way the SDK client is configured across the
 // shell — same-origin "" (see NoteList/ThreadSidebar `createRigpaClient({
@@ -86,12 +91,18 @@ export function useSSEStream() {
       let finalized = false;
 
       try {
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+        };
+        const token = getToken();
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+
         const response = await fetch(`${MAGI_BASE_URL}/magi/council`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "text/event-stream",
-          },
+          headers,
           body: JSON.stringify(req),
         });
 
