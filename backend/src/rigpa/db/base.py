@@ -8,9 +8,19 @@ All domain models should inherit from ``Base`` and optionally mix in
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, String, func
+from sqlalchemy import Column, DateTime, String
 from sqlalchemy.orm import DeclarativeBase
+
+
+def _utcnow() -> datetime:
+    """Return a timezone-aware UTC timestamp.
+
+    Applied Python-side so defaults work identically across dialects
+    (SQLite has no ``now()`` SQL function; Postgres does).
+    """
+    return datetime.now(timezone.utc)
 
 
 class Base(DeclarativeBase):
@@ -31,19 +41,21 @@ class TimestampMixin:
     """
     Adds ``created_at`` and ``updated_at`` columns to any model.
 
-    ``server_default`` means the database sets the value on INSERT;
-    ``onupdate`` triggers an update on every UPDATE statement.
+    Defaults are applied Python-side (``default`` / ``onupdate``) so they
+    work uniformly on every backend. The previous ``server_default=func.now()``
+    compiled to the SQL ``now()`` function, which exists in Postgres but not
+    in SQLite, breaking every INSERT into a timestamped table on SQLite.
     """
 
     created_at = Column(
         DateTime(timezone=True),
-        server_default=func.now(),
+        default=_utcnow,
         nullable=False,
     )
     updated_at = Column(
         DateTime(timezone=True),
-        server_default=func.now(),
-        onupdate=func.now(),
+        default=_utcnow,
+        onupdate=_utcnow,
         nullable=False,
     )
 
