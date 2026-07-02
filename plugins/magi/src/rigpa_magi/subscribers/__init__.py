@@ -4,10 +4,22 @@ Slice 5.6 introduces the ``meditation.state.changed`` subscriber, which
 stores the latest :class:`~rigpa.protocols.meditation.MeditationState` on
 the ``MagiPlugin`` instance for future council context (gating and prompt
 injection land in later slices).
+
+Slice 5.7 adds the Gnosis research subscribers, which cache recent research
+threads (``gnosis.research.started`` + ``gnosis.research.stage_complete``) so
+the council can attach the most relevant reports to an incoming request.
 """
 
 from __future__ import annotations
 
+from rigpa_magi.subscribers.gnosis import (
+    RESEARCH_STAGE_COMPLETE_TOPIC,
+    RESEARCH_STARTED_TOPIC,
+    handle_research_stage_complete,
+    handle_research_started,
+    subscribe_gnosis_evidence,
+    unsubscribe_gnosis_evidence,
+)
 from rigpa_magi.subscribers.meditation import (
     MEDITATION_STATE_CHANGED_TOPIC,
     handle_meditation_state_changed,
@@ -16,6 +28,12 @@ from rigpa_magi.subscribers.meditation import (
 
 __all__ = [
     "MEDITATION_STATE_CHANGED_TOPIC",
+    "RESEARCH_STAGE_COMPLETE_TOPIC",
+    "RESEARCH_STARTED_TOPIC",
     "handle_meditation_state_changed",
+    "handle_research_stage_complete",
+    "handle_research_started",
+    "subscribe_gnosis_evidence",
     "subscribe_meditation_state_changed",
+    "unsubscribe_gnosis_evidence",
 ]
