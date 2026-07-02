@@ -1,0 +1,69 @@
+"""Environment-driven settings for the Magi plugin.
+
+Env prefix: ``RIGPA_PLUGIN_MAGI_*``. Uses Pydantic v2 + pydantic-settings
+per ADR-025. All fields keep ``extra="forbid"`` so typos fail fast.
+
+``env_file`` is intentionally NOT set here (mirrors the Gnosis/Knowsys
+pattern): pydantic-settings loads every key from a dotenv file into a
+case-insensitive namespace and only THEN applies ``env_prefix`` — which
+means non-prefixed kernel keys like ``RIGPA_ENV`` or ``SECRET_KEY`` would
+trip ``extra="forbid"`` at construction time. Kernel bootstrap (or the
+developer's shell) loads ``.env`` into the process environment; plugin
+settings then read only real OS env vars, which ``env_prefix`` filters
+correctly.
+"""
+
+from __future__ import annotations
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class MagiSettings(BaseSettings):
+    """Environment-driven settings for the Magi council plugin.
+
+    Slice 5.1 declares the field surface only; the councillor council
+    orchestrator (Slice 5.2+) reads these values. Defaults are chosen so
+    the plugin loads with no environment configured.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="RIGPA_PLUGIN_MAGI_",
+        extra="forbid",
+        frozen=True,
+    )
+
+    enabled: bool = Field(
+        default=True,
+        description="Master enable switch for the Magi plugin.",
+    )
+
+    max_councillors: int = Field(
+        default=9,
+        description="Maximum number of councillors that may sit on a council.",
+    )
+
+    default_resolution_strategy: str = Field(
+        default="MAJORITY",
+        description="Default strategy for resolving a council's councillor votes.",
+    )
+
+    council_rate_limit_per_day: int = Field(
+        default=200,
+        description="Maximum number of council invocations permitted per day.",
+    )
+
+    first_token_p50_ms: int = Field(
+        default=800,
+        description="Target p50 latency to first token for a council response, in ms.",
+    )
+
+    first_token_p99_ms: int = Field(
+        default=3000,
+        description="Target p99 latency to first token for a council response, in ms.",
+    )
+
+    attention_proxy_max_messages_per_30m: int = Field(
+        default=20,
+        description="Attention-proxy cap on messages accepted per 30-minute window.",
+    )

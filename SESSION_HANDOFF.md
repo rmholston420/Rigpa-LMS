@@ -2,155 +2,123 @@
 
 ## Phase status
 
-Phase 0: DONE. Phase 1: DONE. Phase 2: DONE (Knowsys Plugin, tag `v0.2-phase-2`). Phase 4: READY TO CUT.
+Phase 0: DONE. Phase 1: DONE. Phase 2: DONE (Knowsys Plugin, tag `v0.2-phase-2`).
+Phase 4: DONE (Gnosis Plugin, tag `phase/4-closed`). Phase 5: IN PROGRESS.
 
 Phase 3 (Biolink) remains BLOCKED — its predecessors are Phase 1 only,
-so it can be scheduled in parallel with Phase 4 once we have bandwidth.
-Phase 4 (Gnosis) is the recommended next phase because it produces the
-`EmbeddingService` binding that Knowsys Slice 2.5 currently stubs, and
-because §11 of the Integration Plan places it on the critical path.
+so it can be scheduled in parallel with Phase 5 once we have bandwidth.
+Phase 5 (Magi council) is the current phase: it consumes the
+`EmbeddingService` binding shipped by Phase 4 (Gnosis) for councillor
+evidence retrieval and registers the APEX `apex.intention.updated`
+schema that Knowsys already duck-types.
 
 ## Last green commit
 
-`<tag on Colossus after merge of PR #19>` v0.2-phase-2 — Phase 2 wrap-up
+`<tag on Colossus after merge of this PR>` — Slice 5.1 Magi plugin scaffold.
 
-Merge order for Phase 2 (all merged to `main` with `--merge` per-slice):
+Phase 4 (Gnosis) closed at tag `phase/4-closed`. Phase 5 opens with the
+Magi plugin scaffold (this PR).
 
-- PR #7  Slice 2.1  Protocol-conformant scaffold
-- PR #8  Slice 2.2  ORM models ported from Gnosis-KB
-- PR #9  Slice 2.3  Squashed initial migration + psycopg driver fix
-- PR #10 Slice 2.4  Ingest endpoint + state machine
-- PR #11 Slice 2.5  Search endpoint (dense + tsvector + RRF + ColBERT)
-- PR #12 Slice 2.6  Backlinks + wikilink extractor
-- PR #13 Slice 2.7  Export/import signed envelopes
-- PR #14 Slice 2.8  FSRS + frontend Review view
-- PR #15 Slice 2.9  Kernel frontend shell + generated SDK
-- PR #16 Slice 2.10 PARA folder seed migration
-- PR #16.1 Slice 2.10.1 KnowsysSettings env_file hotfix
-- PR #17 Slice 2.11 fastapi-mcp server + HasMCPServer wiring
-- PR #18 Slice 2.12 LMS loop Knowsys side (apex.intention.updated → INSIGHT)
-- PR #19 Phase 2 wrap-up (this branch)
+## What this branch delivers (phase/5.1-magi-plugin-scaffold)
 
-## What this branch delivers (phase/2.13-phase-2-wrap-up)
+Slice 5.1 — **pure scaffold** for the Magi council plugin. No business
+logic, no councillor schema, no roster, no persistence tables. Cloned
+from `plugins/scaffold` per `plugins/scaffold/README.md` and mirrors the
+shipped conventions of `plugins/gnosis`:
 
-Terminal Phase 2 slice — no new production code, only the DoD wrap-up
-items from `phase-02-knowsys-plugin.md` §8:
-
-1. `Makefile` grows a `test-phase-2` target that runs the full knowsys
-   plugin test suite (155 tests: unit + contract + integration +
-   cybernetic + chaos + MCP + LMS loop). Path-based (not marker-based)
-   because Knowsys tests do not carry a `@pytest.mark.phase2` marker —
-   the plugin's own test tree IS the Phase 2 acceptance surface.
-2. `docs/PHASES.md`
-   - Phase 1: OPEN → DONE.
-   - Phase 2: BLOCKED → DONE. Key ADRs expanded to include the
-     touchpoints actually exercised (027, 036, 044, 045).
-   - Phase 4: BLOCKED → OPEN (its predecessors — Phase 1 + Phase 2 —
-     are both merged).
-   - Added a "Phase 2 DoD (completed)" section listing every slice and
-     the ADR touchpoints ratified along the way.
-3. `SESSION_HANDOFF.md` (this file) rewritten with Phase 4 entry point.
+1. `plugins/magi/` created with the canonical plugin layout:
+   - `pyproject.toml` — project name `rigpa-magi`; entry point
+     `magi = "rigpa_magi.plugin:MagiPlugin"` under `rigpa.plugins`.
+   - `src/rigpa_magi/{__init__.py,plugin.py,settings.py,mcp_server/__init__.py}`.
+   - `migrations/{alembic.ini,env.py,versions/magi_a00001_initial.py}` —
+     the initial migration is EMPTY (no tables; tables land in Slice 5.9).
+   - `tests/{__init__.py,conftest.py,test_plugin_contract.py,test_settings.py}`.
+2. `MagiPlugin`: `name="magi"`, `requires=()`, `provides=()`,
+   `kernel_compat=">=0.5,<1.0"` (matches Gnosis/Knowsys). `startup()` is a
+   no-op stub ("Roster seed loader wired in Slice 5.2"); `health_check()`
+   returns healthy in <500 ms.
+3. `MagiSettings` (env prefix `RIGPA_PLUGIN_MAGI_`, Pydantic v2,
+   `extra="forbid"`) with the Slice 5.1 default field surface
+   (`enabled`, `max_councillors`, `default_resolution_strategy`,
+   `council_rate_limit_per_day`, `first_token_p50_ms`,
+   `first_token_p99_ms`, `attention_proxy_max_messages_per_30m`).
+4. Root `pyproject.toml`: `rigpa-magi` added to `[tool.uv.sources]` and
+   `plugins/magi` added to the pytest `pythonpath`.
+5. `backend/src/rigpa/domains/magi/` left untouched as a salvage
+   reference (rigpa-v0.1 Magi council + GUTOE axioms). Not imported.
 
 Verified in sandbox:
 
-- `make test-phase-2` — 155 passed in ~12 s.
-- `ruff check plugins/knowsys/` — clean.
+- `uv run --project . python -m pytest plugins/magi/tests/ -q` — 12 passed.
+- `uv run ruff check plugins/magi/` — clean.
+- `uv run ruff format --check plugins/magi/` — clean.
+- Alembic `upgrade head` → `downgrade base` round-trips on a fresh
+  SQLite DB (empty revision, no tables created).
+- `magi` discovered via the `rigpa.plugins` entry point; `MagiPlugin`
+  loads and `isinstance(MagiPlugin(), RigpaPlugin)` is True.
+- `scripts/pre-commit/alembic-naming.py` accepts `magi_a00001_initial.py`
+  (`magi` already in the `PLUGIN_NAMES` allow-list).
 
-Tag to push after merge (Colossus): `v0.2-phase-2`.
+Tag to push after merge (Colossus): `phase/5.1-magi-scaffold`.
 
-## Phase 4 entry point (unblocked by Phase 2)
+## Phase 5 entry point → Slice 5.2 (councillor schema + seed)
 
-Phase 4 (Gnosis Plugin) implements the `EmbeddingService` Protocol that
-Knowsys already consumes via `rigpa_knowsys.services.embedding_protocol`.
-The gnosis plugin lives at `plugins/gnosis/` and its first file to
-touch is `plugins/gnosis/src/rigpa_gnosis/plugin.py`.
+Slice 5.1 (this PR) is the clean foundation. The next entry point is
+**Slice 5.2 — councillor schema + seed roster**. First files to touch:
 
-Standard slice-cutting workflow on Colossus after `v0.2-phase-2` is
-tagged:
+- `plugins/magi/src/rigpa_magi/models/` (new) — the councillor / council
+  ORM models (Slice 5.9 wires the persistence tables; 5.2 defines the
+  schema surface the roster seed populates).
+- `plugins/magi/migrations/versions/magi_a00002_*.py` (new) — the first
+  non-empty migration once the councillor tables are designed.
+- `plugins/magi/src/rigpa_magi/plugin.py::MagiPlugin.startup` — replace
+  the no-op with the roster seed loader.
+
+Standard slice-cutting workflow on Colossus after this PR merges:
 
 ```bash
 cd ~/Rigpa-LMS
 git checkout main
 git pull --ff-only origin main
-git tag v0.2-phase-2                    # local tag
-git push origin v0.2-phase-2            # push tag
-git checkout -b phase/4.1-gnosis-scaffold
+git checkout -b phase/5.2-magi-councillor-schema
 ```
 
-Then follow `phase-04-gnosis-plugin.md`:
+Then follow `phase-05-magi-plugin.md`:
 
 1. §0 preamble (every-session ritual — verify the substrate is up,
    `make doctor` green).
-2. §3 prereq checks (verify Knowsys `EmbeddingService` Protocol is
-   present at `plugins/knowsys/src/rigpa_knowsys/services/embedding_protocol.py`
-   and that the fastembed extras group is declared).
-3. Slice 4.1: `cp -r plugins/scaffold plugins/gnosis` and follow the
-   rename checklist in `plugins/scaffold/README.md`. Rename
-   `ScaffoldPlugin` → `GnosisPlugin`; set `name="gnosis"`,
-   `requires=()`, `provides=("embedding",)`,
-   `kernel_compat=">=0.5,<1.0"`.
-4. Add `gnosis` to `scripts/pre-commit/alembic-naming.py` `PLUGIN_NAMES`
-   (already present in `PLUGIN_NAMES` per the Phase 2 pattern — verify).
-5. Slice 4.1 acceptance tests come verbatim from
-   `plugins/scaffold/tests/test_plugin_contract.py` with the class name
-   swapped.
+2. Design the councillor schema + seed roster per the Phase 5 spec.
+3. Slice 5.2 acceptance: councillor schema present, seed roster loads at
+   `startup`, contract test still green, `health_check` still <500 ms.
 
-## Phase 2 → Phase 4 seam contracts (freeze — do not renegotiate)
+Later Phase 5 slices (do NOT pull forward into 5.1/5.2):
+sandbox/governance (5.3), resolution strategies (5.4),
+orchestrator/LLM/SSE (5.5), meditation/constitution subscribers
+(5.6/5.8), Gnosis evidence (5.7), persistence tables (5.9), cognitive
+axis (5.10), frontend + chat router (5.11).
 
-Knowsys already consumes these from `plugins/knowsys/src/rigpa_knowsys/`:
+## Seam contracts (freeze — do not renegotiate)
 
-- `services/embedding_protocol.py::EmbeddingService` — the runtime-
-  checkable Protocol Gnosis must satisfy. Signature is stable per
-  ADR-036. Adding methods is a breaking change; adding kwargs is safe.
-- `services/retrieval_service.py` — imports `EmbeddingService` via
-  Protocol and binds through a FastAPI `Depends(...)` seam. Phase 4
-  supplies the concrete implementation and the DI wiring in the
-  kernel plugin loader.
-- `mcp_servers/knowsys/tools.py::search_notes` — currently uses a
-  portable `ILIKE` lexical fallback (Slice 2.11 note). Once Phase 4
-  binds `EmbeddingService`, swap `search_notes` to call
-  `retrieval_service.hybrid_search(...)` — one-line change plus the
-  test fixture override in `test_mcp_server.py`.
-- `apex.intention.updated` event schema — Knowsys duck-types the
-  payload dict (`intention_id`, `source_trigger`, `label`,
-  `current_state`). Phase 5 (Magi/APEX) is expected to register the
-  Pydantic v2 `IntentionUpdatedPayload` in
-  `backend/src/rigpa/protocols/events/apex/v1/` at that time. The
-  Knowsys handler at `plugins/knowsys/src/rigpa_knowsys/event_handlers.py`
-  already reads only the documented fields, so no Knowsys change is
-  required when Phase 5 lands.
-
-## Deferred items still owed to Phase 2 (not blocking Phase 4)
-
-These §8 DoD items were verified on Colossus during their originating
-slice CI runs but are not covered by `make test-phase-2` on the
-sandbox in-memory harness:
-
-- `pip-audit` on the knowsys plugin's dependency tree (needs the full
-  pip resolver, not uv workspace).
-- `bandit -r plugins/knowsys/src/ -ll` — the argv-too-long config bug
-  called out in Phase 1's hand-off is still open; deferred to a
-  follow-up `chore/bandit-config` PR.
-- p99 retrieval latency test (`test_p99_retrieval_latency_under_50ms_on_seed_corpus`)
-  needs the 500-note seed corpus + live Postgres + a real
-  `EmbeddingService`. Reruns as part of Phase 4 Slice 4.N once
-  gnosis binds.
-- Full document round-trip ingest test — passes on Colossus with the
-  live substrate; not sandbox-runnable.
-
-None of these gate Phase 4 kickoff.
+- `apex.intention.updated` event schema — Knowsys duck-types the payload
+  dict (`intention_id`, `source_trigger`, `label`, `current_state`).
+  Phase 5 (Magi/APEX) is expected to register the Pydantic v2
+  `IntentionUpdatedPayload` in
+  `backend/src/rigpa/protocols/events/apex/v1/` in a later slice. The
+  Knowsys handler at
+  `plugins/knowsys/src/rigpa_knowsys/event_handlers.py` reads only the
+  documented fields, so no Knowsys change is required.
+- `EmbeddingService` Protocol
+  (`plugins/knowsys/src/rigpa_knowsys/services/embedding_protocol.py`),
+  bound to Gnosis's concrete `LocalEmbeddingService` in Phase 4 — Magi's
+  Gnosis-evidence slice (5.7) consumes it via the frozen seam, not a
+  plugin edge (ADR-007: events-only cross-plugin coupling).
 
 ## Open questions for user
 
-- Confirm we cut Phase 4 (Gnosis) next rather than Phase 3 (Biolink).
-  The dependency graph in `docs/PHASES.md` places Phase 4 on the
-  critical path because it unblocks the real `EmbeddingService`
-  binding Knowsys currently stubs; Phase 3 is parallel-schedulable
-  once bandwidth permits.
-- Confirm the `bandit` argv-too-long issue should ship as its own
-  `chore/bandit-config` PR (recommended) rather than being folded
-  into Slice 4.1.
-- Confirm the ColBERT-v2 fastembed model download expectation for
-  Phase 4 CI — Phase 2 CI runs green without downloading the model
-  because the ColBERT reranker path is gated behind an
-  `EmbeddingService` binding that only Phase 4 provides.
+- Confirm we cut Phase 5 (Magi) as the current phase rather than Phase 3
+  (Biolink). Phase 3 is parallel-schedulable once bandwidth permits.
+- Confirm the Slice 5.2 councillor schema design before the migration is
+  authored (5.2 defines the persistence surface that 5.9 tables realise).
+- Confirm whether the salvaged rigpa-v0.1 Magi council code under
+  `backend/src/rigpa/domains/magi/` should be mined for the 5.2 roster
+  seed or re-specified from scratch.
