@@ -70,9 +70,15 @@ jobs:
       - name: Set up Python ${{ env.PYTHON_VERSION }}
         run: uv python install ${{ env.PYTHON_VERSION }}
 
-      - name: Install backend dependencies
-        working-directory: backend
-        run: uv sync --dev
+      - name: Install workspace dependencies
+        # `uv sync --all-packages --dev` materialises every workspace member
+        # (backend/ + plugins/gnosis, knowsys, magi, neurolink) plus each
+        # member's dev group into the shared .venv. A bare `uv sync` (even from
+        # backend/) only installs the target package, so plugin modules like
+        # `rigpa_gnosis` / `rigpa_magi` are missing and their contract tests
+        # fail with ModuleNotFoundError. --dev is required for pytest, which
+        # lives in backend's [dependency-groups].dev.
+        run: uv sync --all-packages --dev
 
       # --- Lint ---
       # phase/1-M: lint + mypy are advisory only. The pre-existing debt
