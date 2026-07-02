@@ -233,6 +233,65 @@ example = "rigpa_example.plugin:ExamplePlugin"
 
 ---
 
+## Database Migrations
+
+Each plugin owns its **own** Alembic tree under
+`plugins/<name>/migrations/` (its own `alembic.ini`, `env.py`, and
+`versions/`). The kernel migration target (`make migrate`, which runs
+`backend/alembic.ini`) creates **only kernel tables** — it does *not* touch
+plugin tables. A fresh database therefore needs plugin migrations applied
+separately, or plugin tables (e.g. knowsys `notes`, gnosis research tables)
+never get created and ingest/research endpoints 500 with
+`relation "notes" does not exist`.
+
+> **Postgres image must provide the `pgvector` extension.** The knowsys and
+> gnosis migrations run `CREATE EXTENSION IF NOT EXISTS vector;` for embedding
+> columns, which plain `postgres:16-alpine` and `timescale/timescaledb:*` do
+> **not** ship. Both compose files therefore use `pgvector/pgvector:pg16`
+> (`compose.dev.yml` and `infra/docker-compose.common.yml`). A stock Postgres
+> image fails these migrations with `extension "vector" is not available`.
+
+### Applying migrations to a fresh database
+
+```bash
+# Kernel tables + every plugin's tables in one shot:
+make migrate-all
+
+# …or the two steps separately:
+make migrate           # kernel tables (backend/alembic.ini)
+make migrate-plugins   # knowsys, gnosis, magi, scaffold
+```
+
+### How the plugin runner derives its DSN
+
+Plugin `env.py` reads the database URL from **`RIGPA_DATABASE_URL`** (not
+`DATABASE_URL`) and uses a **synchronous** engine, so the async driver used at
+runtime must be normalized to its sync equivalent:
+
+| Runtime `DATABASE_URL`                        | Plugin `RIGPA_DATABASE_URL`                 |
+| --------------------------------------------- | ------------------------------------------- |
+| `postgresql+asyncpg://user:pw@host:5432/db`   | `postgresql+psycopg://user:pw@host:5432/db` |
+| `sqlite+aiosqlite:///./rigpa-dev.db`          | `sqlite:///./rigpa-dev.db`                  |
+
+`make migrate-plugins` performs this normalization automatically from
+`DATABASE_URL`; set `RIGPA_DATABASE_URL` explicitly to override it. The sync
+Postgres driver is `psycopg` (psycopg3), already a backend dependency.
+
+Each plugin writes to its **own** `alembic_version_<plugin>` version table, so
+the plugin chains never collide with each other or with the kernel chain
+(default `alembic_version`) when they share one database.
+
+### Immediate manual unblock (Postgres)
+
+```bash
+export RIGPA_DATABASE_URL="postgresql+psycopg://rigpa:rigpa-dev@localhost:5432/rigpa"
+for p in knowsys gnosis magi scaffold; do
+  uv run alembic --config "plugins/$p/migrations/alembic.ini" upgrade head
+done
+```
+
+---
+
 ## Plugin Loading Lifecycle
 
 ```

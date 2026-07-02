@@ -15,7 +15,14 @@
 # so anchor-based composition would silently fail on older docker-compose.
 services:
   postgres:
-    image: docker.io/timescale/timescaledb:latest-pg16
+    # pgvector-enabled Postgres 16. The knowsys/gnosis embeddings require the
+    # `vector` extension; the previous timescale/timescaledb:latest-pg16 image
+    # does NOT bundle pgvector, so `CREATE EXTENSION vector` failed on a fresh
+    # DB. TimescaleDB itself is not actually used (no hypertables anywhere —
+    # the kernel bootstrap's `CREATE EXTENSION timescaledb` is deliberately
+    # non-fatal), so switching to pgvector matches compose.dev.yml and
+    # guarantees the vector extension is present.
+    image: docker.io/pgvector/pgvector:pg16
     container_name: rigpa-postgres
     environment:
       POSTGRES_USER: rigpa

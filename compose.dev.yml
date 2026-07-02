@@ -4,7 +4,11 @@
 # All image names are fully-qualified (docker.io/) for rootless Podman compatibility.
 services:
   postgres:
-    image: docker.io/library/postgres:16-alpine
+    # pgvector-enabled Postgres 16 — knowsys/gnosis migrations run
+    # `CREATE EXTENSION vector`, which plain postgres:16-alpine lacks.
+    # On-disk format is compatible across the same PG major, so an existing
+    # postgres_data volume keeps working after the image swap.
+    image: docker.io/pgvector/pgvector:pg16
     container_name: rigpa-postgres-dev
     environment:
       POSTGRES_USER: rigpa

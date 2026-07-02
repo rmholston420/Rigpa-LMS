@@ -36,6 +36,13 @@ if _runtime_url:
     config.set_main_option("sqlalchemy.url", _runtime_url)
 
 
+# Namespaced version table so a forked plugin's migration chain doesn't collide
+# with the backend kernel chain (default ``alembic_version``) or other plugins
+# when they run against the same database — mirrors the Knowsys env.py pattern.
+# Real plugins: rename this to ``alembic_version_<plugin>``.
+_VERSION_TABLE = "alembic_version_scaffold"
+
+
 def run_migrations_offline() -> None:
     """Emit SQL to stdout without a live DB connection."""
     url = config.get_main_option("sqlalchemy.url")
@@ -44,6 +51,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        version_table=_VERSION_TABLE,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -57,7 +65,11 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            version_table=_VERSION_TABLE,
+        )
         with context.begin_transaction():
             context.run_migrations()
 
