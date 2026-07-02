@@ -94,6 +94,26 @@ class KuzuGraphClient:
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._db = kuzu.Database(str(self._db_path), read_only=self._read_only)
         self._conn = kuzu.Connection(self._db)
+        self._init_schema()
+
+    def _init_schema(self) -> None:
+        """Declare the Note node table and LINKS_TO rel table (schema-first).
+
+        KuzuDB is strongly typed: nodes and edges cannot be written until their
+        node/rel *tables* are declared. We create them idempotently on every
+        connect (``IF NOT EXISTS`` is supported in kuzu 0.11.x). A read-only
+        replica must never attempt schema writes, so DDL is skipped when
+        ``self._read_only`` is set.
+        """
+        if self._read_only or self._conn is None:
+            return
+        self._conn.execute(
+            "CREATE NODE TABLE IF NOT EXISTS Note(id STRING, PRIMARY KEY(id))"
+        )
+        self._conn.execute(
+            "CREATE REL TABLE IF NOT EXISTS "
+            "LINKS_TO(FROM Note TO Note, anchor_text STRING, created_at STRING)"
+        )
 
     def close(self) -> None:
         # Kuzu Python bindings release resources on garbage collection; we just
@@ -128,6 +148,16 @@ class KuzuGraphClient:
         _validate_label(label, "node label")
         # Caller can override id; default to a fresh UUID.
         node_id = str(props.get("id") or uuid.uuid4())
+        if label == "Note":
+            # The Note table (declared in _init_schema) holds only ``id``.
+            # MERGE keeps repeated ingests idempotent; extra props are not part
+            # of the Note schema and are intentionally ignored.
+            self.query_cypher(
+                "MERGE (n:Note {id: $id}) RETURN n.id AS id", {"id": node_id}
+            )
+            return node_id
+        # Non-Note labels require their own CREATE NODE TABLE to be declared by
+        # the caller before use (only Note is declared by this client).
         bound = {**props, "id": node_id}
         placeholders = ", ".join(f"{k}: ${k}" for k in bound)
         cypher = f"CREATE (n:{label} {{{placeholders}}}) RETURN n.id AS id"
@@ -147,8 +177,13 @@ class KuzuGraphClient:
         if props:
             keys = ", ".join(f"{k}: ${k}" for k in props)
             prop_clause = f" {{{keys}}}"
+        # KuzuDB is schema-first: an unlabeled MATCH cannot resolve ``a.id``.
+        # MERGE both endpoints as :Note (creating them if absent — knowsys does
+        # not pre-create endpoint nodes) then CREATE the typed edge. rel_type
+        # must have a matching REL TABLE; only LINKS_TO is declared here.
         cypher = (
-            "MATCH (a), (b) WHERE a.id = $_from AND b.id = $_to "
+            "MERGE (a:Note {id: $_from}) "
+            "MERGE (b:Note {id: $_to}) "
             f"CREATE (a)-[:{rel_type}{prop_clause}]->(b)"
         )
         self.query_cypher(cypher, bound)
