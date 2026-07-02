@@ -2261,6 +2261,75 @@
         "title": "PracticeStats",
         "type": "object"
       },
+      "PropertyGraphEdge": {
+        "description": "One ``LINKS_TO`` edge between two ``Note`` vertices.",
+        "properties": {
+          "anchor_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Text"
+          },
+          "dst": {
+            "title": "Dst",
+            "type": "string"
+          },
+          "src": {
+            "title": "Src",
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "dst"
+        ],
+        "title": "PropertyGraphEdge",
+        "type": "object"
+      },
+      "PropertyGraphNode": {
+        "description": "One node in the embedded property graph (a ``Note`` vertex).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "PropertyGraphNode",
+        "type": "object"
+      },
+      "PropertyGraphOut": {
+        "description": "The whole property graph: every ``Note`` node and ``LINKS_TO`` edge.",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/PropertyGraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/PropertyGraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "title": "PropertyGraphOut",
+        "type": "object"
+      },
       "RecentPracticeSession": {
         "properties": {
           "created_at": {
@@ -5331,6 +5400,28 @@
         "summary": "Return a signed vault-export envelope for the requested notes.",
         "tags": [
           "knowsys-export"
+        ]
+      }
+    },
+    "/api/v1/knowsys/graph/property": {
+      "get": {
+        "description": "Read the embedded Kuzu property graph (``Note`` nodes, ``LINKS_TO`` edges).\n\nResolves the graph client defensively from ``app.state``. When it is\nabsent, unhealthy, or does not implement ``query_cypher`` (e.g. the\nNoopGraphClient fallback), an EMPTY graph is returned with HTTP 200 so\nthe caller degrades gracefully rather than erroring when Kuzu is not\ninstalled/bound.",
+        "operationId": "get_property_graph_api_v1_knowsys_graph_property_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyGraphOut"
+                }
+              }
+            },
+            "description": "Property graph retrieved. Returns an empty graph (``{nodes: [], edges: []}``) when no healthy Kuzu client is bound — graceful degradation, never a 5xx."
+          }
+        },
+        "summary": "Return the whole embedded Kuzu property graph (Layer 2).",
+        "tags": [
+          "knowsys-graph"
         ]
       }
     },

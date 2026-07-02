@@ -49,6 +49,10 @@ function resetStore() {
     backlinksStatus: "idle",
     backlinksError: null,
     backlinksNoteId: null,
+    propertyGraphNodes: [],
+    propertyGraphEdges: [],
+    propertyGraphStatus: "idle",
+    propertyGraphError: null,
   });
 }
 
@@ -186,6 +190,73 @@ describe("BacklinkGraph", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Backlink request failed.",
+    );
+  });
+});
+
+describe("BacklinkGraph · property-graph source toggle", () => {
+  it("renders both source options and defaults to Backlinks", () => {
+    renderGraph();
+    const backlinksRadio = screen.getByRole("radio", { name: "Backlinks" });
+    const propertyRadio = screen.getByRole("radio", { name: "Property graph" });
+    expect(backlinksRadio).toBeChecked();
+    expect(propertyRadio).not.toBeChecked();
+    // Backlinks mode shows the note-id input.
+    expect(screen.getByLabelText("Note id")).toBeInTheDocument();
+  });
+
+  it("invokes the property-graph SDK call and hides the note-id input", async () => {
+    getMock.mockResolvedValue({
+      data: {
+        nodes: [{ id: "a" }, { id: "b" }],
+        edges: [{ src: "a", dst: "b", anchor_text: "see also" }],
+      },
+      error: undefined,
+    });
+    renderGraph();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Property graph" }));
+
+    await waitFor(() => {
+      expect(getMock).toHaveBeenCalledWith("/api/v1/knowsys/graph/property");
+    });
+    // Property mode is the whole graph — no per-note input.
+    expect(screen.queryByLabelText("Note id")).not.toBeInTheDocument();
+
+    const graph = await screen.findByTestId("force-graph");
+    const nodes = JSON.parse(graph.getAttribute("data-nodes")!);
+    const links = JSON.parse(graph.getAttribute("data-links")!);
+    expect(nodes).toHaveLength(2);
+    expect(links).toHaveLength(1);
+    expect(links[0].source).toBe("a");
+    expect(links[0].target).toBe("b");
+  });
+
+  it("shows the property-graph empty state when there are no nodes", async () => {
+    getMock.mockResolvedValue({
+      data: { nodes: [], edges: [] },
+      error: undefined,
+    });
+    renderGraph();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Property graph" }));
+
+    expect(
+      await screen.findByText(
+        "No property-graph edges yet — ingest cross-linked notes",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("force-graph")).not.toBeInTheDocument();
+  });
+
+  it("renders an error state when the property-graph request fails", async () => {
+    getMock.mockResolvedValue({ data: undefined, error: { detail: "no" } });
+    renderGraph();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Property graph" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Property graph request failed.",
     );
   });
 });

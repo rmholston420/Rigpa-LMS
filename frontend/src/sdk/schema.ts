@@ -828,6 +828,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/knowsys/graph/property": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Return the whole embedded Kuzu property graph (Layer 2).
+         * @description Read the embedded Kuzu property graph (``Note`` nodes, ``LINKS_TO`` edges).
+         *
+         *     Resolves the graph client defensively from ``app.state``. When it is
+         *     absent, unhealthy, or does not implement ``query_cypher`` (e.g. the
+         *     NoopGraphClient fallback), an EMPTY graph is returned with HTTP 200 so
+         *     the caller degrades gracefully rather than erroring when Kuzu is not
+         *     installed/bound.
+         */
+        get: operations["get_property_graph_api_v1_knowsys_graph_property_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/knowsys/graph/{note_id}/backlinks": {
         parameters: {
             query?: never;
@@ -2166,6 +2192,36 @@ export interface components {
             /** Total Sessions */
             total_sessions: number;
         };
+        /**
+         * PropertyGraphEdge
+         * @description One ``LINKS_TO`` edge between two ``Note`` vertices.
+         */
+        PropertyGraphEdge: {
+            /** Anchor Text */
+            anchor_text?: string | null;
+            /** Dst */
+            dst: string;
+            /** Src */
+            src: string;
+        };
+        /**
+         * PropertyGraphNode
+         * @description One node in the embedded property graph (a ``Note`` vertex).
+         */
+        PropertyGraphNode: {
+            /** Id */
+            id: string;
+        };
+        /**
+         * PropertyGraphOut
+         * @description The whole property graph: every ``Note`` node and ``LINKS_TO`` edge.
+         */
+        PropertyGraphOut: {
+            /** Edges */
+            edges: components["schemas"]["PropertyGraphEdge"][];
+            /** Nodes */
+            nodes: components["schemas"]["PropertyGraphNode"][];
+        };
         /** RecentPracticeSession */
         RecentPracticeSession: {
             /**
@@ -2642,6 +2698,9 @@ export type SchemaPracticeSessionCreate = components['schemas']['PracticeSession
 export type SchemaPracticeSessionResponse = components['schemas']['PracticeSessionResponse'];
 export type SchemaPracticeSessionUpdate = components['schemas']['PracticeSessionUpdate'];
 export type SchemaPracticeStats = components['schemas']['PracticeStats'];
+export type SchemaPropertyGraphEdge = components['schemas']['PropertyGraphEdge'];
+export type SchemaPropertyGraphNode = components['schemas']['PropertyGraphNode'];
+export type SchemaPropertyGraphOut = components['schemas']['PropertyGraphOut'];
 export type SchemaRecentPracticeSession = components['schemas']['RecentPracticeSession'];
 export type SchemaRefreshRequest = components['schemas']['RefreshRequest'];
 export type SchemaResearchJobResponse = components['schemas']['ResearchJobResponse'];
@@ -4211,6 +4270,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    get_property_graph_api_v1_knowsys_graph_property_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Property graph retrieved. Returns an empty graph (``{nodes: [], edges: []}``) when no healthy Kuzu client is bound — graceful degradation, never a 5xx. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropertyGraphOut"];
+                };
             };
         };
     };
