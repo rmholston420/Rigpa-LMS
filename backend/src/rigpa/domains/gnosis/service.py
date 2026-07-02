@@ -20,6 +20,9 @@ async def start_research(
     payload: ResearchRequest,
     user_id: uuid.UUID,
     session: AsyncSession,
+    *,
+    auth_token: str | None = None,
+    embedding_service: object | None = None,
 ) -> ResearchJobResponse:
     job_id = str(uuid.uuid4())
     job = ResearchJob(
@@ -36,6 +39,8 @@ async def start_research(
             job_id=job_id,
             question=payload.question,
             user_id=str(user_id),
+            knowsys_auth_token=auth_token,
+            embedding_service=embedding_service,
         )
     )
 
@@ -63,16 +68,25 @@ async def get_research(
             detail=f"Research job {job_id} not found.",
         )
     now = datetime.now(tz=timezone.utc)
+    result_json = None
+    if job.status == ResearchStatus.completed:
+        # Prefer the rich mapping the plugin-graph pipeline stores on the
+        # job; fall back to the legacy scalar fields for back-compat.
+        result_json = (
+            job.result_json
+            if isinstance(getattr(job, "result_json", None), dict)
+            else {
+                "synthesis": job.synthesis,
+                "verified_claims": job.verified_claims,
+                "sub_questions": job.sub_questions,
+            }
+        )
     return ResearchJobResponse(
         id=uuid.UUID(job.id),
         user_id=user_id,
         question=job.question,
         status=job.status,
-        result_json={
-            "synthesis": job.synthesis,
-            "verified_claims": job.verified_claims,
-            "sub_questions": job.sub_questions,
-        } if job.status == ResearchStatus.completed else None,
+        result_json=result_json,
         error_message=job.error or None,
         created_at=now,
         updated_at=now,

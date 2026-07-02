@@ -191,6 +191,13 @@ class PipelineDependencies:
     open_web_arm: _SearchArmLike | None = None
     knowsys_arm: _SearchArmLike | None = None
     memory_arm: _SearchArmLike | None = None
+    #: DELIVER-stage collaborators (Slice 2B). ``knowsys_writeback`` is a
+    #: ``KnowsysWritebackClient`` (non-fatal note write-back); ``qdrant_upserter``
+    #: is a ``QdrantClaimUpserter`` (claim-embedding upsert). Both default to
+    #: ``None`` so ``build_graph`` degrades cleanly when they are absent —
+    #: DELIVER skips the corresponding write path (see ``run_deliver``).
+    knowsys_writeback: Any | None = None
+    qdrant_upserter: Any | None = None
     scope_constraints: str = ""
     settings: Any = None  # rigpa_gnosis.settings.GnosisSettings when populated
     publish_events: bool = True
@@ -342,11 +349,17 @@ def build_graph(
         publish_event=deps.publish_events,
         **per_node.get("critique", {}),
     )
-    deliver_node = _bind(
-        run_deliver,
-        publish_event=deps.publish_events,
-        **per_node.get("deliver", {}),
-    )
+    # Merge (rather than double-pass) so an explicit ``extra_node_kwargs``
+    # entry for a collaborator overrides the bundle-derived default instead
+    # of raising a duplicate-keyword ``TypeError``.
+    deliver_kwargs: dict[str, Any] = {
+        "session": deps.session,
+        "knowsys_client": deps.knowsys_writeback,
+        "qdrant_upserter": deps.qdrant_upserter,
+        "publish_event": deps.publish_events,
+    }
+    deliver_kwargs.update(per_node.get("deliver", {}))
+    deliver_node = _bind(run_deliver, **deliver_kwargs)
 
     graph: StateGraph = StateGraph(GnosisState)
     graph.add_node("stage_scope", scope_node)
@@ -369,6 +382,55 @@ def build_graph(
     return graph.compile()
 
 
+def _build_qdrant_upserter(settings: Any) -> Any | None:
+    """Construct a :class:`QdrantClaimUpserter` from settings, or ``None``.
+
+    DEFENSIVE: a research run must never hard-fail at import/startup because
+    of Qdrant. If ``qdrant-client`` is not installed, or the async client
+    cannot be built from settings, we log a warning and return ``None`` so
+    DELIVER skips the upsert (degraded env / tests). On Collosus (Qdrant up)
+    the happy path returns a live upserter.
+    """
+    try:
+        from qdrant_client import AsyncQdrantClient  # noqa: PLC0415
+
+        from rigpa_gnosis.services.qdrant_upserter import (  # noqa: PLC0415
+            QdrantClaimUpserter,
+        )
+
+        url = getattr(settings, "qdrant_url", None)
+        collection = getattr(settings, "qdrant_collection_name", "rigpa_gnosis")
+        client = AsyncQdrantClient(url=url) if url else AsyncQdrantClient()
+        return QdrantClaimUpserter(client=client, collection_name=collection)
+    except Exception:  # noqa: BLE001 — Qdrant is on-cluster; degrade, never crash
+        log.warning("gnosis.graph.qdrant_upserter_unavailable", exc_info=True)
+        return None
+
+
+def _build_knowsys_writeback(settings: Any) -> Any | None:
+    """Construct a :class:`KnowsysWritebackClient` from settings, or ``None``.
+
+    Construction is pure (no network), so failures here only stem from a
+    missing dependency chain; degrade to ``None`` (DELIVER skips write-back).
+    """
+    try:
+        from rigpa_gnosis.services.knowsys_writeback import (  # noqa: PLC0415
+            KnowsysWritebackClient,
+        )
+
+        return KnowsysWritebackClient(
+            endpoint_url=getattr(
+                settings, "knowsys_writeback_url", "http://localhost:8011/notes"
+            ),
+            timeout_seconds=getattr(
+                settings, "knowsys_writeback_timeout_seconds", 5.0
+            ),
+        )
+    except Exception:  # noqa: BLE001 — non-fatal write-back; degrade cleanly
+        log.warning("gnosis.graph.knowsys_writeback_unavailable", exc_info=True)
+        return None
+
+
 def build_pipeline_dependencies(
     *,
     settings: Any,
@@ -376,6 +438,8 @@ def build_pipeline_dependencies(
     embedding_service: LocalEmbeddingService | None = None,
     session: AsyncSession | None = None,
     knowsys_auth_token: str | None = None,
+    knowsys_writeback: Any | None = None,
+    qdrant_upserter: Any | None = None,
     scope_constraints: str = "",
     publish_events: bool = True,
 ) -> PipelineDependencies:
@@ -406,11 +470,23 @@ def build_pipeline_dependencies(
         settings,
         auth_token=knowsys_auth_token,
     )
+
+    # DELIVER collaborators (Slice 2B). Accept pre-constructed instances
+    # (tests / explicit wiring) or construct from settings. The Qdrant
+    # construction is defensively guarded so a degraded env leaves the
+    # upserter ``None`` (DELIVER then skips the upsert) rather than raising.
+    if knowsys_writeback is None:
+        knowsys_writeback = _build_knowsys_writeback(settings)
+    if qdrant_upserter is None:
+        qdrant_upserter = _build_qdrant_upserter(settings)
+
     return PipelineDependencies(
         logos=logos,
         embedding_service=embedding_service,
         session=session,
         knowsys_arm=knowsys_arm,
+        knowsys_writeback=knowsys_writeback,
+        qdrant_upserter=qdrant_upserter,
         scope_constraints=scope_constraints,
         settings=settings,
         publish_events=publish_events,

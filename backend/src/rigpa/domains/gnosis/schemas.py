@@ -51,3 +51,7 @@ class ResearchJob:
     synthesis: str = ""
     verified_claims: list[str] = dc_field(default_factory=list)
     error: str = ""
+    #: Rich result mapping produced by the plugin 6-stage graph run
+    #: (Slice 2B). When populated, ``service.get_research`` returns this
+    #: verbatim as the API ``result_json``; ``None`` uses the legacy path.
+    result_json: dict[str, Any] | None = None
