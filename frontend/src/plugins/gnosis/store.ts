@@ -20,6 +20,35 @@ import { createRigpaClient, ResearchStatus } from "@sdk";
 
 export type ResearchResult = Record<string, unknown>;
 
+/** Frozen claim→claim relation vocabulary (Layer 3, Slice C.3). */
+export type ClaimRelation = "supports" | "contradicts" | "refines";
+
+const CLAIM_RELATIONS: readonly ClaimRelation[] = [
+  "supports",
+  "contradicts",
+  "refines",
+];
+
+/** One node in the argument graph — a finalised claim. */
+export interface ClaimGraphNode {
+  id: string;
+  text: string;
+}
+
+/** One directed claim→claim edge in the argument graph. */
+export interface ClaimGraphEdge {
+  source: string;
+  target: string;
+  relation: ClaimRelation;
+  rationale: string | null;
+}
+
+/** The Layer-3 argument graph extracted from ``result_json.graph``. */
+export interface ClaimGraph {
+  nodes: ClaimGraphNode[];
+  edges: ClaimGraphEdge[];
+}
+
 const client = createRigpaClient({ baseUrl: "" });
 
 /** Terminal statuses that end the poll loop. */
@@ -124,6 +153,55 @@ export const selectGnosisJobStatus = (s: GnosisState) => s.jobStatus;
 export const selectGnosisStagesCompleted = (s: GnosisState) =>
   s.stagesCompleted;
 export const selectGnosisResult = (s: GnosisState) => s.result;
+
+/**
+ * Parse the additive Layer-3 argument graph from ``result_json.graph``.
+ *
+ * Returns ``null`` when the result is absent or has no ``graph`` block
+ * (pre-C.3 runs). Returns a graph with an empty ``edges`` list when the
+ * ARGUE stage was skipped/degraded but nodes exist. Malformed entries are
+ * dropped defensively so a bad payload never throws in render.
+ */
+export function selectGnosisGraph(s: GnosisState): ClaimGraph | null {
+  const raw = s.result?.graph;
+  if (raw === null || typeof raw !== "object") return null;
+  const obj = raw as { nodes?: unknown; edges?: unknown };
+
+  const nodes: ClaimGraphNode[] = Array.isArray(obj.nodes)
+    ? obj.nodes.flatMap((n) => {
+        if (n === null || typeof n !== "object") return [];
+        const { id, text } = n as { id?: unknown; text?: unknown };
+        if (typeof id !== "string") return [];
+        return [{ id, text: typeof text === "string" ? text : "" }];
+      })
+    : [];
+
+  const edges: ClaimGraphEdge[] = Array.isArray(obj.edges)
+    ? obj.edges.flatMap((e) => {
+        if (e === null || typeof e !== "object") return [];
+        const { source, target, relation, rationale } = e as {
+          source?: unknown;
+          target?: unknown;
+          relation?: unknown;
+          rationale?: unknown;
+        };
+        if (typeof source !== "string" || typeof target !== "string") {
+          return [];
+        }
+        if (!CLAIM_RELATIONS.includes(relation as ClaimRelation)) return [];
+        return [
+          {
+            source,
+            target,
+            relation: relation as ClaimRelation,
+            rationale: typeof rationale === "string" ? rationale : null,
+          },
+        ];
+      })
+    : [];
+
+  return { nodes, edges };
+}
 export const selectGnosisErrorMessage = (s: GnosisState) => s.errorMessage;
 export const selectGnosisIsSubmitting = (s: GnosisState) => s.isSubmitting;
 export const selectGnosisIsPolling = (s: GnosisState) => s.isPolling;

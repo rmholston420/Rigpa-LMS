@@ -10,24 +10,29 @@
  *
  * Status-driven body: pending/running shows the ordered completed-stage
  * list plus a running affordance; completed renders `result_json`
- * defensively (structured summary/findings/sources when recognizable, else
- * a pretty-printed JSON panel); failed shows the `error_message`.
+ * defensively (structured executive summary / sections / claims / sources
+ * when recognizable, else a pretty-printed JSON panel), followed by the
+ * Layer-3 argument graph; failed shows the `error_message`.
  */
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Telescope } from "lucide-react";
 import { ResearchStatus } from "@sdk";
 import {
   isTerminalStatus,
   selectGnosisActiveJobId,
   selectGnosisErrorMessage,
+  selectGnosisGraph,
   selectGnosisIsPolling,
   selectGnosisIsSubmitting,
   selectGnosisJobStatus,
   selectGnosisResult,
   selectGnosisStagesCompleted,
   useGnosisStore,
+  type ClaimGraph,
+  type GnosisState,
   type ResearchResult,
 } from "@/plugins/gnosis/store";
+import ArgumentGraph from "@/plugins/gnosis/views/ArgumentGraph";
 
 const POLL_INTERVAL_MS = 1700;
 const MIN_DEPTH = 1;
@@ -62,11 +67,79 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-function isStringArray(v: unknown): v is string[] {
-  return Array.isArray(v) && v.every((x) => typeof x === "string");
+interface ReportSection {
+  heading: string;
+  prose: string;
 }
 
-function CompletedResult({ result }: { result: ResearchResult | null }) {
+interface ReportClaim {
+  text: string;
+  citation_index?: number;
+}
+
+interface ReportSource {
+  source?: string;
+  url?: string;
+  title?: string;
+  snippet?: string;
+}
+
+function asString(v: unknown): string | null {
+  return typeof v === "string" && v.length > 0 ? v : null;
+}
+
+function asSections(v: unknown): ReportSection[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((s) => {
+    if (s === null || typeof s !== "object") return [];
+    const { heading, prose } = s as { heading?: unknown; prose?: unknown };
+    if (typeof heading !== "string") return [];
+    return [{ heading, prose: typeof prose === "string" ? prose : "" }];
+  });
+}
+
+function asClaims(v: unknown): ReportClaim[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((c) => {
+    if (c === null || typeof c !== "object") return [];
+    const { text, citation_index } = c as {
+      text?: unknown;
+      citation_index?: unknown;
+    };
+    if (typeof text !== "string") return [];
+    return [
+      {
+        text,
+        citation_index:
+          typeof citation_index === "number" ? citation_index : undefined,
+      },
+    ];
+  });
+}
+
+function asSources(v: unknown): ReportSource[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((s) => {
+    if (s === null || typeof s !== "object") return [];
+    const { source, url, title, snippet } = s as Record<string, unknown>;
+    return [
+      {
+        source: typeof source === "string" ? source : undefined,
+        url: typeof url === "string" ? url : undefined,
+        title: typeof title === "string" ? title : undefined,
+        snippet: typeof snippet === "string" ? snippet : undefined,
+      },
+    ];
+  });
+}
+
+function CompletedResult({
+  result,
+  graph,
+}: {
+  result: ResearchResult | null;
+  graph: ClaimGraph | null;
+}) {
   if (result === null) {
     return (
       <p style={{ color: "var(--color-muted)" }}>
@@ -75,61 +148,92 @@ function CompletedResult({ result }: { result: ResearchResult | null }) {
     );
   }
 
-  const summary = result.summary;
-  const findings = result.findings;
-  const sources = result.sources;
+  const title = asString(result.title);
+  const executiveSummary =
+    asString(result.executive_summary) ?? asString(result.synthesis);
+  const sections = asSections(result.sections);
+  const claims = asClaims(result.claims);
+  const sources = asSources(result.sources);
   const hasStructured =
-    typeof summary === "string" ||
-    isStringArray(findings) ||
-    isStringArray(sources);
+    title !== null ||
+    executiveSummary !== null ||
+    sections.length > 0 ||
+    claims.length > 0 ||
+    sources.length > 0;
 
   if (!hasStructured) {
     return (
-      <pre
-        data-testid="gnosis-result-json"
-        style={{
-          margin: 0,
-          padding: "var(--space-3)",
-          borderRadius: 6,
-          border: "1px solid var(--color-border)",
-          background: "var(--color-bg)",
-          overflowX: "auto",
-          fontSize: "0.85rem",
-        }}
-      >
-        {JSON.stringify(result, null, 2)}
-      </pre>
+      <>
+        <pre
+          data-testid="gnosis-result-json"
+          style={{
+            margin: 0,
+            padding: "var(--space-3)",
+            borderRadius: 6,
+            border: "1px solid var(--color-border)",
+            background: "var(--color-bg)",
+            overflowX: "auto",
+            fontSize: "0.85rem",
+          }}
+        >
+          {JSON.stringify(result, null, 2)}
+        </pre>
+        <ArgumentGraph graph={graph} />
+      </>
     );
   }
 
   return (
     <div data-testid="gnosis-result-structured">
-      {typeof summary === "string" && (
+      {title !== null && (
+        <h3 style={{ margin: "0 0 var(--space-2)" }}>{title}</h3>
+      )}
+      {executiveSummary !== null && (
         <section style={{ marginBottom: "var(--space-3)" }}>
           <h3 style={{ margin: "0 0 var(--space-1)" }}>Summary</h3>
-          <p style={{ margin: 0 }}>{summary}</p>
+          <p style={{ margin: 0 }}>{executiveSummary}</p>
         </section>
       )}
-      {isStringArray(findings) && findings.length > 0 && (
+      {sections.length > 0 && (
         <section style={{ marginBottom: "var(--space-3)" }}>
           <h3 style={{ margin: "0 0 var(--space-1)" }}>Findings</h3>
+          {sections.map((s, i) => (
+            <div key={`${s.heading}-${i}`} style={{ marginBottom: "var(--space-2)" }}>
+              <h4 style={{ margin: "0 0 var(--space-1)" }}>{s.heading}</h4>
+              <p style={{ margin: 0 }}>{s.prose}</p>
+            </div>
+          ))}
+        </section>
+      )}
+      {claims.length > 0 && (
+        <section style={{ marginBottom: "var(--space-3)" }}>
+          <h3 style={{ margin: "0 0 var(--space-1)" }}>Claims</h3>
           <ul style={{ margin: 0, paddingLeft: "var(--space-6)" }}>
-            {findings.map((f, i) => (
-              <li key={i}>{f}</li>
+            {claims.map((c, i) => (
+              <li key={i}>{c.text}</li>
             ))}
           </ul>
         </section>
       )}
-      {isStringArray(sources) && sources.length > 0 && (
+      {sources.length > 0 && (
         <section>
           <h3 style={{ margin: "0 0 var(--space-1)" }}>Sources</h3>
           <ul style={{ margin: 0, paddingLeft: "var(--space-6)" }}>
             {sources.map((src, i) => (
-              <li key={i}>{src}</li>
+              <li key={i}>
+                {src.url ? (
+                  <a href={src.url} target="_blank" rel="noreferrer">
+                    {src.title ?? src.url}
+                  </a>
+                ) : (
+                  src.title ?? src.snippet ?? src.source ?? "Untitled source"
+                )}
+              </li>
             ))}
           </ul>
         </section>
       )}
+      <ArgumentGraph graph={graph} />
     </div>
   );
 }
@@ -142,6 +246,13 @@ export default function ResearchView() {
   const jobStatus = useGnosisStore(selectGnosisJobStatus);
   const stagesCompleted = useGnosisStore(selectGnosisStagesCompleted);
   const result = useGnosisStore(selectGnosisResult);
+  // ``selectGnosisGraph`` derives a fresh object each call, so it can't be a
+  // live zustand selector (reference inequality → render loop). Memoise on
+  // the raw result instead.
+  const graph = useMemo(
+    () => selectGnosisGraph({ result } as GnosisState),
+    [result],
+  );
   const errorMessage = useGnosisStore(selectGnosisErrorMessage);
   const isSubmitting = useGnosisStore(selectGnosisIsSubmitting);
   const isPolling = useGnosisStore(selectGnosisIsPolling);
@@ -349,7 +460,7 @@ export default function ResearchView() {
 
         {terminal && jobStatus === ResearchStatus.completed && (
           <div data-testid="gnosis-completed">
-            <CompletedResult result={result} />
+            <CompletedResult result={result} graph={graph} />
           </div>
         )}
 

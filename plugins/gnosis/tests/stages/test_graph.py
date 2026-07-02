@@ -142,12 +142,19 @@ def mocked_deps(
         call_log.append("deliver")
         return {"current_stage": "DELIVER"}
 
+    async def _fake_argue(
+        state: GnosisState, **_: Any
+    ) -> dict[str, Any]:
+        call_log.append("argue")
+        return {"current_stage": "ARGUE"}
+
     monkeypatch.setattr(graph_mod, "run_scope", _fake_scope)
     monkeypatch.setattr(graph_mod, "run_search", _fake_search)
     monkeypatch.setattr(graph_mod, "run_synthesize", _fake_synthesize)
     monkeypatch.setattr(graph_mod, "run_validate", _fake_validate)
     monkeypatch.setattr(graph_mod, "run_critique", _fake_critique)
     monkeypatch.setattr(graph_mod, "run_deliver", _fake_deliver)
+    monkeypatch.setattr(graph_mod, "run_argue", _fake_argue)
 
     return PipelineDependencies(publish_events=False)
 
@@ -185,6 +192,7 @@ def test_stage_node_names_are_lowercase_and_ordered() -> None:
         "stage_validate",
         "stage_critique",
         "stage_deliver",
+        "stage_argue",
     )
 
 
@@ -208,7 +216,8 @@ async def test_end_to_end_run_reaches_deliver(
     assert call_log == [n.removeprefix("stage_") for n in STAGE_NODE_NAMES], (
         f"stages must run in canonical order; got {call_log!r}"
     )
-    assert final.get("current_stage") == "DELIVER"
+    # ARGUE (Slice C.3) is the new terminus after DELIVER.
+    assert final.get("current_stage") == "ARGUE"
 
 
 # ---------------------------------------------------------------------------

@@ -85,6 +85,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from rigpa_gnosis.pipeline.nodes.argue import run_argue
 from rigpa_gnosis.pipeline.nodes.critique import run_critique
 from rigpa_gnosis.pipeline.nodes.deliver import run_deliver
 from rigpa_gnosis.pipeline.nodes.scope import run_scope
@@ -130,6 +131,7 @@ STAGE_NODE_NAMES: tuple[str, ...] = (
     "stage_validate",
     "stage_critique",
     "stage_deliver",
+    "stage_argue",
 )
 
 
@@ -360,6 +362,16 @@ def build_graph(
     }
     deliver_kwargs.update(per_node.get("deliver", {}))
     deliver_node = _bind(run_deliver, **deliver_kwargs)
+    # ARGUE (Slice C.3): claim→claim argument-graph extraction. Runs
+    # after DELIVER so it operates on the finalised claim set. Gated by
+    # ``settings.phase_4_live_model`` inside the node — degrades to an
+    # empty edge list when the flag is off or the gateway fails.
+    argue_node = _bind(
+        run_argue,
+        settings=deps.settings,
+        publish_event=deps.publish_events,
+        **per_node.get("argue", {}),
+    )
 
     graph: StateGraph = StateGraph(GnosisState)
     graph.add_node("stage_scope", scope_node)
@@ -368,6 +380,7 @@ def build_graph(
     graph.add_node("stage_validate", validate_node)
     graph.add_node("stage_critique", critique_node)
     graph.add_node("stage_deliver", deliver_node)
+    graph.add_node("stage_argue", argue_node)
 
     graph.add_edge(START, "stage_scope")
     graph.add_edge("stage_scope", "stage_search")
@@ -375,7 +388,8 @@ def build_graph(
     graph.add_edge("stage_synthesize", "stage_validate")
     graph.add_edge("stage_validate", "stage_critique")
     graph.add_edge("stage_critique", "stage_deliver")
-    graph.add_edge("stage_deliver", END)
+    graph.add_edge("stage_deliver", "stage_argue")
+    graph.add_edge("stage_argue", END)
 
     if checkpointer is not None:
         return graph.compile(checkpointer=checkpointer)

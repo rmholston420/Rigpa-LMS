@@ -31,6 +31,8 @@ __all__ = [
     "DEFAULT_EPISTEMIC_BUDGET",
     "DEFAULT_TIME_BUDGET_SECONDS",
     "Claim",
+    "ClaimEdge",
+    "ClaimRelation",
     "ClaimValidationResult",
     "CritiqueNote",
     "CritiqueRecommendation",
@@ -462,6 +464,41 @@ class CritiqueReport(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# ARGUMENT GRAPH (Layer 3) — Slice C.3
+# ---------------------------------------------------------------------------
+
+
+#: Frozen relation vocabulary for a directed claim→claim edge. ``supports``
+#: means the source claim provides evidence for the target; ``contradicts``
+#: means the source claim opposes the target; ``refines`` means the source
+#: claim narrows / qualifies the target without opposing it.
+ClaimRelation = Literal["supports", "contradicts", "refines"]
+
+
+class ClaimEdge(BaseModel):
+    """One directed relationship between two finalised claims (Slice C.3).
+
+    Produced by the post-synthesis ARGUE stage, which asks the LLM to
+    identify directed relationships among the *final* claim set only.
+    Edges whose endpoints are not present in the claim set are dropped
+    before the edge list reaches this schema, so consumers can assume
+    both ``source_claim_id`` and ``target_claim_id`` reference real
+    claims in the same :class:`ResearchReport`.
+
+    ``rationale`` is an optional one-line justification the model may
+    emit; it is ``None`` when the model omits it or the extraction
+    degrades gracefully.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_claim_id: str = Field(min_length=1, max_length=64)
+    target_claim_id: str = Field(min_length=1, max_length=64)
+    relation: ClaimRelation
+    rationale: str | None = Field(default=None, max_length=500)
+
+
+# ---------------------------------------------------------------------------
 # DELIVER stage — Slice 4.9 (phase-04-gnosis-plugin.md §4.H)
 # ---------------------------------------------------------------------------
 
@@ -528,3 +565,8 @@ thread_id` (str, not ``uuid.UUID``) to keep the pipeline state internally
     scope: ResearchScope
     knowsys_note_id: str | None = Field(default=None, max_length=64)
     completed_at: datetime
+    #: Directed claim→claim argument graph produced by the ARGUE stage
+    #: (Slice C.3). Empty when the extraction is disabled, degrades, or
+    #: finds no relationships worth surfacing. Additive: pre-C.3 consumers
+    #: that ignore this field keep working unchanged.
+    claim_edges: list[ClaimEdge] = Field(default_factory=list)

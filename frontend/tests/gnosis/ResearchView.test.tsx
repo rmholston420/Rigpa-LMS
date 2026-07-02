@@ -29,6 +29,25 @@ vi.mock("@sdk", async (importOriginal) => {
   };
 });
 
+vi.mock("react-force-graph-2d", () => ({
+  default: (props: {
+    graphData: { nodes: unknown[]; links: Record<string, unknown>[] };
+    linkColor?: (l: unknown) => string;
+  }) => {
+    const links = props.graphData.links.map((l) => ({
+      ...l,
+      color: props.linkColor ? props.linkColor(l) : null,
+    }));
+    return (
+      <div
+        data-testid="force-graph"
+        data-nodes={JSON.stringify(props.graphData.nodes)}
+        data-links={JSON.stringify(links)}
+      />
+    );
+  },
+}));
+
 beforeEach(() => {
   useGnosisStore.getState().reset();
   postMock.mockReset();
@@ -82,21 +101,93 @@ describe("ResearchView", () => {
     expect(screen.getByTestId("gnosis-running")).toBeInTheDocument();
   });
 
-  it("renders structured result_json on completion", () => {
+  it("renders structured result_json from the real backend keys", () => {
     useGnosisStore.setState({
       activeJobId: "job-1",
       jobStatus: ResearchStatus.completed,
       result: {
-        summary: "The answer is 42.",
-        findings: ["fact one", "fact two"],
-        sources: ["src://a"],
+        title: "Gamma report",
+        executive_summary: "The answer is 42.",
+        sections: [{ heading: "Overview", prose: "fact one" }],
+        claims: [{ claim_id: "c1", text: "claim one", citation_index: 1 }],
+        sources: [{ source: "knowsys", url: "https://a", title: "Source A" }],
       },
       isPolling: false,
     });
     render(<ResearchView />);
+    expect(screen.getByText("Gamma report")).toBeInTheDocument();
     expect(screen.getByText("The answer is 42.")).toBeInTheDocument();
+    expect(screen.getByText("Overview")).toBeInTheDocument();
     expect(screen.getByText("fact one")).toBeInTheDocument();
-    expect(screen.getByText("src://a")).toBeInTheDocument();
+    expect(screen.getByText("claim one")).toBeInTheDocument();
+    expect(screen.getByText("Source A")).toBeInTheDocument();
+  });
+
+  it("renders the argument graph with directed edges and a legend", () => {
+    useGnosisStore.setState({
+      activeJobId: "job-1",
+      jobStatus: ResearchStatus.completed,
+      result: {
+        executive_summary: "summary",
+        graph: {
+          nodes: [
+            { id: "c1", text: "Claim one" },
+            { id: "c2", text: "Claim two" },
+          ],
+          edges: [
+            {
+              source: "c1",
+              target: "c2",
+              relation: "supports",
+              rationale: "c1 backs c2",
+            },
+          ],
+        },
+      },
+      isPolling: false,
+    });
+    render(<ResearchView />);
+
+    expect(screen.getByTestId("gnosis-argument-graph")).toBeInTheDocument();
+    expect(screen.getByTestId("gnosis-graph-legend")).toBeInTheDocument();
+
+    const graph = screen.getByTestId("force-graph");
+    const nodes = JSON.parse(graph.getAttribute("data-nodes")!);
+    const links = JSON.parse(graph.getAttribute("data-links")!);
+    expect(nodes).toHaveLength(2);
+    expect(links).toHaveLength(1);
+    expect(links[0].source).toBe("c1");
+    expect(links[0].target).toBe("c2");
+    // supports → green
+    expect(links[0].color).toBe("#2d6a4f");
+  });
+
+  it("shows the empty argument-graph state when there are no edges", () => {
+    useGnosisStore.setState({
+      activeJobId: "job-1",
+      jobStatus: ResearchStatus.completed,
+      result: {
+        executive_summary: "summary",
+        graph: { nodes: [{ id: "c1", text: "Claim one" }], edges: [] },
+      },
+      isPolling: false,
+    });
+    render(<ResearchView />);
+    expect(screen.getByTestId("gnosis-graph-empty")).toHaveTextContent(
+      "No claim relationships extracted for this run",
+    );
+    expect(screen.queryByTestId("force-graph")).not.toBeInTheDocument();
+  });
+
+  it("shows the empty argument-graph state when result has no graph block", () => {
+    useGnosisStore.setState({
+      activeJobId: "job-1",
+      jobStatus: ResearchStatus.completed,
+      result: { executive_summary: "summary" },
+      isPolling: false,
+    });
+    render(<ResearchView />);
+    expect(screen.getByTestId("gnosis-graph-empty")).toBeInTheDocument();
   });
 
   it("pretty-prints unrecognized result_json", () => {

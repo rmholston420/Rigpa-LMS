@@ -1,0 +1,125 @@
+/**
+ * Gnosis · Argument graph (Layer 3, Slice C.3).
+ *
+ * Renders the claim→claim argument graph carried in
+ * ``result_json.graph`` via the same ``react-force-graph-2d`` library the
+ * Knowsys BacklinkGraph uses. Nodes are the finalised claims; directed
+ * links are the ARGUE-stage relationships, coloured by relation:
+ *
+ *   supports    → green
+ *   contradicts → red
+ *   refines     → amber
+ *
+ * When the graph is absent, or present with zero edges (ARGUE skipped or
+ * degraded), an explicit empty state is shown instead of a bare canvas.
+ */
+import { useMemo } from "react";
+import ForceGraph2D from "react-force-graph-2d";
+import type { ClaimGraph, ClaimRelation } from "@/plugins/gnosis/store";
+
+const RELATION_COLOR: Record<ClaimRelation, string> = {
+  supports: "#2d6a4f",
+  contradicts: "#b00020",
+  refines: "#b8860b",
+};
+
+const RELATION_LABEL: Record<ClaimRelation, string> = {
+  supports: "Supports",
+  contradicts: "Contradicts",
+  refines: "Refines",
+};
+
+const EMPTY_MESSAGE = "No claim relationships extracted for this run";
+
+function Legend() {
+  return (
+    <ul
+      data-testid="gnosis-graph-legend"
+      style={{
+        display: "flex",
+        gap: "var(--space-4)",
+        listStyle: "none",
+        margin: "0 0 var(--space-2)",
+        padding: 0,
+        flexWrap: "wrap",
+      }}
+    >
+      {(Object.keys(RELATION_COLOR) as ClaimRelation[]).map((rel) => (
+        <li
+          key={rel}
+          style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}
+        >
+          <span
+            aria-hidden
+            style={{
+              display: "inline-block",
+              width: 16,
+              height: 3,
+              background: RELATION_COLOR[rel],
+            }}
+          />
+          {RELATION_LABEL[rel]}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
+  const graphData = useMemo(() => {
+    if (graph === null) return { nodes: [], links: [] };
+    return {
+      nodes: graph.nodes.map((n) => ({ id: n.id, label: n.text || n.id })),
+      links: graph.edges.map((e) => ({
+        source: e.source,
+        target: e.target,
+        relation: e.relation,
+        label: e.rationale ?? RELATION_LABEL[e.relation],
+      })),
+    };
+  }, [graph]);
+
+  const hasEdges = graph !== null && graph.edges.length > 0;
+
+  return (
+    <section data-testid="gnosis-argument-graph" style={{ marginTop: "var(--space-4)" }}>
+      <h3 style={{ margin: "0 0 var(--space-2)" }}>Argument graph</h3>
+
+      {!hasEdges && (
+        <p data-testid="gnosis-graph-empty" style={{ color: "var(--color-muted)" }}>
+          {EMPTY_MESSAGE}
+        </p>
+      )}
+
+      {hasEdges && (
+        <>
+          <Legend />
+          <div
+            data-testid="gnosis-graph-canvas"
+            style={{
+              height: 400,
+              border: "1px solid var(--color-border)",
+              borderRadius: 4,
+            }}
+          >
+            <ForceGraph2D
+              graphData={graphData}
+              width={600}
+              height={400}
+              linkColor={(link) =>
+                RELATION_COLOR[
+                  (link as { relation?: ClaimRelation }).relation ?? "supports"
+                ] ?? "#2d6a4f"
+              }
+              linkLabel={(link) => (link as { label?: string }).label ?? ""}
+              linkDirectionalArrowLength={6}
+              linkDirectionalArrowRelPos={1}
+              linkDirectionalParticles={2}
+              nodeLabel={(node) => (node as { label?: string }).label ?? ""}
+            />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
