@@ -29,7 +29,10 @@ async def test_startup_populates_in_memory_roster(plugin: MagiPlugin) -> None:
     await plugin.startup(FastAPI())
     assert len(plugin.councillors) == 3
     assert {c.id for c in plugin.councillors} == {"caspar", "balthasar", "melchior"}
-    assert all(c.weight == 1.0 for c in plugin.councillors)
+    by_id = {c.id: c for c in plugin.councillors}
+    assert by_id["balthasar"].weight == 1.2  # ethicist ethos weighting
+    assert by_id["caspar"].weight == 1.0
+    assert by_id["melchior"].weight == 1.0
 
 
 @pytest.mark.asyncio
@@ -94,8 +97,13 @@ def test_duplicate_id_rejected() -> None:
         MagiPlugin._build_roster(entries, max_councillors=9)
 
 
-def test_out_of_range_weight_rejected_by_loader() -> None:
+def test_negative_weight_rejected_by_loader() -> None:
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        MagiPlugin._build_roster([_entry(weight=1.5)], max_councillors=9)
+        MagiPlugin._build_roster([_entry(weight=-0.5)], max_councillors=9)
+
+
+def test_weight_above_one_accepted_by_loader() -> None:
+    roster = MagiPlugin._build_roster([_entry(weight=1.2)], max_councillors=9)
+    assert roster[0].weight == 1.2

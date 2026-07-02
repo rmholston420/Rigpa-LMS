@@ -63,7 +63,10 @@ class MagiCouncillor(BaseModel):
     id: str
     model: str
     system_prompt: str
-    weight: float = Field(ge=0, le=1)
+    # Relative influence multiplier for the WEIGHTED resolution strategy
+    # (Slice 5.4) — NOT a probability, so values >1 are valid (e.g. the
+    # ethicist's 1.2 ethos weighting). Only the non-negative floor is enforced.
+    weight: float = Field(ge=0)
     role: str
     tools: list[str] = Field(default_factory=list)
     memory_pointer: str | None = None

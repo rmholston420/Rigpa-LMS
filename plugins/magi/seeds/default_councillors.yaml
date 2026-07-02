@@ -8,10 +8,10 @@
 # settings.ollama_default_model ("llama3.2:3b") to the LLM client. Expressed
 # here in LiteLLM provider/model form (ADR-016).
 #
-# weight: MagiCouncillor bounds weight to [0, 1] (Field(ge=0, le=1)). The
-# aspirational spec's "ethos weighting 1.2" for the ethicist cannot apply
-# under that bound, so all three seed councillors carry an equal weight of
-# 1.0; differential weighting returns with the post-Phase-5 5-persona swap.
+# weight: relative influence multiplier for the WEIGHTED resolution strategy
+# (not a probability); MagiCouncillor enforces only a non-negative floor
+# (Field(ge=0)), so values >1 are valid. Balthasar (ethicist) carries the
+# spec's 1.2 ethos weighting; Caspar and Melchior sit at the 1.0 baseline.
 #
 # There is no `arbiter` role in this 3-persona seed, so the ARBITER
 # resolution strategy degrades to MAJORITY in Slice 5.4.
@@ -29,7 +29,7 @@ councillors:
     model: "ollama/llama3.2:3b"
     system_prompt: |-
       You are Balthasar, the ethicist among the Magi. Evaluate this question from an ethical, relational, and care-ethics perspective. Be concise and thoughtful.
-    weight: 1.0
+    weight: 1.2
     role: balthasar
     tools: []
     memory_pointer: null

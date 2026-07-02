@@ -56,13 +56,14 @@ class TestMagiCouncillor:
         with pytest.raises(ValidationError):
             c.weight = 0.5  # type: ignore[misc]
 
-    @pytest.mark.parametrize("bad_weight", [-0.1, 1.1])
-    def test_weight_out_of_range_rejected(self, bad_weight: float) -> None:
+    def test_negative_weight_rejected(self) -> None:
         with pytest.raises(ValidationError):
-            _councillor(weight=bad_weight)
+            _councillor(weight=-0.1)
 
-    @pytest.mark.parametrize("good_weight", [0.0, 0.5, 1.0])
-    def test_weight_in_range_accepted(self, good_weight: float) -> None:
+    @pytest.mark.parametrize("good_weight", [0.0, 0.5, 1.0, 1.2, 3.0])
+    def test_non_negative_weight_accepted(self, good_weight: float) -> None:
+        # weight is a relative influence multiplier, not a probability, so
+        # values >1 (e.g. the ethicist's 1.2) are valid.
         assert _councillor(weight=good_weight).weight == good_weight
 
 
