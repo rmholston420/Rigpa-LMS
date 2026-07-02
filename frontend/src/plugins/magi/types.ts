@@ -3,8 +3,8 @@
  *
  * These cover ONLY the council SSE stream shapes and the in-memory chat
  * view models. REST request/response types for thread history come from
- * the generated SDK `paths` (see sdk-augment.d.ts) — they are NOT
- * redeclared here (ADR-010: no hand-rolled API contracts).
+ * the generated SDK `paths` — they are NOT redeclared here (ADR-010: no
+ * hand-rolled API contracts).
  *
  * The real council contract is POST /magi/council returning
  * text/event-stream (see plugins/magi/src/rigpa_magi/router.py):

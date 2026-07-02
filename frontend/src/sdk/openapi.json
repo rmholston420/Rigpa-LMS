@@ -732,6 +732,44 @@
         "title": "ConstitutionRuleResponse",
         "type": "object"
       },
+      "CouncilRequest": {
+        "description": "A user message fanned out to a subset of the council.\n\n``councillor_ids`` selects which seated councillors deliberate;\n``strategy`` fixes how their claims are reconciled (Slice 5.4).",
+        "properties": {
+          "context_attachments": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceAttachment"
+            },
+            "title": "Context Attachments",
+            "type": "array"
+          },
+          "councillor_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Councillor Ids",
+            "type": "array"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/ResolutionStrategy"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "user_message": {
+            "title": "User Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "user_message",
+          "strategy",
+          "councillor_ids"
+        ],
+        "title": "CouncilRequest",
+        "type": "object"
+      },
       "DashboardPayload": {
         "properties": {
           "active_goals": {
@@ -838,6 +876,32 @@
           "session_active"
         ],
         "title": "EEGStatusSummary",
+        "type": "object"
+      },
+      "EvidenceAttachment": {
+        "description": "A Gnosis evidence bundle attached to a council request.\n\nSourced from the Gnosis research pipeline (wired in Slice 5.7 over the\n``gnosis.research.*`` topics). Slice 5.2 defines the shape only.",
+        "properties": {
+          "citations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "gnosis_report_id": {
+            "title": "Gnosis Report Id",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gnosis_report_id",
+          "summary"
+        ],
+        "title": "EvidenceAttachment",
         "type": "object"
       },
       "ExportEnvelope": {
@@ -1646,6 +1710,89 @@
         "title": "MemoryResponse",
         "type": "object"
       },
+      "MessageOut": {
+        "description": "One message row as returned by the history endpoint.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Refs"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "thread_id": {
+            "format": "uuid",
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "tone_directive": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone Directive"
+          }
+        },
+        "required": [
+          "id",
+          "thread_id",
+          "role",
+          "content",
+          "created_at"
+        ],
+        "title": "MessageOut",
+        "type": "object"
+      },
+      "MessagePageOut": {
+        "description": "A newest-first page of thread history plus the next-page cursor.",
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/MessageOut"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "MessagePageOut",
+        "type": "object"
+      },
       "NoteExportItem": {
         "additionalProperties": false,
         "description": "One note projected into the export envelope (spec §4 line 408).\n\nField set matches the spec exactly; ``content_hash`` is intentionally\nomitted from the wire contract but re-derived by the importer for dedup.",
@@ -2281,6 +2428,18 @@
           "failed"
         ],
         "title": "ResearchStatus",
+        "type": "string"
+      },
+      "ResolutionStrategy": {
+        "description": "How a council reconciles its councillors' claims into one resolution.\n\nEnum only in Slice 5.2 — the concrete reconciliation implementations\nland in Slice 5.4. ``ARBITER`` has no arbiter role in the 3-persona\nseed roster, so it degrades to ``MAJORITY`` in Slice 5.4.",
+        "enum": [
+          "UNANIMOUS",
+          "MAJORITY",
+          "WEIGHTED",
+          "FIRST_HIGH_CONFIDENCE",
+          "ARBITER"
+        ],
+        "title": "ResolutionStrategy",
         "type": "string"
       },
       "RunRequest": {
@@ -5447,6 +5606,78 @@
         ]
       }
     },
+    "/api/v1/magi/threads/{thread_id}/messages": {
+      "get": {
+        "description": "Return one newest-first page of ``thread_id``'s messages.\n\nPrincipal-scoped: the caller may only read a thread they own. Ownership\nis resolved via ``ThreadService.get_thread(thread_id, principal_id)``,\nwhich returns ``None`` for a non-existent OR foreign thread — so a wrong\nprincipal gets HTTP 404 (never 403), leaking neither existence nor\ncontents of another principal's thread.",
+        "operationId": "get_messages_api_v1_magi_threads__thread_id__messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Messages",
+        "tags": [
+          "magi-threads"
+        ]
+      }
+    },
     "/api/v1/memory/graph": {
       "get": {
         "operationId": "get_graph_api_v1_memory_graph_get",
@@ -5984,6 +6215,43 @@
         "tags": [
           "health"
         ]
+      }
+    },
+    "/magi/council": {
+      "post": {
+        "description": "Deliberate over ``request`` and stream the resolution as SSE.",
+        "operationId": "council_magi_council_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouncilRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Council"
       }
     }
   }

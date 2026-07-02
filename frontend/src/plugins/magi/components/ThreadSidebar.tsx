@@ -4,11 +4,10 @@
  * Loads the current thread's message history through the generated SDK
  * (`GET /api/v1/magi/threads/{id}/messages`, cursor-paginated) and lazy-
  * loads the next page via `next_cursor`. Handles the no-thread / empty
- * states. All REST flows through `createRigpaClient` per ADR-010 (the
- * missing path is declaration-merged in sdk-augment.d.ts).
+ * states. All REST flows through `createRigpaClient` per ADR-010.
  */
 import { useCallback, useEffect } from "react";
-import { createRigpaClient } from "@sdk";
+import { createRigpaClient, type components } from "@sdk";
 import {
   selectMagiCurrentThreadId,
   selectMagiHistoryCursor,
@@ -20,12 +19,7 @@ import type { ChatMessageView } from "../types";
 
 const client = createRigpaClient({ baseUrl: MAGI_BASE_URL });
 
-interface HistoryMessage {
-  id: string;
-  role: string;
-  content: string;
-  evidence_refs?: string[] | null;
-}
+type HistoryMessage = components["schemas"]["MessageOut"];
 
 function toView(m: HistoryMessage): ChatMessageView {
   return {
@@ -56,12 +50,8 @@ export default function ThreadSidebar() {
         },
       );
       if (error !== undefined || data === undefined) return;
-      const page = data as {
-        messages: HistoryMessage[];
-        next_cursor?: string | null;
-      };
-      appendHistoryPage(page.messages.map(toView));
-      setHistoryCursor(page.next_cursor ?? null);
+      appendHistoryPage(data.messages.map(toView));
+      setHistoryCursor(data.next_cursor ?? null);
     },
     [threadId, appendHistoryPage, setHistoryCursor],
   );
