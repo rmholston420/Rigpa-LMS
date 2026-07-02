@@ -1,4 +1,4 @@
-.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 test-phase-2 lint typecheck format build up down logs migrate migrate-gen migrate-plugins migrate-all db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait gen-sdk frontend-install frontend-typecheck frontend-test frontend-build frontend-verify-chunk frontend-check
+.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 test-phase-2 knowsys-reindex lint typecheck format build up down logs migrate migrate-gen migrate-plugins migrate-all db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait gen-sdk frontend-install frontend-typecheck frontend-test frontend-build frontend-verify-chunk frontend-check
 
 # RUNTIME detection: prefer podman, fall back to docker. CI sets RUNTIME=docker.
 RUNTIME ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
@@ -115,6 +115,13 @@ test-phase-1:
 # Phase 2 acceptance surface.
 test-phase-2:
 	uv run --project . python -m pytest plugins/knowsys/tests/ -q --tb=short
+
+# knowsys-reindex: backfill dense embeddings for notes created before Slice
+# 4.5 (or ingested while the embedding provider was unbound). Walks every
+# note lacking a notes_embeddings row, embeds it via the bound gnosis
+# EmbeddingService, and upserts. Idempotent — safe to re-run.
+knowsys-reindex:
+	uv run --project . python -m rigpa_knowsys.scripts.reindex_embeddings
 
 lint:
 	uv run ruff check .

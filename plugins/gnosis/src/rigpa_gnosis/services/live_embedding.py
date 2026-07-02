@@ -209,18 +209,27 @@ class LiveEmbeddingService:
 
     async def embed(
         self,
-        text: str,
+        texts: list[str],
         *,
         model: str = DEFAULT_DENSE_MODEL,
         workload_hint: str = "query",
-    ) -> list[float]:
-        """Return a dense embedding vector for ``text``.
+    ) -> list[list[float]]:
+        """Return one dense embedding vector per input string.
 
-        Vector length equals :data:`DENSE_EMBEDDING_DIM` (768). The
-        ``model`` argument is accepted for Protocol conformance; if it
-        differs from ``self.dense_model_id`` the current implementation
-        logs a warning and uses the constructor-configured model. Full
-        multi-model support is a Slice 4.4+ concern.
+        Matches the frozen ``EmbeddingService`` Protocol
+        (``embedding_protocol.py``): ``texts`` is a ``list[str]`` and the
+        return is one ``DENSE_EMBEDDING_DIM`` (768) vector per input, in
+        input order. The ``model`` argument is accepted for Protocol
+        conformance; if it differs from ``self.dense_model_id`` the
+        current implementation logs a warning and uses the
+        constructor-configured model.
+
+        fastembed's ``TextEmbedding.embed`` expects an *iterable of
+        strings* and returns a *generator* of numpy arrays (one per
+        document). Passing ``texts`` straight through — rather than
+        re-wrapping it in another list — is what avoids the HuggingFace
+        ``tokenizers`` ``TextEncodeInput`` error that a nested
+        ``[[text]]`` shape triggers.
         """
         del workload_hint  # accepted for Protocol conformance
         if model != self.dense_model_id:
@@ -229,29 +238,51 @@ class LiveEmbeddingService:
                 requested=model,
                 configured=self.dense_model_id,
             )
+        # Defensive: the Protocol says ``list[str]``. A bare str would be
+        # iterated character-by-character by fastembed, so coerce it.
+        if isinstance(texts, str):
+            texts = [texts]
+        # Only embed non-empty entries; the tokenizer rejects empty
+        # strings. Empty/whitespace inputs map to a zero vector so the
+        # output stays index-aligned with ``texts``.
+        result: list[list[float]] = [[0.0] * DENSE_EMBEDDING_DIM for _ in texts]
+        nonempty_idx = [
+            i for i, t in enumerate(texts) if isinstance(t, str) and t.strip()
+        ]
+        if not nonempty_idx:
+            return result
         dense = self._load_dense_model()
-        # fastembed's ``embed`` returns a generator of numpy arrays.
-        vectors = list(dense.embed([text]))
-        if not vectors:
-            raise RuntimeError("fastembed returned no vector for input text")
-        vec = vectors[0].tolist()
-        if len(vec) != DENSE_EMBEDDING_DIM:
+        # Consume the generator into a concrete list of numpy arrays.
+        vectors = list(dense.embed([texts[i] for i in nonempty_idx]))
+        if len(vectors) != len(nonempty_idx):
             raise RuntimeError(
-                f"dense vector dim mismatch: got {len(vec)}, expected {DENSE_EMBEDDING_DIM}"
+                f"fastembed returned {len(vectors)} vectors for "
+                f"{len(nonempty_idx)} inputs"
             )
-        return vec
+        for pos, i in enumerate(nonempty_idx):
+            vec = vectors[pos].tolist()
+            if len(vec) != DENSE_EMBEDDING_DIM:
+                raise RuntimeError(
+                    f"dense vector dim mismatch: got {len(vec)}, "
+                    f"expected {DENSE_EMBEDDING_DIM}"
+                )
+            result[i] = vec
+        return result
 
     async def embed_tokens(
         self,
-        text: str,
+        texts: list[str],
         *,
         model: str = DEFAULT_COLBERT_MODEL,
         workload_hint: str = "query",
-    ) -> list[list[float]]:
-        """Return per-token ColBERT-v2 embeddings for ``text``.
+    ) -> list[list[list[float]]]:
+        """Return per-token ColBERT-v2 embeddings per input string.
 
-        Each inner list has length :data:`COLBERT_TOKEN_DIM` (128).
-        Empty input returns an empty outer list.
+        Matches the frozen ``EmbeddingService`` Protocol: ``texts`` is a
+        ``list[str]`` and the return is one list of token vectors per
+        input (input order preserved). Each token vector has length
+        :data:`COLBERT_TOKEN_DIM` (128). Empty / whitespace-only inputs
+        yield an empty token list for that position.
         """
         del workload_hint  # accepted for Protocol conformance
         if model != self.colbert_model_id:
@@ -260,32 +291,35 @@ class LiveEmbeddingService:
                 requested=model,
                 configured=self.colbert_model_id,
             )
-        if not text.strip():
-            return []
+        if isinstance(texts, str):
+            texts = [texts]
+        result: list[list[list[float]]] = [[] for _ in texts]
+        nonempty_idx = [
+            i for i, t in enumerate(texts) if isinstance(t, str) and t.strip()
+        ]
+        if not nonempty_idx:
+            return result
         colbert = self._load_colbert_model()
+        nonempty_texts = [texts[i] for i in nonempty_idx]
         # ColBERT ``Checkpoint.docFromText`` accepts ``keep_dims`` in
         # ``[True, False, "flatten"]`` (see colbert/modeling/checkpoint.py).
-        # We want per-token 128-dim rows for a single document with padding
-        # already stripped, which is exactly the ``keep_dims=False`` branch:
-        # it returns a list of per-doc tensors of shape (n_real_tokens, 128).
-        # ``bsize`` is required (any positive int) to hit the batched path
-        # that assembles the returned_text tuple; ``bsize=1`` is fine for the
-        # single-document case.
-        result = colbert.docFromText([text], bsize=1, keep_dims=False)
-        # With ``return_tokens=False`` (default) the return shape is
-        # ``(list_of_doc_tensors,)`` — a length-1 tuple.
-        doc_tensors = result[0] if isinstance(result, tuple) else result
-        # First (only) document — shape (n_tokens, 128) on the model's
-        # device. Move to CPU + list.
-        first = doc_tensors[0]
-        rows = first.detach().cpu().tolist()
-        # Sanity check dimension.
-        for row in rows:
-            if len(row) != COLBERT_TOKEN_DIM:
-                raise RuntimeError(
-                    f"colbert token dim mismatch: got {len(row)}, expected {COLBERT_TOKEN_DIM}"
-                )
-        return rows
+        # ``keep_dims=False`` returns a list of per-doc tensors of shape
+        # (n_real_tokens, 128) with padding stripped, restored to input
+        # order via the tokenizer's reverse indices. ``bsize`` is required
+        # (any positive int) to hit that batched path.
+        raw = colbert.docFromText(nonempty_texts, bsize=1, keep_dims=False)
+        # Some colbert versions wrap the list in a length-1 tuple.
+        doc_tensors = raw[0] if isinstance(raw, tuple) else raw
+        for pos, i in enumerate(nonempty_idx):
+            rows = doc_tensors[pos].detach().cpu().tolist()
+            for row in rows:
+                if len(row) != COLBERT_TOKEN_DIM:
+                    raise RuntimeError(
+                        f"colbert token dim mismatch: got {len(row)}, "
+                        f"expected {COLBERT_TOKEN_DIM}"
+                    )
+            result[i] = rows
+        return result
 
     def describe(self) -> dict[str, object]:
         """Diagnostic snapshot used by ``GnosisPlugin.health_check``."""
