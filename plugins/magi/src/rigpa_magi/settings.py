@@ -77,3 +77,23 @@ class MagiSettings(BaseSettings):
             "strategy; feeds resolution.resolve() (Slice 5.4)."
         ),
     )
+
+    per_councillor_timeout_s: float = Field(
+        default=30.0,
+        gt=0,
+        description=(
+            "Per-councillor wall-clock timeout (seconds) for a single LLM "
+            "call during council fan-out (Slice 5.5). A councillor that "
+            "exceeds it is treated as an abstain, not a council failure."
+        ),
+    )
+
+    max_concurrency: int = Field(
+        default=8,
+        ge=1,
+        description=(
+            "Maximum number of councillor LLM calls dispatched concurrently "
+            "during a single council fan-out (Slice 5.5). Bounds the "
+            "asyncio.Semaphore that gates the fan-out TaskGroup."
+        ),
+    )
