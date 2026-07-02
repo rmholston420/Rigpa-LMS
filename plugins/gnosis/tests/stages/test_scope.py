@@ -353,14 +353,14 @@ class TestResearchScopeNode:
             await ResearchScopeNode()(state)
 
     async def test_unmonkeypatched_gateway_raises_typed(self) -> None:
-        # No fake_gateway fixture here — default hard-fail stub is active.
-        # (Import path resets in fake_gateway teardown, so this test must
-        # not rely on the fixture.)
+        # No fake_gateway fixture here — the default gateway routes to a real
+        # Ollama backend. With no server reachable in CI the call fails and
+        # surfaces as a typed ScopeNodeError (not a raw httpx/LLMCallError).
         from rigpa.core.llm.gateway import LiteLLMGateway
 
         set_gateway(LiteLLMGateway())
         state = new_initial_state("q")
-        with pytest.raises(ScopeNodeError, match="stub"):
+        with pytest.raises(ScopeNodeError, match="gateway call failed"):
             await ResearchScopeNode()(state)
 
     async def test_gateway_exception_surfaces_as_scope_error(self) -> None:

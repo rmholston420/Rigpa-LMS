@@ -1,23 +1,25 @@
-"""LiteLLM gateway stub with ADR-016 ``workload_hint`` seam.
+"""LiteLLM gateway with ADR-016 ``workload_hint`` seam.
 
-ADR-016 pins the gateway API surface for Phase 1 late-slice routing:
-callers pass ``workload_hint: Literal["interactive", "batch", "embedding"]``
-and the gateway picks a concrete model + provider that fits the SLO. This
-module ships the *seam* (the callable signature and the
-``get_gateway()`` / ``set_gateway()`` accessors) so Phase 4 Gnosis stages
-can wire against a stable interface today. The real routing implementation
-lands in a late Phase 1 slice — until then the default gateway raises
-:class:`NotImplementedError` for anything except a monkeypatched
-``chat`` in tests. Recorded as reconciliation D16 (Phase 4).
+ADR-016 pins the gateway API surface: callers pass
+``workload_hint: Literal["interactive", "batch", "embedding"]`` and the
+gateway picks a concrete model that fits the SLO. This module ships the
+seam (the callable signature and the ``get_gateway()`` / ``set_gateway()``
+accessors) plus a single-backend implementation that routes every hint to
+the kernel's local Ollama server via the existing :class:`OllamaClient`.
+Recorded as reconciliation D16 (Phase 4).
+
+The aspirational multi-tier router (LiteLLM / SGLang / vLLM per
+``docs/MODEL_ROUTING.md``, ADR-016/ADR-045) is intentionally out of scope
+here — those ADRs do not exist yet and the runtime targets one Ollama
+backend. The class keeps the ``LiteLLMGateway`` name (the seam name, not a
+dependency claim) so re-exports and duck-typed test fakes stay stable.
 
 Design notes:
 
-* ``chat()`` is intentionally async: routing to hosted providers is
-  network-bound and calls fan out through ``httpx.AsyncClient`` in the
-  real implementation.
-* The default ``LiteLLMGateway`` has no state and no dependencies. Tests
-  and pipeline nodes ``set_gateway(FakeGateway())`` to inject deterministic
-  behaviour — no environment variables and no HTTP.
+* ``chat()`` is async and network-bound; it delegates to
+  ``httpx.AsyncClient`` inside :class:`OllamaClient`.
+* Tests and pipeline nodes ``set_gateway(FakeGateway())`` to inject
+  deterministic behaviour — no environment variables and no HTTP.
 * ``WorkloadHint`` is a ``Literal`` (not an ``Enum``) so JSON-serialised
   request/response payloads stay lower-case strings without adaptor
   glue at the boundary.
@@ -26,7 +28,12 @@ Design notes:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
+
+import httpx
+
+from rigpa.core.config import settings
+from rigpa.core.llm.ollama import OllamaClient, get_ollama_client
 
 __all__ = [
     "LLMCallError",
@@ -83,13 +90,39 @@ class LLMCallError(RuntimeError):
 
 
 class LiteLLMGateway:
-    """Default gateway implementation — a hard-fail stub.
+    """Gateway routing chat completions to a local Ollama backend.
 
-    The real routing implementation lands in Phase 1 (post-Phase-4-3). Until
-    then any production call raises ``NotImplementedError`` so an
-    unmonkeypatched code path is loud, not silent. Tests replace the
-    process gateway via :func:`set_gateway`.
+    This is the single-backend implementation (reconciliation D16): every
+    ``workload_hint`` resolves to ``settings.ollama_default_model`` served by
+    the kernel's :class:`OllamaClient`. The aspirational multi-tier router
+    (LiteLLM / SGLang / vLLM per ``docs/MODEL_ROUTING.md``) is out of scope —
+    the ADRs it references do not exist yet. Tests replace the process
+    gateway via :func:`set_gateway`.
     """
+
+    def __init__(self, client: OllamaClient | None = None) -> None:
+        self._client = client
+
+    @property
+    def client(self) -> OllamaClient:
+        """Return the Ollama client, lazily using the kernel singleton."""
+        if self._client is None:
+            self._client = get_ollama_client()
+        return self._client
+
+    def _resolve_model(self, workload_hint: WorkloadHint) -> str:
+        """Map a ``workload_hint`` to a concrete, bare Ollama model id.
+
+        All hints route to ``settings.ollama_default_model`` (single local
+        backend). A leading ``ollama/`` provider prefix — used in councillor
+        seeds — is stripped since the Ollama REST API wants the bare id.
+        """
+        del workload_hint
+        model = settings.ollama_default_model
+        prefix = "ollama/"
+        if model.startswith(prefix):
+            model = model[len(prefix):]
+        return model
 
     async def chat(
         self,
@@ -101,18 +134,41 @@ class LiteLLMGateway:
     ) -> LLMResponse:
         """Return a chat completion for ``messages`` at ``workload_hint``.
 
-        The stub always raises. The real gateway will:
-
-        1. Pick a concrete provider + model id based on ``workload_hint``
-           and the active tenant SLO.
-        2. Retry on 5xx / rate-limit with jittered backoff.
-        3. Emit metrics + tracing spans.
+        Resolves the model from ``workload_hint``, forwards the conversation
+        to Ollama ``POST /api/chat``, and maps the completed response back
+        into an :class:`LLMResponse`. ``httpx`` transport/status errors are
+        re-raised as :class:`LLMCallError`.
         """
-        del messages, workload_hint, temperature, max_output_tokens
-        raise NotImplementedError(
-            "LiteLLMGateway.chat() is a stub. Real routing lands in a late "
-            "Phase 1 slice; tests must call set_gateway(FakeGateway()) to "
-            "inject deterministic behaviour."
+        model = self._resolve_model(workload_hint)
+        payload = [{"role": m.role, "content": m.content} for m in messages]
+        options: dict[str, Any] = {"temperature": temperature}
+        if max_output_tokens is not None:
+            options["num_predict"] = max_output_tokens
+
+        try:
+            data = await self.client.chat(payload, model=model, **options)
+        except httpx.HTTPStatusError as exc:
+            raise LLMCallError(
+                f"Ollama chat failed with HTTP {exc.response.status_code} "
+                f"for model {model!r}: {exc}"
+            ) from exc
+        except httpx.TimeoutException as exc:
+            raise LLMCallError(
+                f"Ollama chat timed out for model {model!r}: {exc}"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise LLMCallError(
+                f"Ollama chat request failed for model {model!r}: {exc}"
+            ) from exc
+
+        message = data.get("message") or {}
+        content = str(message.get("content", ""))
+        resolved_model = str(data.get("model", model))
+        finish_reason = str(data.get("done_reason", "stop"))
+        return LLMResponse(
+            content=content,
+            model=resolved_model,
+            finish_reason=finish_reason,
         )
 
 
