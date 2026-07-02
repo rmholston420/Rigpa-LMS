@@ -14,9 +14,10 @@
  */
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Share2 } from "lucide-react";
-import ForceGraph2D from "react-force-graph-2d";
 import { createRigpaClient } from "@sdk";
 import { readThemeColor, selectTheme, useThemeStore } from "@/shell/themeStore";
+import DimensionalForceGraph from "@/shell/DimensionalForceGraph";
+import GraphDimensionToggle from "@/shell/GraphDimensionToggle";
 import {
   selectKnowsysBacklinks,
   selectKnowsysBacklinksError,
@@ -201,6 +202,7 @@ export default function BacklinkGraph() {
           />
           Property graph
         </label>
+        <GraphDimensionToggle />
       </div>
 
       {source === "backlinks" && (
@@ -266,7 +268,7 @@ export default function BacklinkGraph() {
                 borderRadius: 4,
               }}
             >
-              <ForceGraph2D
+              <DimensionalForceGraph
                 graphData={backlinkGraphData}
                 width={600}
                 height={400}
@@ -313,7 +315,7 @@ export default function BacklinkGraph() {
                 borderRadius: 4,
               }}
             >
-              <ForceGraph2D
+              <DimensionalForceGraph
                 graphData={propertyGraphData}
                 width={600}
                 height={400}

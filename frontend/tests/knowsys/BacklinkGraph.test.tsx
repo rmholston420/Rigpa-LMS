@@ -11,6 +11,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import BacklinkGraph from "@/plugins/knowsys/views/BacklinkGraph";
 import { useKnowsysStore } from "@/plugins/knowsys/store";
+import { useGraphDimensionStore } from "@/shell/graphDimensionStore";
 
 const { postMock, getMock } = vi.hoisted(() => ({
   postMock: vi.fn(),
@@ -21,8 +22,8 @@ vi.mock("@sdk", () => ({
   createRigpaClient: () => ({ POST: postMock, GET: getMock }),
 }));
 
-vi.mock("react-force-graph-2d", () => ({
-  default: (props: {
+function forceGraphMock(testid: string) {
+  return (props: {
     graphData: { nodes: unknown[]; links: Record<string, unknown>[] };
     linkColor?: (l: unknown) => string;
   }) => {
@@ -32,12 +33,20 @@ vi.mock("react-force-graph-2d", () => ({
     }));
     return (
       <div
-        data-testid="force-graph"
+        data-testid={testid}
         data-nodes={JSON.stringify(props.graphData.nodes)}
         data-links={JSON.stringify(links)}
       />
     );
-  },
+  };
+}
+
+vi.mock("react-force-graph-2d", () => ({ default: forceGraphMock("force-graph") }));
+
+// WebGL is unavailable under jsdom; mock the 3D renderer so the wrapper's
+// import never boots three.js. A distinct testid lets tests assert the mode.
+vi.mock("react-force-graph-3d", () => ({
+  default: forceGraphMock("force-graph-3d"),
 }));
 
 const FOCUS_ID = "22222222-2222-2222-2222-222222222222";
@@ -67,6 +76,7 @@ function renderGraph() {
 beforeEach(() => {
   resetStore();
   getMock.mockReset();
+  useGraphDimensionStore.setState({ dimension: "2d" });
 });
 
 afterEach(() => {
@@ -258,5 +268,42 @@ describe("BacklinkGraph · property-graph source toggle", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Property graph request failed.",
     );
+  });
+});
+
+describe("BacklinkGraph · 2D/3D dimension toggle", () => {
+  const populated = {
+    backlinksStatus: "success" as const,
+    backlinksNoteId: FOCUS_ID,
+    backlinks: [
+      {
+        source_note_id: "aaaa",
+        anchor_text: "see also",
+        raw_target: "[[x]]",
+        is_broken: false,
+      },
+    ],
+  };
+
+  it("renders the toggle, defaults to 2D, and shows the 2D graph", () => {
+    useKnowsysStore.setState(populated);
+    renderGraph();
+
+    expect(screen.getByTestId("graph-dimension-toggle")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "2D" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "3D" })).not.toBeChecked();
+    expect(screen.getByTestId("force-graph")).toBeInTheDocument();
+    expect(screen.queryByTestId("force-graph-3d")).not.toBeInTheDocument();
+  });
+
+  it("renders the 3D graph when flipped to 3D", () => {
+    useKnowsysStore.setState(populated);
+    renderGraph();
+
+    fireEvent.click(screen.getByRole("radio", { name: "3D" }));
+
+    expect(screen.getByTestId("force-graph-3d")).toBeInTheDocument();
+    expect(screen.queryByTestId("force-graph")).not.toBeInTheDocument();
+    expect(useGraphDimensionStore.getState().dimension).toBe("3d");
   });
 });

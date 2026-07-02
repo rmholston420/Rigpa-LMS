@@ -14,8 +14,9 @@
  * degraded), an explicit empty state is shown instead of a bare canvas.
  */
 import { useMemo } from "react";
-import ForceGraph2D from "react-force-graph-2d";
 import { readThemeColor, selectTheme, useThemeStore } from "@/shell/themeStore";
+import DimensionalForceGraph from "@/shell/DimensionalForceGraph";
+import GraphDimensionToggle from "@/shell/GraphDimensionToggle";
 import type { ClaimGraph, ClaimRelation } from "@/plugins/gnosis/store";
 
 // Light-mode fallbacks; live values come from the theme tokens
@@ -102,7 +103,18 @@ export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
 
   return (
     <section data-testid="gnosis-argument-graph" style={{ marginTop: "var(--space-4)" }}>
-      <h3 style={{ margin: "0 0 var(--space-2)" }}>Argument graph</h3>
+      <header
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "var(--space-2)",
+          margin: "0 0 var(--space-2)",
+        }}
+      >
+        <h3 style={{ margin: 0 }}>Argument graph</h3>
+        <GraphDimensionToggle />
+      </header>
 
       {!hasEdges && (
         <p data-testid="gnosis-graph-empty" style={{ color: "var(--color-muted)" }}>
@@ -121,7 +133,7 @@ export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
               borderRadius: 4,
             }}
           >
-            <ForceGraph2D
+            <DimensionalForceGraph
               graphData={graphData}
               width={600}
               height={400}
