@@ -6,9 +6,11 @@
  * module for its side effects (see frontend/src/App.tsx).
  *
  * Routes contributed:
- *   /knowsys              → NoteList     (BookOpen)
- *   /knowsys/notes/:id    → NoteEditor   (FileText, TipTap)
- *   /knowsys/review       → ReviewQueue  (RefreshCw)
+ *   /knowsys              → NoteList      (BookOpen)
+ *   /knowsys/search       → SearchView    (Search)
+ *   /knowsys/ingest       → IngestView    (Upload)
+ *   /knowsys/notes/:id    → NoteEditor    (FileText, TipTap)
+ *   /knowsys/review       → ReviewQueue   (RefreshCw)
  *   /knowsys/graph        → BacklinkGraph (Share2, react-force-graph)
  *
  * Design token override: `--knowsys-accent: #2d6a4f` scopes a green
@@ -29,6 +31,18 @@ export const knowsysPlugin: RigpaFrontendPlugin = {
       label: "Notes",
       icon: "BookOpen",
       lazy: () => import("./views/NoteList"),
+    },
+    {
+      path: "/knowsys/search",
+      label: "Search",
+      icon: "Search",
+      lazy: () => import("./views/SearchView"),
+    },
+    {
+      path: "/knowsys/ingest",
+      label: "Ingest",
+      icon: "Upload",
+      lazy: () => import("./views/IngestView"),
     },
     {
       path: "/knowsys/notes/:id",

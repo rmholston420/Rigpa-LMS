@@ -1,0 +1,191 @@
+/**
+ * Knowsys BacklinkGraph acceptance: empty vs populated backlink mapping,
+ * broken-link coloring, and the live GET call through the SDK.
+ *
+ * react-force-graph-2d is mocked (canvas is unavailable under jsdom) so we
+ * can inspect the exact nodes/links it receives and the resolved link
+ * colors.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import BacklinkGraph from "@/plugins/knowsys/views/BacklinkGraph";
+import { useKnowsysStore } from "@/plugins/knowsys/store";
+
+const { postMock, getMock } = vi.hoisted(() => ({
+  postMock: vi.fn(),
+  getMock: vi.fn(),
+}));
+
+vi.mock("@sdk", () => ({
+  createRigpaClient: () => ({ POST: postMock, GET: getMock }),
+}));
+
+vi.mock("react-force-graph-2d", () => ({
+  default: (props: {
+    graphData: { nodes: unknown[]; links: Record<string, unknown>[] };
+    linkColor?: (l: unknown) => string;
+  }) => {
+    const links = props.graphData.links.map((l) => ({
+      ...l,
+      color: props.linkColor ? props.linkColor(l) : null,
+    }));
+    return (
+      <div
+        data-testid="force-graph"
+        data-nodes={JSON.stringify(props.graphData.nodes)}
+        data-links={JSON.stringify(links)}
+      />
+    );
+  },
+}));
+
+const FOCUS_ID = "22222222-2222-2222-2222-222222222222";
+
+function resetStore() {
+  useKnowsysStore.setState({
+    selectedNoteId: null,
+    backlinks: [],
+    backlinksStatus: "idle",
+    backlinksError: null,
+    backlinksNoteId: null,
+  });
+}
+
+function renderGraph() {
+  render(
+    <MemoryRouter>
+      <BacklinkGraph />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  resetStore();
+  getMock.mockReset();
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("BacklinkGraph", () => {
+  it("shows the empty state when the note has no backlinks", () => {
+    useKnowsysStore.setState({
+      backlinksStatus: "success",
+      backlinksNoteId: FOCUS_ID,
+      backlinks: [],
+    });
+    renderGraph();
+    expect(screen.getByText("No backlinks")).toBeInTheDocument();
+    expect(screen.queryByTestId("force-graph")).not.toBeInTheDocument();
+  });
+
+  it("maps backlinks to a focus node plus one source node per link", () => {
+    useKnowsysStore.setState({
+      backlinksStatus: "success",
+      backlinksNoteId: FOCUS_ID,
+      backlinks: [
+        {
+          source_note_id: "aaaa",
+          anchor_text: "see also",
+          raw_target: "[[x]]",
+          is_broken: false,
+        },
+        {
+          source_note_id: "bbbb",
+          anchor_text: "compare",
+          raw_target: "[[y]]",
+          is_broken: true,
+        },
+      ],
+    });
+    renderGraph();
+
+    const graph = screen.getByTestId("force-graph");
+    const nodes = JSON.parse(graph.getAttribute("data-nodes")!);
+    const links = JSON.parse(graph.getAttribute("data-links")!);
+
+    expect(nodes).toHaveLength(3); // focus + two distinct sources
+    expect(nodes.map((n: { id: string }) => n.id)).toContain(FOCUS_ID);
+    expect(links).toHaveLength(2);
+    expect(links[0].target).toBe(FOCUS_ID);
+    expect(links[0].label).toBe("see also");
+  });
+
+  it("colors a broken backlink distinctly from a healthy one", () => {
+    useKnowsysStore.setState({
+      backlinksStatus: "success",
+      backlinksNoteId: FOCUS_ID,
+      backlinks: [
+        {
+          source_note_id: "aaaa",
+          anchor_text: "ok",
+          raw_target: "[[x]]",
+          is_broken: false,
+        },
+        {
+          source_note_id: "bbbb",
+          anchor_text: "broken",
+          raw_target: "[[y]]",
+          is_broken: true,
+        },
+      ],
+    });
+    renderGraph();
+
+    const links = JSON.parse(
+      screen.getByTestId("force-graph").getAttribute("data-links")!,
+    );
+    const healthy = links.find((l: { broken: boolean }) => !l.broken);
+    const broken = links.find((l: { broken: boolean }) => l.broken);
+    expect(broken.color).toBe("#b00020");
+    expect(healthy.color).not.toBe("#b00020");
+  });
+
+  it("loads backlinks through the SDK when a note id is submitted", async () => {
+    getMock.mockResolvedValue({
+      data: {
+        note_id: FOCUS_ID,
+        count: 1,
+        backlinks: [
+          {
+            source_note_id: "aaaa",
+            anchor_text: "ref",
+            raw_target: "[[x]]",
+            is_broken: false,
+          },
+        ],
+      },
+      error: undefined,
+    });
+    renderGraph();
+
+    fireEvent.change(screen.getByLabelText("Note id"), {
+      target: { value: FOCUS_ID },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+
+    await waitFor(() => {
+      expect(getMock).toHaveBeenCalledWith(
+        "/api/v1/knowsys/graph/{note_id}/backlinks",
+        { params: { path: { note_id: FOCUS_ID } } },
+      );
+    });
+    expect(await screen.findByTestId("force-graph")).toBeInTheDocument();
+  });
+
+  it("renders an error state when the backlink request fails", async () => {
+    getMock.mockResolvedValue({ data: undefined, error: { detail: "no" } });
+    renderGraph();
+
+    fireEvent.change(screen.getByLabelText("Note id"), {
+      target: { value: FOCUS_ID },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Backlink request failed.",
+    );
+  });
+});
