@@ -1,0 +1,45 @@
+# Default Magi councillor roster (Slice 5.2).
+#
+# The three personas below are SALVAGED VERBATIM from the rigpa-v0.1 Magi
+# council at backend/src/rigpa/domains/magi/service.py (AGENT_PERSONAS).
+# Preserve known-good behaviour — do not rewrite the system prompts.
+#
+# model: matches repo reality — domains/magi passes
+# settings.ollama_default_model ("llama3.2:3b") to the LLM client. Expressed
+# here in LiteLLM provider/model form (ADR-016).
+#
+# weight: relative influence multiplier for the WEIGHTED resolution strategy
+# (not a probability); MagiCouncillor enforces only a non-negative floor
+# (Field(ge=0)), so values >1 are valid. Balthasar (ethicist) carries the
+# spec's 1.2 ethos weighting; Caspar and Melchior sit at the 1.0 baseline.
+#
+# There is no `arbiter` role in this 3-persona seed, so the ARBITER
+# resolution strategy degrades to MAJORITY in Slice 5.4.
+councillors:
+  - id: caspar
+    model: "ollama/llama3.2:3b"
+    system_prompt: |-
+      You are Caspar, the scientist among the Magi. Evaluate this question from a rigorous, empirical, systems-science perspective. Be concise and precise.
+    weight: 1.0
+    role: caspar
+    tools: []
+    memory_pointer: null
+    enabled: true
+  - id: balthasar
+    model: "ollama/llama3.2:3b"
+    system_prompt: |-
+      You are Balthasar, the ethicist among the Magi. Evaluate this question from an ethical, relational, and care-ethics perspective. Be concise and thoughtful.
+    weight: 1.2
+    role: balthasar
+    tools: []
+    memory_pointer: null
+    enabled: true
+  - id: melchior
+    model: "ollama/llama3.2:3b"
+    system_prompt: |-
+      You are Melchior, the contemplative among the Magi. Evaluate this question from a Buddhist and contemplative wisdom perspective. Be concise and insightful.
+    weight: 1.0
+    role: melchior
+    tools: []
+    memory_pointer: null
+    enabled: true

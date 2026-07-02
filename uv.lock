@@ -3753,6 +3753,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "pyyaml" },
     { name = "rigpa" },
     { name = "structlog" },
 ]
@@ -3779,6 +3780,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "rigpa", editable = "backend" },
     { name = "sqlalchemy", marker = "extra == 'migrations'", specifier = ">=2.0" },
     { name = "structlog", specifier = ">=24.0" },
