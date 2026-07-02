@@ -244,6 +244,13 @@ separately, or plugin tables (e.g. knowsys `notes`, gnosis research tables)
 never get created and ingest/research endpoints 500 with
 `relation "notes" does not exist`.
 
+> **Postgres image must provide the `pgvector` extension.** The knowsys and
+> gnosis migrations run `CREATE EXTENSION IF NOT EXISTS vector;` for embedding
+> columns, which plain `postgres:16-alpine` and `timescale/timescaledb:*` do
+> **not** ship. Both compose files therefore use `pgvector/pgvector:pg16`
+> (`compose.dev.yml` and `infra/docker-compose.common.yml`). A stock Postgres
+> image fails these migrations with `extension "vector" is not available`.
+
 ### Applying migrations to a fresh database
 
 ```bash
