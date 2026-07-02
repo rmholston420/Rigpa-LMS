@@ -1,6 +1,8 @@
 """Tests for core/llm.py — OllamaClient, mocked via unittest.mock."""
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
@@ -211,6 +213,22 @@ async def test_gateway_timeout_maps_to_llm_call_error():
 
     with patch.object(client._client, "post", new_callable=AsyncMock) as mock_post:
         mock_post.side_effect = httpx.TimeoutException("timed out")
+        with pytest.raises(LLMCallError):
+            await gw.chat([LLMMessage(role="user", content="x")])
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_gateway_malformed_body_maps_to_llm_call_error():
+    """A 200 with an unparseable body (json() raises) becomes LLMCallError."""
+    client = _make_client()
+    gw = LiteLLMGateway(client=client)
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status = MagicMock()
+    mock_resp.json.side_effect = json.JSONDecodeError("Expecting value", "", 0)
+
+    with patch.object(client._client, "post", new_callable=AsyncMock) as mock_post:
+        mock_post.return_value = mock_resp
         with pytest.raises(LLMCallError):
             await gw.chat([LLMMessage(role="user", content="x")])
     await client.close()
