@@ -19,12 +19,15 @@ from typing import TYPE_CHECKING, Any
 import structlog
 import yaml
 
+from rigpa_magi.evidence import EvidenceCache
 from rigpa_magi.orchestrator import ChatMessage, ModelCouncil
 from rigpa_magi.schemas import MagiCouncillor
 from rigpa_magi.settings import MagiSettings
 from rigpa_magi.subscribers import (
     MEDITATION_STATE_CHANGED_TOPIC,
+    subscribe_gnosis_evidence,
     subscribe_meditation_state_changed,
+    unsubscribe_gnosis_evidence,
 )
 
 if TYPE_CHECKING:
@@ -32,6 +35,12 @@ if TYPE_CHECKING:
 
     from fastapi import FastAPI
     from rigpa.protocols.meditation import MeditationState
+
+    from rigpa_magi.schemas import CouncilRequest
+
+    _GnosisHandlers = tuple[
+        Callable[[str, Any], Awaitable[None]], Callable[[str, Any], Awaitable[None]]
+    ]
 
 log = structlog.get_logger(__name__)
 
@@ -69,6 +78,13 @@ class MagiPlugin:
         #: Handler ref returned by the subscriber, kept for symmetric
         #: unsubscribe in :meth:`shutdown`.
         self._meditation_handler: Callable[[str, Any], Awaitable[None]] | None = None
+        #: In-process cache of recent Gnosis research reports (Slice 5.7).
+        #: Held on the plugin — not the per-request council — so it survives
+        #: across councils built by :meth:`_make_council`.
+        self._evidence_cache: EvidenceCache = EvidenceCache()
+        #: Handler refs returned by the Gnosis subscriber (started,
+        #: stage_complete), kept for symmetric unsubscribe in :meth:`shutdown`.
+        self._gnosis_handlers: _GnosisHandlers | None = None
 
     # ------------------------------------------------------------------
     # Roster accessors
@@ -96,6 +112,25 @@ class MagiPlugin:
     def _set_meditation_state(self: MagiPlugin, state: MeditationState) -> None:
         """Store the latest meditation state for future council context."""
         self._meditation_state = state
+
+    # ------------------------------------------------------------------
+    # Gnosis evidence attachment (Slice 5.7)
+    # ------------------------------------------------------------------
+
+    async def _attach_evidence(self: MagiPlugin, request: CouncilRequest) -> CouncilRequest:
+        """Populate ``context_attachments`` from the cache before fan-out.
+
+        Only fills in evidence when the caller supplied none — a request that
+        already carries attachments is returned untouched (no-clobber). The
+        matched attachments are then carried through the existing orchestrator
+        path (``_build_user_turn`` / ``evidence_refs``) unchanged (decision D4).
+        """
+        if request.context_attachments:
+            return request
+        attachments = await self._evidence_cache.find_relevant(request.user_message)
+        if not attachments:
+            return request
+        return request.model_copy(update={"context_attachments": attachments})
 
     # ------------------------------------------------------------------
     # Seed loader
@@ -165,6 +200,10 @@ class MagiPlugin:
         # read the latest MeditationState from the plugin instance. Store the
         # handler ref so shutdown can unsubscribe the exact same closure.
         self._meditation_handler = subscribe_meditation_state_changed(self._set_meditation_state)
+        # Slice 5.7: subscribe to the Gnosis research topics so recent reports
+        # are cached and can be attached to incoming council requests. Store
+        # the handler refs so shutdown can unsubscribe the exact closures.
+        self._gnosis_handlers = subscribe_gnosis_evidence(self._evidence_cache)
         self._started = True
         log.info(
             "plugin_startup",
@@ -196,7 +235,7 @@ class MagiPlugin:
         """Mount the Slice 5.5 SSE council router on ``app``."""
         from rigpa_magi.router import build_router
 
-        app.include_router(build_router(self._make_council))
+        app.include_router(build_router(self._make_council, self._attach_evidence))
 
     def _make_council(self: MagiPlugin) -> ModelCouncil:
         """Build a fresh :class:`ModelCouncil` wired to the kernel seams.
@@ -242,8 +281,9 @@ class MagiPlugin:
     async def shutdown(self: MagiPlugin) -> None:
         """Release resources acquired in :py:meth:`startup`.
 
-        Unsubscribes the Slice-5.6 meditation handler (idempotent —
-        double-shutdown safe) so a restart does not double-wire the bus.
+        Unsubscribes the Slice-5.6 meditation handler and the Slice-5.7 Gnosis
+        handlers (idempotent — double-shutdown safe) so a restart does not
+        double-wire the bus.
         """
         if self._meditation_handler is not None:
             try:
@@ -256,6 +296,13 @@ class MagiPlugin:
                 log.debug("magi_unsubscribe_meditation_failed", error=str(exc))
             finally:
                 self._meditation_handler = None
+        if self._gnosis_handlers is not None:
+            try:
+                unsubscribe_gnosis_evidence(self._gnosis_handlers)
+            except Exception as exc:  # noqa: BLE001 — shutdown must not raise
+                log.debug("magi_unsubscribe_gnosis_failed", error=str(exc))
+            finally:
+                self._gnosis_handlers = None
         self._started = False
         self._roster = []
         log.info("plugin_shutdown", plugin=self.name)

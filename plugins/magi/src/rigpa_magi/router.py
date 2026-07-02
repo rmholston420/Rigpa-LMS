@@ -31,10 +31,15 @@ from fastapi.responses import StreamingResponse
 from rigpa_magi.schemas import CouncilRequest  # noqa: TC001
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
     from rigpa_magi.orchestrator import ModelCouncil
     from rigpa_magi.schemas import CouncilResolution
+
+    #: Optional request-path hook that populates ``context_attachments`` from
+    #: cached Gnosis evidence before fan-out (Slice 5.7). Returns the request to
+    #: use — either the original (no-clobber) or a copy carrying attachments.
+    AttachEvidence = Callable[[CouncilRequest], Awaitable[CouncilRequest]]
 
 
 def _sse_delta(chunk: str) -> str:
@@ -55,19 +60,29 @@ def _sse_done(resolution: CouncilResolution) -> str:
     return f"event: done\ndata: {body}\n\n"
 
 
-def build_router(make_council: Callable[[], ModelCouncil]) -> APIRouter:
+def build_router(
+    make_council: Callable[[], ModelCouncil],
+    attach_evidence: AttachEvidence | None = None,
+) -> APIRouter:
     """Return an :class:`APIRouter` exposing ``POST /magi/council`` as SSE.
 
     :param make_council: Zero-arg factory returning a fresh
         :class:`~rigpa_magi.orchestrator.ModelCouncil` per request. Injected
         so the composition root supplies the kernel-wired council and tests
         supply one with a mock LLM and a fake publisher.
+    :param attach_evidence: Optional async hook (Slice 5.7) that populates
+        ``request.context_attachments`` from cached Gnosis evidence before
+        fan-out. When ``None`` the request is used verbatim; the orchestrator's
+        existing evidence path (decision D4) then carries any attachments
+        through unchanged.
     """
     router = APIRouter()
 
     @router.post("/magi/council")
     async def council(request: CouncilRequest) -> StreamingResponse:
         """Deliberate over ``request`` and stream the resolution as SSE."""
+        if attach_evidence is not None:
+            request = await attach_evidence(request)
         orchestrator = make_council()
         try:
             claims = await orchestrator.fan_out(request)
