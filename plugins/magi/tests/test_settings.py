@@ -24,6 +24,7 @@ def test_defaults_when_no_env() -> None:
     assert settings.first_token_p50_ms == 800
     assert settings.first_token_p99_ms == 3000
     assert settings.attention_proxy_max_messages_per_30m == 20
+    assert settings.high_confidence_threshold == 0.75
 
 
 def test_reads_prefixed_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -35,6 +36,7 @@ def test_reads_prefixed_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RIGPA_PLUGIN_MAGI_FIRST_TOKEN_P50_MS", "400")
     monkeypatch.setenv("RIGPA_PLUGIN_MAGI_FIRST_TOKEN_P99_MS", "1500")
     monkeypatch.setenv("RIGPA_PLUGIN_MAGI_ATTENTION_PROXY_MAX_MESSAGES_PER_30M", "10")
+    monkeypatch.setenv("RIGPA_PLUGIN_MAGI_HIGH_CONFIDENCE_THRESHOLD", "0.9")
 
     settings = MagiSettings()
 
@@ -45,6 +47,7 @@ def test_reads_prefixed_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.first_token_p50_ms == 400
     assert settings.first_token_p99_ms == 1500
     assert settings.attention_proxy_max_messages_per_30m == 10
+    assert settings.high_confidence_threshold == 0.9
 
 
 def test_unprefixed_env_var_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
