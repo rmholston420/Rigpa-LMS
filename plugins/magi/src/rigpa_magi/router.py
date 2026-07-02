@@ -21,19 +21,26 @@ hand over a plain :class:`~starlette.responses.StreamingResponse`.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+import uuid
+from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 # Runtime import: FastAPI resolves the body model at request time, so
 # CouncilRequest must not move into a TYPE_CHECKING block.
 from rigpa_magi.sandbox import InputSanitizer
 from rigpa_magi.schemas import CouncilRequest  # noqa: TC001
+from rigpa_magi.services import DEFAULT_LIMIT, MAX_LIMIT, MessageService
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
+    from datetime import datetime
 
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from rigpa_magi.models import MagiMessage
     from rigpa_magi.orchestrator import ModelCouncil
     from rigpa_magi.policy import PolicyVerdict
     from rigpa_magi.sandbox import SanitisedInput
@@ -48,6 +55,16 @@ if TYPE_CHECKING:
     #: to :meth:`~rigpa_magi.policy.PolicyDecision.evaluate`; a verdict with
     #: ``allowed=False`` rejects the request before the council runs.
     EvaluatePolicy = Callable[[CouncilRequest, SanitisedInput], Awaitable[PolicyVerdict]]
+
+    from rigpa_magi.schemas import CouncillorClaim
+
+    #: Optional persistence seam run *after* the resolution has streamed (Slice
+    #: 5.9). Receives the request, the surviving councillor claims and the final
+    #: resolution; writes the conversation rows. ``None`` → no DB writes (the
+    #: pre-5.9 behaviour, byte-for-byte).
+    PersistCouncil = Callable[
+        [CouncilRequest, "list[CouncillorClaim]", CouncilResolution], Awaitable[None]
+    ]
 
 
 def _sse_delta(chunk: str) -> str:
@@ -72,6 +89,7 @@ def build_router(
     make_council: Callable[[], ModelCouncil],
     attach_evidence: AttachEvidence | None = None,
     evaluate_policy: EvaluatePolicy | None = None,
+    persist_council: PersistCouncil | None = None,
 ) -> APIRouter:
     """Return an :class:`APIRouter` exposing ``POST /magi/council`` as SSE.
 
@@ -89,6 +107,11 @@ def build_router(
         provided, the request's user message is sanitised and the gate is
         awaited *before* fan-out; a verdict with ``allowed=False`` returns HTTP
         403 and the council never runs.
+    :param persist_council: Optional persistence seam (Slice 5.9). When ``None``
+        the behaviour is byte-for-byte the pre-5.9 path — no DB writes. When
+        provided, it is awaited *after* the resolution has fully streamed and
+        the delivery signal fired, so persistence never sits inside the token
+        stream and never delays the first byte.
     """
     router = APIRouter()
     sanitizer = InputSanitizer() if evaluate_policy is not None else None
@@ -115,7 +138,75 @@ def build_router(
                 yield _sse_delta(chunk)
             yield _sse_done(resolution)
             await orchestrator.notify_delivered(resolution, request.thread_id)
+            if persist_council is not None:
+                await persist_council(request, claims, resolution)
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+    return router
+
+
+class MessageOut(BaseModel):
+    """One message row as returned by the history endpoint."""
+
+    id: uuid.UUID
+    thread_id: uuid.UUID
+    role: str
+    content: str
+    evidence_refs: Any | None = None
+    tone_directive: Any | None = None
+    created_at: datetime
+
+    @classmethod
+    def from_model(cls, message: MagiMessage) -> MessageOut:
+        """Project a :class:`~rigpa_magi.models.message.MagiMessage` to the DTO."""
+        return cls(
+            id=message.id,
+            thread_id=message.thread_id,
+            role=message.role,
+            content=message.content,
+            evidence_refs=message.evidence_refs,
+            tone_directive=message.tone_directive,
+            created_at=message.created_at,
+        )
+
+
+class MessagePageOut(BaseModel):
+    """A newest-first page of thread history plus the next-page cursor."""
+
+    messages: list[MessageOut]
+    next_cursor: str | None = None
+
+
+def build_threads_router() -> APIRouter:
+    """Return the additive ``/api/v1/magi`` threads router (Slice 5.9).
+
+    Exposes ``GET /threads/{thread_id}/messages`` — cursor-paginated,
+    thread-isolated history. Mounted by the plugin at prefix ``/api/v1/magi``.
+    Purely additive: it neither imports nor alters the SSE council route.
+    """
+    # Deferred import so merely importing this module never constructs the
+    # kernel Postgres engine (mirrors the plugin's lazy-import discipline).
+    from rigpa.core.database import get_session
+
+    router = APIRouter(prefix="/api/v1/magi", tags=["magi-threads"])
+
+    @router.get("/threads/{thread_id}/messages", response_model=MessagePageOut)
+    async def get_messages(
+        thread_id: uuid.UUID,
+        session: Annotated[AsyncSession, Depends(get_session)],
+        cursor: str | None = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+    ) -> MessagePageOut:
+        """Return one newest-first page of ``thread_id``'s messages."""
+        service = MessageService(session)
+        try:
+            page = await service.get_history(thread_id, limit=limit, cursor=cursor)
+        except ValueError as exc:  # malformed cursor
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return MessagePageOut(
+            messages=[MessageOut.from_model(m) for m in page.messages],
+            next_cursor=page.next_cursor,
+        )
 
     return router

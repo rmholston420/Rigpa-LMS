@@ -13,6 +13,7 @@ dependencies = [
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
     "pyyaml>=6.0.3",             # councillor roster seed loader (Slice 5.2)
+    "sqlalchemy>=2.0",           # conversation persistence ORM models (Slice 5.9)
     "structlog>=24.0",
 ]
 

@@ -3755,6 +3755,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyyaml" },
     { name = "rigpa" },
+    { name = "sqlalchemy" },
     { name = "structlog" },
 ]
 
@@ -3782,6 +3783,7 @@ requires-dist = [
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "rigpa", editable = "backend" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "sqlalchemy", marker = "extra == 'migrations'", specifier = ">=2.0" },
     { name = "structlog", specifier = ">=24.0" },
 ]

@@ -30,6 +30,13 @@ from rigpa.domains.practice.models import PracticeSession, PracticeArc  # noqa: 
 from rigpa.domains.goals.models import Goal, GoalStep  # noqa: E402,F401
 from rigpa.domains.agents.models import AgentDefinition, AgentRun  # noqa: E402,F401
 from rigpa.domains.magi.models import Deliberation  # noqa: E402,F401
+from rigpa_magi.models import (  # noqa: E402,F401
+    MagiThread,
+    MagiMessage,
+    MagiCouncil,
+    MagiCouncillorReply,
+    MagiPolicyCache,
+)
 from rigpa.domains.governance.models import ConstitutionRule, AuditEntry  # noqa: E402,F401
 from rigpa.domains.gutoe.models import GutoeHypothesis, GuoteSynthesisJob, Axiom  # noqa: E402,F401
 from rigpa.domains.admin.models import AuditLog  # noqa: E402,F401
