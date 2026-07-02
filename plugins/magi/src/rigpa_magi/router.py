@@ -28,18 +28,26 @@ from fastapi.responses import StreamingResponse
 
 # Runtime import: FastAPI resolves the body model at request time, so
 # CouncilRequest must not move into a TYPE_CHECKING block.
+from rigpa_magi.sandbox import InputSanitizer
 from rigpa_magi.schemas import CouncilRequest  # noqa: TC001
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
 
     from rigpa_magi.orchestrator import ModelCouncil
+    from rigpa_magi.policy import PolicyVerdict
+    from rigpa_magi.sandbox import SanitisedInput
     from rigpa_magi.schemas import CouncilResolution
 
     #: Optional request-path hook that populates ``context_attachments`` from
     #: cached Gnosis evidence before fan-out (Slice 5.7). Returns the request to
     #: use — either the original (no-clobber) or a copy carrying attachments.
     AttachEvidence = Callable[[CouncilRequest], Awaitable[CouncilRequest]]
+
+    #: Optional governance gate evaluated before fan-out (Slice 5.8). Conforms
+    #: to :meth:`~rigpa_magi.policy.PolicyDecision.evaluate`; a verdict with
+    #: ``allowed=False`` rejects the request before the council runs.
+    EvaluatePolicy = Callable[[CouncilRequest, SanitisedInput], Awaitable[PolicyVerdict]]
 
 
 def _sse_delta(chunk: str) -> str:
@@ -63,6 +71,7 @@ def _sse_done(resolution: CouncilResolution) -> str:
 def build_router(
     make_council: Callable[[], ModelCouncil],
     attach_evidence: AttachEvidence | None = None,
+    evaluate_policy: EvaluatePolicy | None = None,
 ) -> APIRouter:
     """Return an :class:`APIRouter` exposing ``POST /magi/council`` as SSE.
 
@@ -75,14 +84,25 @@ def build_router(
         fan-out. When ``None`` the request is used verbatim; the orchestrator's
         existing evidence path (decision D4) then carries any attachments
         through unchanged.
+    :param evaluate_policy: Optional governance gate (Slice 5.8, decision D6).
+        When ``None`` the behaviour is byte-for-byte the pre-5.8 path. When
+        provided, the request's user message is sanitised and the gate is
+        awaited *before* fan-out; a verdict with ``allowed=False`` returns HTTP
+        403 and the council never runs.
     """
     router = APIRouter()
+    sanitizer = InputSanitizer() if evaluate_policy is not None else None
 
     @router.post("/magi/council")
     async def council(request: CouncilRequest) -> StreamingResponse:
         """Deliberate over ``request`` and stream the resolution as SSE."""
         if attach_evidence is not None:
             request = await attach_evidence(request)
+        if evaluate_policy is not None and sanitizer is not None:
+            sanitised = sanitizer.sanitise(request.user_message)
+            verdict = await evaluate_policy(request, sanitised)
+            if not verdict.allowed:
+                raise HTTPException(status_code=403, detail=verdict.reason)
         orchestrator = make_council()
         try:
             claims = await orchestrator.fan_out(request)

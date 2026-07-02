@@ -21,12 +21,15 @@ import yaml
 
 from rigpa_magi.evidence import EvidenceCache
 from rigpa_magi.orchestrator import ChatMessage, ModelCouncil
+from rigpa_magi.policy import ConstitutionPolicy, PolicyCache
 from rigpa_magi.schemas import MagiCouncillor
 from rigpa_magi.settings import MagiSettings
 from rigpa_magi.subscribers import (
     MEDITATION_STATE_CHANGED_TOPIC,
+    subscribe_constitution,
     subscribe_gnosis_evidence,
     subscribe_meditation_state_changed,
+    unsubscribe_constitution,
     unsubscribe_gnosis_evidence,
 )
 
@@ -85,6 +88,16 @@ class MagiPlugin:
         #: Handler refs returned by the Gnosis subscriber (started,
         #: stage_complete), kept for symmetric unsubscribe in :meth:`shutdown`.
         self._gnosis_handlers: _GnosisHandlers | None = None
+        #: In-memory constitution policy cache (Slice 5.8). Held on the plugin
+        #: — NO DB / NO ``magi_policy_cache`` table / NO Alembic migration this
+        #: slice (persistence is deferred to Slice 5.9).
+        self._policy_cache: PolicyCache = PolicyCache()
+        #: Concrete :class:`PolicyDecision` reading the cached snapshot; its
+        #: ``evaluate`` is passed to the router as the opt-in policy seam.
+        self._policy: ConstitutionPolicy = ConstitutionPolicy(self._policy_cache)
+        #: Handler ref returned by the constitution subscriber, kept for
+        #: symmetric unsubscribe in :meth:`shutdown`.
+        self._constitution_handler: Callable[[str, Any], Awaitable[None]] | None = None
 
     # ------------------------------------------------------------------
     # Roster accessors
@@ -194,6 +207,11 @@ class MagiPlugin:
         settings = MagiSettings()
         self._settings = settings
         self._roster = self._seed_roster(settings)
+        # Slice 5.8: cold-load the constitution version into the in-memory
+        # policy cache before mounting the router so the first request already
+        # evaluates against a real snapshot (degrades to version 0 if the file
+        # is missing — never crashes startup).
+        await self._policy_cache.load()
         self._register_event_schemas()
         self._mount_router(app)
         # Slice 5.6: subscribe to meditation.state.changed so the council can
@@ -204,6 +222,10 @@ class MagiPlugin:
         # are cached and can be attached to incoming council requests. Store
         # the handler refs so shutdown can unsubscribe the exact closures.
         self._gnosis_handlers = subscribe_gnosis_evidence(self._evidence_cache)
+        # Slice 5.8: subscribe to constitution.amended so the policy cache
+        # atomically reloads when the constitution version changes. Store the
+        # handler ref so shutdown can unsubscribe the exact same closure.
+        self._constitution_handler = subscribe_constitution(self._policy_cache)
         self._started = True
         log.info(
             "plugin_startup",
@@ -235,7 +257,9 @@ class MagiPlugin:
         """Mount the Slice 5.5 SSE council router on ``app``."""
         from rigpa_magi.router import build_router
 
-        app.include_router(build_router(self._make_council, self._attach_evidence))
+        app.include_router(
+            build_router(self._make_council, self._attach_evidence, self._policy.evaluate)
+        )
 
     def _make_council(self: MagiPlugin) -> ModelCouncil:
         """Build a fresh :class:`ModelCouncil` wired to the kernel seams.
@@ -303,6 +327,13 @@ class MagiPlugin:
                 log.debug("magi_unsubscribe_gnosis_failed", error=str(exc))
             finally:
                 self._gnosis_handlers = None
+        if self._constitution_handler is not None:
+            try:
+                unsubscribe_constitution(self._constitution_handler)
+            except Exception as exc:  # noqa: BLE001 — shutdown must not raise
+                log.debug("magi_unsubscribe_constitution_failed", error=str(exc))
+            finally:
+                self._constitution_handler = None
         self._started = False
         self._roster = []
         log.info("plugin_shutdown", plugin=self.name)

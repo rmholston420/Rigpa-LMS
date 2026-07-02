@@ -15,6 +15,8 @@ correctly.
 
 from __future__ import annotations
 
+from pathlib import Path  # noqa: TC003 — runtime import: pydantic resolves the field annotation
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -95,5 +97,14 @@ class MagiSettings(BaseSettings):
             "Maximum number of councillor LLM calls dispatched concurrently "
             "during a single council fan-out (Slice 5.5). Bounds the "
             "asyncio.Semaphore that gates the fan-out TaskGroup."
+        ),
+    )
+
+    constitution_path: Path | None = Field(
+        default=None,
+        description=(
+            "Override path to the S5 constitution source (IDENTITY.toml) read "
+            "by the Slice 5.8 PolicyCache. When unset the cache resolves the "
+            "repo-root IDENTITY.toml. Env: RIGPA_PLUGIN_MAGI_CONSTITUTION_PATH."
         ),
     )
