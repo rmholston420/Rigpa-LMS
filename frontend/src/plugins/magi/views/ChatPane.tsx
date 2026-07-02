@@ -54,7 +54,11 @@ export default function ChatPane() {
     if (text === "" || isStreaming) return;
 
     const s = store.getState();
-    const threadId = s.currentThreadId ?? newId("thread");
+    // The thread id is sent as the council `thread_id` AND used as the
+    // `{thread_id}` path param on GET /api/v1/magi/threads/{thread_id}/messages,
+    // which the backend declares as `uuid.UUID`. It must be a BARE UUID (no
+    // `thread-` prefix), else FastAPI rejects the messages fetch with 422.
+    const threadId = s.currentThreadId ?? crypto.randomUUID();
     if (s.currentThreadId === null) s.setCurrentThreadId(threadId);
 
     const userMessage: ChatMessageView = {

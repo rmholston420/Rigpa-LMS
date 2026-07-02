@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { useSSEStream } from "@/plugins/magi/hooks/useSSEStream";
+import { setToken } from "@/shell/tokenHolder";
 import type {
   CouncilResolutionDone,
   ResolutionStrategy,
@@ -48,6 +49,54 @@ const req = {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  setToken(null);
+});
+
+function headersOf(fetchMock: ReturnType<typeof vi.fn>): Record<string, string> {
+  return (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<
+    string,
+    string
+  >;
+}
+
+describe("useSSEStream authorization header", () => {
+  it("attaches Authorization: Bearer <token> when a token is set (POST /magi/council is JWT-gated)", async () => {
+    setToken("jwt-abc.123");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(streamResponse([doneFrame([])]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useSSEStream());
+    await result.current.runStream(req, {
+      onDelta: vi.fn(),
+      onDone: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const headers = headersOf(fetchMock);
+    expect(headers.Authorization).toBe("Bearer jwt-abc.123");
+    expect(headers.Accept).toBe("text/event-stream");
+  });
+
+  it("omits the Authorization header when no token is present", async () => {
+    setToken(null);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(streamResponse([doneFrame([])]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useSSEStream());
+    await result.current.runStream(req, {
+      onDelta: vi.fn(),
+      onDone: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    const headers = headersOf(fetchMock);
+    expect("Authorization" in headers).toBe(false);
+  });
 });
 
 describe("useSSEStream dedup guard", () => {
