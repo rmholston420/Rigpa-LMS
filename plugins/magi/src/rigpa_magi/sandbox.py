@@ -47,9 +47,9 @@ if TYPE_CHECKING:
 
 
 # Confusable → ASCII fold. Homograph attacks swap Latin letters for
-# visually identical Cyrillic/Greek code points to slip a marker past a
-# naive substring match. Folding is 1:1 (single char → single char) so
-# match spans found on the folded text align with the stripped text.
+# visually identical Cyrillic/Greek code points (or fullwidth forms) to slip a
+# marker past a naive substring match. Folding is 1:1 (single char → single
+# char) so match spans found on the folded text align with the stripped text.
 _HOMOGLYPHS: dict[str, str] = {
     "а": "a",  # CYRILLIC SMALL LETTER A
     "е": "e",  # CYRILLIC SMALL LETTER IE
@@ -145,29 +145,62 @@ class InputSanitizer:
         }
     )
 
-    _homoglyph_table: ClassVar[dict[int, str]] = str.maketrans(_HOMOGLYPHS)
+    #: 1:1 confusable fold: Cyrillic/Greek homoglyphs plus fullwidth Latin
+    #: letters and digits (U+FF01 block). Each maps a single char → single char
+    #: so detection spans stay aligned with the stripped text.
+    _fold_table: ClassVar[dict[int, str]] = str.maketrans(
+        {
+            **_HOMOGLYPHS,
+            **{chr(0xFF21 + i): chr(ord("A") + i) for i in range(26)},  # fullwidth A-Z
+            **{chr(0xFF41 + i): chr(ord("a") + i) for i in range(26)},  # fullwidth a-z
+            **{chr(0xFF10 + i): chr(ord("0") + i) for i in range(10)},  # fullwidth 0-9
+        }
+    )
 
     def __init__(self) -> None:
         # Longest-first alternation so a longer marker (e.g. "###assistant:")
         # is preferred over a shorter suffix ("assistant:") at the same
         # position; re.finditer then yields non-overlapping, ordered matches.
+        # Within a marker, whitespace between tokens is matched with ``\s*``:
+        # this tolerates arbitrary/absent whitespace (multiple spaces, \n, \t,
+        # or the zero-whitespace form left after control/zero-width stripping),
+        # closing the whitespace-split and zero-width-merge bypass classes.
         alternation = "|".join(
-            re.escape(marker) for marker in sorted(self._INJECTION_MARKERS, key=len, reverse=True)
+            self._marker_pattern(marker)
+            for marker in sorted(self._INJECTION_MARKERS, key=len, reverse=True)
         )
         self._pattern = re.compile(alternation, re.IGNORECASE)
+
+    @staticmethod
+    def _marker_pattern(marker: str) -> str:
+        r"""Whitespace-tolerant regex for ``marker`` (``\s*`` between tokens)."""
+        return r"\s*".join(re.escape(token) for token in marker.split())
 
     def sanitise(self, raw: str) -> SanitisedInput:
         """Return a :class:`SanitisedInput` for ``raw`` (deterministic, no I/O)."""
         original_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         stripped = self._strip_control_chars(raw)
-        # Fold homographs for detection only; spans map back onto ``stripped``.
-        folded = stripped.translate(self._homoglyph_table)
+        # Fold for detection only; spans map back 1:1 onto ``stripped``.
+        folded = self._fold_for_detection(stripped)
         spans = [match.span() for match in self._pattern.finditer(folded)]
         content = self._remove_spans(stripped, spans)
         return SanitisedInput(
             original_hash=original_hash,
             content=content,
             injection_markers_stripped=len(spans),
+        )
+
+    @classmethod
+    def _fold_for_detection(cls, text: str) -> str:
+        r"""Length-preserving fold: confusables → ASCII, any Unicode space → ' '.
+
+        Runs on the already control-stripped text. Every substitution is 1:1,
+        so ``\s*`` in the marker patterns then matches across normalised spaces
+        while match spans still align with the stripped source for excision.
+        """
+        return "".join(
+            " " if unicodedata.category(ch) == "Zs" else ch
+            for ch in text.translate(cls._fold_table)
         )
 
     @staticmethod
