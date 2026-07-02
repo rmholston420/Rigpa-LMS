@@ -163,6 +163,18 @@ class PluginRegistry:
         """Return the plugin with ``name`` or ``None`` if not registered."""
         return self._plugins.get(name)
 
+    def find_by_capability(self, tag: str) -> RigpaPlugin | None:
+        """Return the first plugin advertising ``tag`` in ``provides`` (or ``None``).
+
+        Capability tags let consumers resolve a provider generically
+        (ADR-036) without hard-coding a plugin name. Insertion order is
+        preserved so the result is deterministic.
+        """
+        for plugin in self._plugins.values():
+            if tag in plugin.provides:
+                return plugin
+        return None
+
     def register(self, plugin: RigpaPlugin) -> None:
         """Register a plugin instance.
 
