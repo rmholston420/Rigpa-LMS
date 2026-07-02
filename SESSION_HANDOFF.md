@@ -1,5 +1,31 @@
 # SESSION_HANDOFF.md — rewrite at end of every session
 
+## Maintenance — CI/workspace-install fix (branch `phase/5.ci-workspace-green`)
+
+Fixes red `main` CI job "Lint + Type-check + Test". Two pre-existing
+failures, root-caused to the workspace install gap, not test logic:
+
+1. **`rigpa_gnosis` / `rigpa_magi` not installed by `uv sync`.** The uv
+   workspace listed `plugins/*` as members and `[tool.uv.sources]`, but
+   (a) `uv.lock` was stale — its `[manifest].members` omitted
+   `rigpa-gnosis` and `rigpa-magi` (never regenerated when the plugins
+   shipped), and (b) the workspace-root package declared **no**
+   dependencies, so a plain `uv sync` installed nothing and `uv sync` from
+   `backend/` installed only the `rigpa` member. Fix: added the always-on
+   members (`rigpa`, `rigpa-gnosis`, `rigpa-knowsys`, `rigpa-magi`) to root
+   `[project].dependencies` (neurolink stays opt-in), regenerated
+   `uv.lock`, switched CI's install step to `uv sync --all-packages --dev`,
+   and pointed `scripts/install.sh` at the repo root. Verified on a clean
+   `.venv`: `uv sync` then `python -c "import rigpa_gnosis; import rigpa_magi"`
+   succeeds; `test_provenance.py::...test_not_re_exported_from_gnosis_plugin`
+   passes.
+2. **Stray `tektos` references.** `docs/Rigpa-LMS-Integration-Plan.md` still
+   used the pre-ADR-039 name; applied the binding Tektos→Forge rename
+   (ADR-039, §20.3 / bootstrap item 45) so
+   `test_no_tektos_references_outside_adr` passes.
+
+Full backend suite after fix: **809 passed, 3 skipped, coverage 84.60%**.
+
 ## Phase status
 
 Phase 0: DONE. Phase 1: DONE. Phase 2: DONE (Knowsys Plugin, tag `v0.2-phase-2`).

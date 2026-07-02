@@ -48,10 +48,10 @@ Per your specification, Rigpa-LMS has 10 named subsystems plus the kernel and go
 
 | Subsystem | Modeled on | Role | Layer |
 |-----------|------------|------|-------|
-| **Tektos** (a.k.a. Forge) | Perplexity Computer | Software engineering / coding engine / app builder | Plugin |
+| **Forge** | Perplexity Computer | Software engineering / coding engine / app builder | Plugin |
 | **Gnosis** | Perplexity Deep Research | Deep multi-source research agent | Plugin |
 | **Magi** | Perplexity Model Council | Model council + personal assistant interface | Plugin (UX is the primary chat UI) |
-| **Cetana** (formerly APEX) | — | Resource Management System; **absorbs Tektos goal/task system** | Core domain |
+| **Cetana** (formerly APEX) | — | Resource Management System; **absorbs Forge goal/task system** | Core domain |
 | **VLife** | — | Agent Management + Digital Twin + Digital Human Simulation | Plugin |
 | **Knowsys** (formerly Gnosis-KB / Rigpa-Gnosis) | — | Knowledge Management System (PKB) | Plugin |
 | **Healthlink** | — | Health Management System (umbrella) | Plugin |
@@ -59,7 +59,7 @@ Per your specification, Rigpa-LMS has 10 named subsystems plus the kernel and go
 | **GUTOE** | — | Grand Unified Theory of Everything; ontology + worldview + axiomatization | Core domain (kernel-adjacent) |
 | **VSM** | Beer's Viable System Model | Overall governance (System 1–5) | Kernel layer |
 
-The renaming in your spec — APEX → Cetana, Gnosis-KB → Knowsys, Forge → Tektos — must be reflected in the **kernel's domain names** before the migration begins. Rigpa-v3 currently has a domain called `gnosis` that is actually the *research agent*. That will be renamed to `gnosis` (research) and a new `knowsys` domain/plugin will hold what used to be Gnosis-KB.
+The renaming in your spec — APEX → Cetana, Gnosis-KB → Knowsys, and the coding engine settling on Forge — must be reflected in the **kernel's domain names** before the migration begins. Rigpa-v3 currently has a domain called `gnosis` that is actually the *research agent*. That will be renamed to `gnosis` (research) and a new `knowsys` domain/plugin will hold what used to be Gnosis-KB.
 
 ---
 
@@ -70,12 +70,12 @@ The renaming in your spec — APEX → Cetana, Gnosis-KB → Knowsys, Forge → 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    Layer 6 — Edge / UX                              │
-│   React-TS shell · Magi chat UI · Tektos editor · dashboards        │
+│   React-TS shell · Magi chat UI · Forge editor · dashboards        │
 └─────────────────────────────────────────────────────────────────────┘
                                   │
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    Layer 5 — Plugins (rigpa.plugins entry-points)   │
-│  knowsys · gnosis · tektos · magi · biolink · healthlink · vlife    │
+│  knowsys · gnosis · forge · magi · biolink · healthlink · vlife    │
 └─────────────────────────────────────────────────────────────────────┘
                                   │
 ┌─────────────────────────────────────────────────────────────────────┐
@@ -114,7 +114,7 @@ A subsystem belongs in the **kernel** when:
 A subsystem is a **plugin** when:
 
 1. It can be uninstalled or version-bumped without breaking other subsystems.
-2. It owns hardware (Biolink → BLE devices) or expensive external connections (Tektos → containerised exec, Gnosis → SearXNG).
+2. It owns hardware (Biolink → BLE devices) or expensive external connections (Forge → containerised exec, Gnosis → SearXNG).
 3. It is feature-flagged off in headless / minimal deployments.
 
 Magi is the **edge case**: the *council orchestrator* is a plugin, but the *chat interface* is the canonical UI shell. We treat orchestration as a plugin and the UI as part of Layer 6.
@@ -218,29 +218,29 @@ The loader checks each plugin against the base `RigpaPlugin` Protocol; optional 
 
 **Magi is the default chat surface** — it sits in front of every other plugin as a router/dispatcher.
 
-### 5.4 Tektos / Forge (Coding Engine)
+### 5.4 Forge (Coding Engine)
 
-**Source:** Rigpa-v3 `domains/integrations/browser_agent.py` + `github_nexus.py` + workers/ + **NEW** → `plugins/tektos/`
+**Source:** Rigpa-v3 `domains/integrations/browser_agent.py` + `github_nexus.py` + workers/ + **NEW** → `plugins/forge/`
 
 **Existing assets:**
 - `backend/src/rigpa/domains/integrations/browser_agent.py` — browser automation
 - `backend/src/rigpa/domains/integrations/github_nexus.py` — GitHub orchestration
 - `infra/quadlet/rigpa-worktrees.volume` — git worktree volume already provisioned
-- `mcp_servers/` directory — ready for an MCP server that exposes Tektos tools
+- `mcp_servers/` directory — ready for an MCP server that exposes Forge tools
 
 **What's missing (build new):**
-- **Sandboxed exec runtime** — a Podman quadlet template (`tektos-job@.container`) that runs each coding task in an ephemeral container with a worktree bind mount.
+- **Sandboxed exec runtime** — a Podman quadlet template (`forge-job@.container`) that runs each coding task in an ephemeral container with a worktree bind mount.
 - **Spec → Plan → Diff → PR pipeline** modeled on Perplexity Computer.
 - **Tool registry** for: file I/O, bash, search, git, gh, test runner, lint, container build.
 - **Loop modes:** plan-only / patch-only / iterate-until-tests-pass.
 
-**Important:** Tektos' goal/task management is migrated to **Cetana** (next section). Tektos only owns the *execution* layer.
+**Important:** Forge' goal/task management is migrated to **Cetana** (next section). Forge only owns the *execution* layer.
 
 ### 5.5 Cetana (Resource Management System, formerly APEX)
 
 **Source:** Rigpa-v3 `domains/goals/` → renamed to `domains/cetana/`
 
-**Why Cetana absorbs Tektos goals:** Rigpa-v3 already has the right primitives: `models.py`, `models_vsm.py`, `executor.py`, `supervisor.py`, `simulation.py`, `adapters.py`. The `_vsm` suffix shows VSM modelling has begun. Tektos jobs become *executors* attached to Cetana goals — the goal *defines* the outcome, Tektos *delivers* it.
+**Why Cetana absorbs Forge goals:** Rigpa-v3 already has the right primitives: `models.py`, `models_vsm.py`, `executor.py`, `supervisor.py`, `simulation.py`, `adapters.py`. The `_vsm` suffix shows VSM modelling has begun. Forge jobs become *executors* attached to Cetana goals — the goal *defines* the outcome, Forge *delivers* it.
 
 **Resource registry covers:**
 - Time blocks (calendar)
@@ -307,7 +307,7 @@ Biolink is one of Healthlink's children. Other planned children (all stubbed ini
 **Salvage from rigpa-v0.1:**
 - `journey/digital_twin.py`, `quest_engine.py`, `depth_tier_controller.py`, `engine.py`
 
-**VLife is the agent management system:** every long-running agent (Magi councillors, Tektos workers, Gnosis researchers, Cetana supervisors) registers as a VLife "persona" with attributes (model, system prompt, tools, memory pointer). The Digital Twin = a personalised VLife persona of the *user*, populated from MythOS life-event extraction and continuously updated from Knowsys, Biolink, and Cetana signals.
+**VLife is the agent management system:** every long-running agent (Magi councillors, Forge workers, Gnosis researchers, Cetana supervisors) registers as a VLife "persona" with attributes (model, system prompt, tools, memory pointer). The Digital Twin = a personalised VLife persona of the *user*, populated from MythOS life-event extraction and continuously updated from Knowsys, Biolink, and Cetana signals.
 
 ### 5.9 GUTOE (Grand Unified Theory of Everything)
 
@@ -332,14 +332,14 @@ VSM maps cleanly onto the architecture:
 
 | VSM | Rigpa-LMS realisation |
 |-----|----------------------|
-| **S1 — Operations** | Each plugin's routers (Tektos jobs, Biolink sessions, Gnosis runs, Knowsys notes…) |
+| **S1 — Operations** | Each plugin's routers (Forge jobs, Biolink sessions, Gnosis runs, Knowsys notes…) |
 | **S2 — Coordination** | The kernel event bus (`rigpa.core.events`) — prevents oscillation between plugins |
 | **S3 — Control** | `domains/governance` — policies, feature flags, rate limits, quotas, audit log |
 | **S3* — Audit** | `domains/governance/audit.py` (new) — sampling + invariant checks |
 | **S4 — Intelligence** | Magi council + Gnosis research — environment scanning, scenario planning |
 | **S5 — Policy / Identity** | GUTOE axioms + user constitution — sets the values that S3 enforces |
 
-Concretely: when a Tektos job exceeds compute budget, S3 (governance) reads from Cetana (S1 resource ledger), consults S5 (GUTOE axiom: "never auto-merge unverified code"), and pauses the job. The event flows over the bus, S2 coordinates the pause across other plugins (Magi cancels the in-flight council, Biolink drops to passive mode).
+Concretely: when a Forge job exceeds compute budget, S3 (governance) reads from Cetana (S1 resource ledger), consults S5 (GUTOE axiom: "never auto-merge unverified code"), and pauses the job. The event flows over the bus, S2 coordinates the pause across other plugins (Magi cancels the in-flight council, Biolink drops to passive mode).
 
 ---
 
@@ -424,7 +424,7 @@ All five already have quadlet units in [infra/quadlet/](https://github.com/rmhol
 |--------|-------------|
 | Knowsys | `search_notes`, `create_note`, `get_review_queue`, `list_tags` |
 | Gnosis | `start_research`, `get_research_status`, `get_report` |
-| Tektos | `plan_change`, `apply_patch`, `run_tests`, `open_pr` |
+| Forge | `plan_change`, `apply_patch`, `run_tests`, `open_pr` |
 | Biolink/Neurolink | `start_session`, `get_band_powers`, `get_focus_state` |
 | Cetana | `list_goals`, `create_task`, `get_budget` |
 | Knowsys + Gnosis + GUTOE | a unified `concept_lookup` |
@@ -480,18 +480,18 @@ Each phase ends with a green CI on the kernel repo. No phase requires all earlie
 - Define `MagiCouncillor` schema (model, system prompt, weight, role).
 - SSE streaming endpoint at `/api/v1/magi/council/stream`.
 
-### Phase 6 — Tektos plugin
+### Phase 6 — Forge plugin
 
-- New plugin `plugins/tektos/`.
-- Wrap the existing `domains/integrations/browser_agent.py` and `github_nexus.py` as Tektos tools.
-- Add Quadlet template `tektos-job@.container` for sandboxed job execution.
-- Wire to Cetana: every Tektos job is created from a Cetana task with `executor="tektos"`.
+- New plugin `plugins/forge/`.
+- Wrap the existing `domains/integrations/browser_agent.py` and `github_nexus.py` as Forge tools.
+- Add Quadlet template `forge-job@.container` for sandboxed job execution.
+- Wire to Cetana: every Forge job is created from a Cetana task with `executor="forge"`.
 - MCP server exposing the coding toolset.
 
 ### Phase 7 — VLife plugin
 
 - Port MythOS chapters, life-events DB, arc/origin/journey/values, wizard service.
-- Define `VLifePersona` model + registry; every agent (Magi councillor, Tektos worker, Gnosis researcher, Cetana supervisor) registers itself on startup.
+- Define `VLifePersona` model + registry; every agent (Magi councillor, Forge worker, Gnosis researcher, Cetana supervisor) registers itself on startup.
 - Digital Twin endpoint that aggregates user-state from Knowsys + Biolink + Cetana + GUTOE.
 
 ### Phase 8 — Healthlink plugin
@@ -502,7 +502,7 @@ Each phase ends with a green CI on the kernel repo. No phase requires all earlie
 ### Phase 9 — UI consolidation
 
 - Single React-TS shell in `frontend/` (currently empty in Rigpa-v3).
-- Tabs: Magi (chat), Knowsys (notes), Gnosis (research), Tektos (jobs), Biolink (sessions), Cetana (goals/resources), VLife (twin), Healthlink (dashboard), Admin.
+- Tabs: Magi (chat), Knowsys (notes), Gnosis (research), Forge (jobs), Biolink (sessions), Cetana (goals/resources), VLife (twin), Healthlink (dashboard), Admin.
 - Shared design system (Tailwind + Radix or shadcn).
 - Imports the React UIs already built in Gnosis-KB and adapts them.
 
@@ -541,7 +541,7 @@ If you can only do four things this week:
 3. **Phase 2**: Knowsys plugin. It's the highest-information-density port (Gnosis-KB is the most mature non-v3 codebase) and it has a working React UI you can mount into the empty `frontend/`.
 4. **Phase 3**: Biolink plugin. The kernel already has `plugins/neurolink/` scaffolding — finish by absorbing the full Neurolink-v1 DSP stack and MuseLink session logic. Once Biolink emits events, every later phase benefits.
 
-Everything else (Gnosis, Magi, Tektos, VLife, Healthlink, UI shell, VSM hardening) can layer on top in the order that fits your weekly intentions.
+Everything else (Gnosis, Magi, Forge, VLife, Healthlink, UI shell, VSM hardening) can layer on top in the order that fits your weekly intentions.
 
 ---
 
@@ -601,12 +601,12 @@ ratified_at: 2026-06-29T22:15:00Z
 ratified_by: rmholston420
 gutoe_axiom_refs:                # every constitution clause must cite a GUTOE axiom
   - axiom: gutoe.ethics.nonharm.v1
-    clause: "Tektos never auto-merges code without explicit user approval."
+    clause: "Forge never auto-merges code without explicit user approval."
   - axiom: gutoe.epistemics.citations.v1
     clause: "Gnosis reports must preserve [Source](url) citations end-to-end."
 policies:
   s3_control:
-    rate_limits: { magi_council_per_day: 200, tektos_jobs_per_day: 50 }
+    rate_limits: { magi_council_per_day: 200, forge_jobs_per_day: 50 }
     quotas:      { vllm_tokens_per_day: 10_000_000 }
   s5_identity:
     practice_minimum_minutes_per_day: 20
@@ -629,26 +629,26 @@ policies:
 - Phase 10 (VSM hardening) gains a hard prerequisite: this submodule ships first.
 - Magi UI gets a dedicated **Constitution tab** with a diff viewer and signing flow.
 - `governance.service` exposes `enforce(policy_path, context)` consumed by decorators in `core/resilience` and by every plugin's rate-limit gates.
-- Constitution amendments emit `governance.constitution.amended` on the event bus; Cetana resets daily counters, Magi reloads policy cache, Tektos re-checks queued jobs against the new rules.
+- Constitution amendments emit `governance.constitution.amended` on the event bus; Cetana resets daily counters, Magi reloads policy cache, Forge re-checks queued jobs against the new rules.
 - The JWS keypair is the **same** as the user JWT signing key — one identity, one signature primitive.
 - An unsigned amendment is **rejected at the router**, not at the service layer. This invariant is tested explicitly.
 
-### ADR-004 — Ephemeral Tektos sandboxes with bind-mounted worktree
+### ADR-004 — Ephemeral Forge sandboxes with bind-mounted worktree
 
-**Decision:** Every Tektos job runs in an ephemeral Podman container created from a Quadlet template, with the per-job worktree bind-mounted from the existing `rigpa-worktrees.volume`.
+**Decision:** Every Forge job runs in an ephemeral Podman container created from a Quadlet template, with the per-job worktree bind-mounted from the existing `rigpa-worktrees.volume`.
 
-**Quadlet template** (`infra/quadlet/tektos-job@.container`):
+**Quadlet template** (`infra/quadlet/forge-job@.container`):
 
 ```ini
 [Unit]
-Description=Tektos job %i
+Description=Forge job %i
 After=rigpa.target
 
 [Container]
-Image=localhost/rigpa-tektos-runner:latest
-ContainerName=tektos-job-%i
+Image=localhost/rigpa-forge-runner:latest
+ContainerName=forge-job-%i
 Volume=rigpa-worktrees.volume:/workspace/%i:Z
-Environment=TEKTOS_JOB_ID=%i
+Environment=FORGE_JOB_ID=%i
 Environment=RIGPA_API_URL=http://rigpa-backend:8000
 Network=rigpa.network
 # Hard limits — S3 governance enforces these from constitution
@@ -672,18 +672,18 @@ WantedBy=default.target
 **Job lifecycle:**
 
 ```
-1. User → Cetana task created with executor="tektos"
-2. Tektos plugin → creates worktree at $WORKTREES/<job_id>/ via `git worktree add`
-3. Tektos → `systemctl --user start tektos-job@<job_id>.service`
+1. User → Cetana task created with executor="forge"
+2. Forge plugin → creates worktree at $WORKTREES/<job_id>/ via `git worktree add`
+3. Forge → `systemctl --user start forge-job@<job_id>.service`
 4. Container runs the plan→patch→test loop, posts results to RIGPA_API_URL
 5. On exit: container is auto-removed; worktree persists for inspection
 6. After N days (constitution policy) → worktree is garbage-collected
 ```
 
 **Consequences:**
-- New image build: `infra/images/tektos-runner/Containerfile` — includes `git`, `gh`, `uv`, `pytest`, `ruff`, language toolchains, and the Tektos agent runtime.
-- Phase 6 ships the Quadlet template + the image build + a `tektos.sandbox.runner` module on the host side that calls `systemctl --user`.
-- Resource limits (`MemoryMax`, `CPUQuota`) are **rendered from the constitution** at quadlet-write time, not hard-coded. The `governance.service` writes a generated `tektos-job@.container.d/quota.conf` drop-in on every constitution amendment.
+- New image build: `infra/images/forge-runner/Containerfile` — includes `git`, `gh`, `uv`, `pytest`, `ruff`, language toolchains, and the Forge agent runtime.
+- Phase 6 ships the Quadlet template + the image build + a `forge.sandbox.runner` module on the host side that calls `systemctl --user`.
+- Resource limits (`MemoryMax`, `CPUQuota`) are **rendered from the constitution** at quadlet-write time, not hard-coded. The `governance.service` writes a generated `forge-job@.container.d/quota.conf` drop-in on every constitution amendment.
 - Docker fallback path: the `quadlets-to-compose.py` codegen emits a `docker run --rm` equivalent with `--memory` / `--cpus` flags. Loses systemd journal integration but functionally equivalent.
 - The sandbox **cannot** reach Postgres / Qdrant / Neo4j directly — only the backend HTTP API. Enforced by `Network=rigpa.network` plus an iptables rule in the network unit.
 - The worktree volume already exists ([`infra/quadlet/rigpa-worktrees.volume`](https://github.com/rmholston420/Rigpa-v3/blob/main/infra/quadlet/rigpa-worktrees.volume)) — no new infra.
@@ -715,7 +715,7 @@ Rigpa-LMS/                            # renamed from Rigpa-v3
 │   ├── knowsys/        pyproject.toml + src/rigpa_knowsys/ + migrations/
 │   ├── gnosis/         pyproject.toml + src/rigpa_gnosis/
 │   ├── magi/           pyproject.toml + src/rigpa_magi/
-│   ├── tektos/         pyproject.toml + src/rigpa_tektos/
+│   ├── forge/         pyproject.toml + src/rigpa_forge/
 │   ├── biolink/        pyproject.toml + src/rigpa_biolink/   (Neurolink lives inside)
 │   ├── healthlink/     pyproject.toml + src/rigpa_healthlink/
 │   └── vlife/          pyproject.toml + src/rigpa_vlife/
@@ -725,7 +725,7 @@ Rigpa-LMS/                            # renamed from Rigpa-v3
 ├── mcp_servers/                      # MCP entry points exported by plugins
 ├── infra/
 │   ├── quadlet/                      # Podman production deploy
-│   ├── images/                       # Containerfiles (tektos-runner, etc.)
+│   ├── images/                       # Containerfiles (forge-runner, etc.)
 │   └── postgres-init/
 ├── deploy/quadlets/                  # composed deployment quadlets
 ├── docs/
@@ -736,7 +736,7 @@ Rigpa-LMS/                            # renamed from Rigpa-v3
 │   │   ├── 0001-plugin-contract-protocol.md
 │   │   ├── 0002-single-user-knowsys-vaults.md
 │   │   ├── 0003-constitution-signed-yaml.md
-│   │   ├── 0004-tektos-ephemeral-sandboxes.md
+│   │   ├── 0004-forge-ephemeral-sandboxes.md
 │   │   └── 0005-monorepo-plugins-siblings.md
 │   └── VSM_MAP.md
 ├── scripts/                          # quadlets-to-compose.py, etc.
@@ -771,14 +771,14 @@ These small deltas to §7 follow directly from the five ADRs above:
 | **Phase 0** | Add `docs/adr/0001..0005.md` capturing the ratified decisions verbatim. |
 | **Phase 1** | Delete `plugins/base.py` ABC; install the Protocol from §4.4 + four optional Protocols (ADR-001). Rename `NeurolinkPlugin.health` → `health_check` (ADR-001). Add `pyproject.toml` workspace root + `uv` workspace config (ADR-005). |
 | **Phase 2** | Strip all multi-tenant / namespace code from the Knowsys port; reinterpret `shared_vault` as a signed export envelope (ADR-002). Squash to one initial migration. |
-| **Phase 6** | Ship `infra/quadlet/tektos-job@.container` template + `infra/images/tektos-runner/Containerfile` + a `tektos.sandbox.runner` module that calls `systemctl --user` (ADR-004). Wire `Network=rigpa.network` isolation. |
+| **Phase 6** | Ship `infra/quadlet/forge-job@.container` template + `infra/images/forge-runner/Containerfile` + a `forge.sandbox.runner` module that calls `systemctl --user` (ADR-004). Wire `Network=rigpa.network` isolation. |
 | **Phase 10** | First deliverable is `domains/governance/constitution/` with schema, router, JWS verifier, and Magi UI tab (ADR-003). This now **gates** the rest of Phase 10. |
 
 ---
 
 ## 12 · Bootstrap Checklist (Week 1, ADRs applied)
 
-A concrete, ordered checklist you can hand to Tektos (or do by hand) the moment the rename lands:
+A concrete, ordered checklist you can hand to Forge (or do by hand) the moment the rename lands:
 
 1. **Repo rename**: Rigpa-v3 → Rigpa-LMS on GitHub.
 2. **Archive** the 6 source repos (read-only, no deletion).
@@ -805,7 +805,7 @@ A full re-read of §1–§12 against the current state of [Rigpa-v3](https://git
 
 **G-02 · Central SQLAlchemy model registry is incomplete.** [`db/models.py`](https://github.com/rmholston420/Rigpa-v3/blob/main/backend/src/rigpa/db/models.py) only registers `User`, `Goal`, `GoalStep`. Every other domain (practice, memory, agents, magi, governance, gutoe) and every plugin's models must be importable into the shared `Base.metadata` for FK resolution and Alembic autogenerate to work. Phase 1 must add a `register_models()` convention that every domain/plugin implements, called by the kernel at startup.
 
-**G-03 · Per-plugin Alembic with cross-plugin FKs is unsound.** §8 convention 5 gives each plugin its own `alembic_version` table. That is correct for *within-plugin* tables. The moment a Cetana `goal` FKs a Tektos `job`, two independent migration histories must be ordered against each other — Alembic has no native support for this. Resolved by **ADR-007**: cross-plugin FKs are forbidden; plugins reference each other only by logical IDs and events.
+**G-03 · Per-plugin Alembic with cross-plugin FKs is unsound.** §8 convention 5 gives each plugin its own `alembic_version` table. That is correct for *within-plugin* tables. The moment a Cetana `goal` FKs a Forge `job`, two independent migration histories must be ordered against each other — Alembic has no native support for this. Resolved by **ADR-007**: cross-plugin FKs are forbidden; plugins reference each other only by logical IDs and events.
 
 **G-04 · Event bus is in-process only.** [`core/events/bus.py`](https://github.com/rmholston420/Rigpa-v3/blob/main/backend/src/rigpa/core/events/bus.py) loses every event on process restart. A missed `governance.constitution.amended` leaves stale quota caches in every plugin; a missed `gnosis.report.completed` means a research result never lands in Knowsys. Resolved by **ADR-008**: Postgres `events_outbox` table + Redis Streams for at-least-once delivery; in-process fan-out becomes a cache only.
 
@@ -823,7 +823,7 @@ A full re-read of §1–§12 against the current state of [Rigpa-v3](https://git
 
 **G-10 · Secrets management is not addressed.** Plaid tokens, GitHub PATs, Oura keys, EdDSA private keys, optional vLLM API keys — the plan says "never read `os.environ`" but never specifies where secrets actually live. Resolved by **ADR-012**: age-encrypted `infra/secrets/secrets.age` decrypted at startup into a Pydantic `SecretSettings` object.
 
-**G-11 · Backup/restore is unmentioned.** A sovereign LMS that cannot atomically snapshot Postgres + Qdrant + Neo4j + LanceDB + constitution + Tektos worktrees is fragile. Resolved by **ADR-014**: `make backup` produces a single timestamped tarball; `make restore` reverses it; each plugin implements a `backup()` / `restore()` hook.
+**G-11 · Backup/restore is unmentioned.** A sovereign LMS that cannot atomically snapshot Postgres + Qdrant + Neo4j + LanceDB + constitution + Forge worktrees is fragile. Resolved by **ADR-014**: `make backup` produces a single timestamped tarball; `make restore` reverses it; each plugin implements a `backup()` / `restore()` hook.
 
 **G-12 · Rollback and feature-flag story.** §8 convention 5 mentions feature flags exist in `domains/governance` but Phase 7–10 never use them. Each plugin should ship behind `RIGPA_PLUGIN_<NAME>_ENABLED=false` by default until promoted, with runtime flags exposed by the governance domain for staged rollouts.
 
@@ -833,7 +833,7 @@ A full re-read of §1–§12 against the current state of [Rigpa-v3](https://git
 
 ### 13.3 Nice-to-have (defer past Phase 6)
 
-**G-15 · Performance budgets.** Only `health_check < 500 ms` is stated. Add: Magi chat first-token p50 < 800 ms / p99 < 3 s; Biolink EEG frame end-to-end latency < 50 ms (real-time biofeedback constraint inherited from Neurolink-v1); Gnosis report p99 < 5 min; Tektos job startup < 10 s.
+**G-15 · Performance budgets.** Only `health_check < 500 ms` is stated. Add: Magi chat first-token p50 < 800 ms / p99 < 3 s; Biolink EEG frame end-to-end latency < 50 ms (real-time biofeedback constraint inherited from Neurolink-v1); Gnosis report p99 < 5 min; Forge job startup < 10 s.
 
 **G-16 · Security threat model.** No mention of CSRF on the React shell, file-upload validation for Knowsys ingestion, prompt-injection isolation between Magi councillors, or plugin malicious-code containment (entry points run with full kernel privileges). Write a one-page `docs/SECURITY.md` covering these for Phase 1.
 
@@ -845,7 +845,7 @@ A full re-read of §1–§12 against the current state of [Rigpa-v3](https://git
 
 **G-20 · uv workspace + Alembic ergonomics.** Each plugin needs its own `alembic.ini` and `env.py` pointing at the workspace-shared `DATABASE_URL`. Ship a templated `plugins/_template/` directory in Phase 1 that any new plugin copies from.
 
-**G-21 · Phase dependency graph is slightly oversold.** §7 says "no phase requires earlier ones" — but Phase 4 (Gnosis) needs Phase 2 (Knowsys) as its event sink, Phase 6 (Tektos) needs Phase 1 (LLM gateway, Cetana rename) and Phase 5 (Magi for plan critique) for end-to-end utility, and Phase 10 (constitution) is needed by Phase 6 since quotas render from it. Add an explicit Mermaid dependency graph in `docs/PHASES.md`.
+**G-21 · Phase dependency graph is slightly oversold.** §7 says "no phase requires earlier ones" — but Phase 4 (Gnosis) needs Phase 2 (Knowsys) as its event sink, Phase 6 (Forge) needs Phase 1 (LLM gateway, Cetana rename) and Phase 5 (Magi for plan critique) for end-to-end utility, and Phase 10 (constitution) is needed by Phase 6 since quotas render from it. Add an explicit Mermaid dependency graph in `docs/PHASES.md`.
 
 ---
 
@@ -870,7 +870,7 @@ ADRs 006–008 are **Phase 1 blockers** — they change deliverables 4–7 of th
 **Decision:** Plugins reference each other only by **logical IDs carried in events** and read via API calls. Cross-plugin foreign keys at the database level are forbidden. Each plugin's tables FK only to other tables within the same plugin (plus the kernel's `users` table, which is universal).
 
 **Consequences:**
-- Example: Cetana's `goal.executor_job_id` is a `str`, not a FK to `tektos.job.id`. Validity is best-effort; orphaned references are reconciled by the governance audit job.
+- Example: Cetana's `goal.executor_job_id` is a `str`, not a FK to `forge.job.id`. Validity is best-effort; orphaned references are reconciled by the governance audit job.
 - Per-plugin Alembic remains correct — no cross-history ordering is needed.
 - Cross-plugin queries go through the kernel event bus (ADR-008) or through HTTP calls to the other plugin's router.
 - Add a CI lint rule: any FK in `plugins/<a>/migrations/` that names a table outside `<a>` (other than `users`) fails the build.
@@ -979,7 +979,7 @@ export interface RigpaFrontendPlugin {
 
 ### ADR-014 — Atomic backup and restore
 
-**Decision:** Ship `make backup` and `make restore` Makefile targets that snapshot **all persistent state** (Postgres dumps, Qdrant snapshots, Neo4j dumps, LanceDB volume, Tektos worktrees, constitution tree, `secrets.age`) into a single timestamped tarball under `backups/rigpa-lms-YYYYMMDD-HHMMSS.tar.zst`.
+**Decision:** Ship `make backup` and `make restore` Makefile targets that snapshot **all persistent state** (Postgres dumps, Qdrant snapshots, Neo4j dumps, LanceDB volume, Forge worktrees, constitution tree, `secrets.age`) into a single timestamped tarball under `backups/rigpa-lms-YYYYMMDD-HHMMSS.tar.zst`.
 
 **Consequences:**
 - Each plugin implements an optional `BackupHook` Protocol (`async def backup(self, dest: Path) -> None` / `restore`).
@@ -1039,7 +1039,7 @@ These choices held up under research:
 
 - **ADR-001 / ADR-009** — runtime-checkable Protocol + entry-point loader. Defensible; `pluggy` is additive (cross-cutting hook dispatch) but not a replacement ([Eli Bendersky, 2026](https://eli.thegreenplace.net/2026/plugins-case-study-pluggy/)).
 - **ADR-002** — single-user posture, unchanged.
-- **ADR-004** — Quadlet + rootless Podman + ephemeral Tektos sandboxes. Firecracker offers stronger isolation but requires KVM as a hard host dependency; for single-user threat model, rootless Podman with `--network=none` and CDI GPU passthrough is the pragmatic optimum ([Zylos sandbox isolation 2026](https://zylos.ai/research/2026-05-03-sandbox-isolation-patterns-ai-agents)).
+- **ADR-004** — Quadlet + rootless Podman + ephemeral Forge sandboxes. Firecracker offers stronger isolation but requires KVM as a hard host dependency; for single-user threat model, rootless Podman with `--network=none` and CDI GPU passthrough is the pragmatic optimum ([Zylos sandbox isolation 2026](https://zylos.ai/research/2026-05-03-sandbox-isolation-patterns-ai-agents)).
 - **ADR-005** — uv workspaces monorepo. Confirmed production-ready ([Talk Python ep. 540, 2026](https://talkpython.fm/episodes/show/540/modern-python-monorepo-with-uv-and-prek)).
 - **ADR-007** — no cross-plugin FKs. Unchanged.
 - **ADR-012** — `age`-encrypted secrets file. Correct starting point; SOPS+age is the upgrade path if per-plugin structured secrets emerge ([Hey! Linux, Feb 2026](https://blog.heylinux.com/en/2026/02/using-sops-age-to-encrypt-files/)).
@@ -1196,7 +1196,7 @@ ADRs 016, 017, 018, and the amendments to 006, 008, 011 are **Phase 1 / Phase 2 
 
 ### ADR-021 — Constitution policy section in Cedar; governs agent tool-access at runtime
 
-**Decision:** The S5 constitution (ADR-003) gains a machine-readable `policy:` section expressed in **Cedar policy language**. At every agent tool-invocation boundary (Tektos job start, Magi council call, Biolink session begin, Gnosis research start, MCP tool dispatch), the kernel evaluates the Cedar policy against the call context. A `deny` decision is enforced at the router/dispatcher level. The descriptive YAML/Markdown clauses from ADR-003 remain unchanged for value statements that are not directly executable.
+**Decision:** The S5 constitution (ADR-003) gains a machine-readable `policy:` section expressed in **Cedar policy language**. At every agent tool-invocation boundary (Forge job start, Magi council call, Biolink session begin, Gnosis research start, MCP tool dispatch), the kernel evaluates the Cedar policy against the call context. A `deny` decision is enforced at the router/dispatcher level. The descriptive YAML/Markdown clauses from ADR-003 remain unchanged for value statements that are not directly executable.
 
 **Rationale:** Cedar (Amazon, open-source) is an authorization policy language with a small, formally-verified evaluator embeddable in Python via [the `cedar-policy` PyO3 bindings](https://crates.io/crates/cedar-policy). Unlike OPA/Rego, Cedar has no daemon, no infrastructure overhead, and a much shorter learning curve ([Red Hat, March 2026](https://next.redhat.com/2026/03/20/eliminating-the-rego-tax-how-ai-orchestrators-automate-kubernetes-compliance/)). For Rigpa-LMS, this turns the governance constitution from a descriptive document into an actually-enforced policy engine.
 
@@ -1209,10 +1209,10 @@ ratified_at: 2026-06-29T23:00:00Z
 ratified_by: rmholston420
 gutoe_axiom_refs:
   - axiom: urn:gutoe:ethics.nonharm.v1
-    clause: "Tektos never auto-merges code without explicit user approval."
+    clause: "Forge never auto-merges code without explicit user approval."
 policies:
   s3_control:
-    rate_limits: { magi_council_per_day: 200, tektos_jobs_per_day: 50 }
+    rate_limits: { magi_council_per_day: 200, forge_jobs_per_day: 50 }
     mcp_public_binding: denied
   s5_identity:
     practice_minimum_minutes_per_day: 20
@@ -1222,20 +1222,20 @@ policies:
       permit (
         principal == User::"rmholston420",
         action == Action::"InvokeTool",
-        resource == Tool::"tektos.apply_patch"
+        resource == Tool::"forge.apply_patch"
       ) when { context.requires_human_approval == true };
     - |
       forbid (
         principal,
         action == Action::"InvokeTool",
-        resource == Tool::"tektos.merge_pr"
+        resource == Tool::"forge.merge_pr"
       ) unless { context.user_signed_approval == true };
 ```
 
 **Consequences:**
 - New module: `core/governance/cedar/` — wraps `cedar-policy` PyO3 bindings.
 - The Cedar policies in the constitution are loaded at kernel startup and recompiled on every `governance.constitution.amended` event (ADR-008 event bus).
-- Every plugin's tool dispatcher (Tektos jobs, Magi council, Gnosis runs, MCP handlers, Biolink session start) calls `core/governance/cedar/evaluate(principal, action, resource, context)` before executing; a `Forbid` decision raises `PolicyDenied` which the router translates to HTTP 403.
+- Every plugin's tool dispatcher (Forge jobs, Magi council, Gnosis runs, MCP handlers, Biolink session start) calls `core/governance/cedar/evaluate(principal, action, resource, context)` before executing; a `Forbid` decision raises `PolicyDenied` which the router translates to HTTP 403.
 - The `core/governance/decorators.py` gets `@requires_cedar_permit(action, resource)` for declarative use on FastAPI endpoints.
 - The Cedar policies are part of the **signed payload** (ADR-006a JCS JSON) — tampering with them invalidates the signature.
 - Add `cedar-policy` to backend dependencies.
@@ -1248,7 +1248,7 @@ policies:
 **Rationale:** Multiple Alembic histories in one workspace can produce filename collisions, especially when two plugins generate migrations on the same day. [The standard Alembic "multiple bases" pattern](https://alembic.sqlalchemy.org/en/latest/cookbook.html) doesn't address this; the recommendation from canonical Q&A ([SO 60435157](https://stackoverflow.com/questions/60435157/alembic-sqlalchemy-and-multiple-apps-inside-a-project)) is to namespace filenames.
 
 **Consequences:**
-- New file: `scripts/pre-commit/alembic-naming.py` — rejects revision files that don't match `^(knowsys|gnosis|magi|tektos|biolink|healthlink|vlife)_[a-f0-9]{6,12}_[a-z0-9_]+\.py$`.
+- New file: `scripts/pre-commit/alembic-naming.py` — rejects revision files that don't match `^(knowsys|gnosis|magi|forge|biolink|healthlink|vlife)_[a-f0-9]{6,12}_[a-z0-9_]+\.py$`.
 - Add to `.pre-commit-config.yaml`.
 - Per-plugin Alembic `env.py` sets `file_template = "%%(plugin)s_%%(rev)s_%%(slug)s"` (Alembic supports custom file templates).
 - Document in `docs/PLUGIN_MIGRATIONS.md`.
@@ -1297,7 +1297,7 @@ v1.4 absorbs twelve attached specification documents (≈8,200 lines) into the c
 
 ### 19.1 · Spec slicing and coding standard
 
-Tektos accepts work only in the form of a 5-axis spec slice. The five boundaries are:
+Forge accepts work only in the form of a 5-axis spec slice. The five boundaries are:
 
 1. **Business capability** — one externally observable outcome per slice.
 2. **Architectural seam** — slice never crosses a kernel ↔ plugin or plugin ↔ plugin contract; cross-cutting work becomes multiple coordinated slices.
@@ -1305,7 +1305,7 @@ Tektos accepts work only in the form of a 5-axis spec slice. The five boundaries
 4. **Execution risk** — slices carrying I/O, external calls, or persistence are tagged; the safe execution loop applies (plan → diff preview → dry-run → apply → verify).
 5. **Verification scope** — every slice ships with the test set that proves it (AAA, TDD where feasible, property-based for invariants).
 
-`docs/SLICE_TEMPLATE.md` is the canonical input format for any Tektos task. Slices below ≈5–20 LOC of net change or above ≈300 LOC are rejected for re-slicing.
+`docs/SLICE_TEMPLATE.md` is the canonical input format for any Forge task. Slices below ≈5–20 LOC of net change or above ≈300 LOC are rejected for re-slicing.
 
 The Python coding standard is binding across every kernel and plugin module:
 
@@ -1340,13 +1340,13 @@ The BLE protocol constants are **IMMUTABLE** and documented in `docs/BLE_PROTOCO
 - p50 preset (4-channel EEG @ 256 Hz + PPG @ 64 Hz + IMU @ 52 Hz) is the default.
 - SQLite session log only; no per-frame storage in any other store.
 
-Any Tektos slice that touches these constants requires the Provenance/Compliance agent's sign-off and a regression test in `tests/biolink/test_ble_protocol_invariants.py`.
+Any Forge slice that touches these constants requires the Provenance/Compliance agent's sign-off and a regression test in `tests/biolink/test_ble_protocol_invariants.py`.
 
 ADR-026 records the EA-1 correction; ADR-034 records the BLE protocol freeze.
 
-### 19.3 · Tektos definitive build spec
+### 19.3 · Forge definitive build spec
 
-`forge_complete_build_spec.md` and the Autonomous-App-Agent-Builder blueprint together replace plan v1.3 §10's high-level Tektos description with a definitive build spec. The binding choices:
+`forge_complete_build_spec.md` and the Autonomous-App-Agent-Builder blueprint together replace plan v1.3 §10's high-level Forge description with a definitive build spec. The binding choices:
 
 **Agent roster (14 roles, all required for Tier-1 builds):** Orchestrator, Policy, Researcher, Architect, Planner, Backend coder, Frontend coder, DevOps, Tester, Debugger, Reviewer/Critic, Benchmark evaluator, Prompt optimizer, Provenance/compliance. Tier-2 builds may drop Researcher and Benchmark evaluator; no other role is optional.
 
@@ -1356,7 +1356,7 @@ ADR-026 records the EA-1 correction; ADR-034 records the BLE protocol freeze.
 - `soft_preferences`: Quadlet over compose for production, compose for dev, single-binary services where possible, OTel everywhere.
 - `review_rules`: human review required for any constitution change (ADR-006/021), any BLE-protocol-adjacent change (ADR-034), any Cedar policy change.
 
-**VSM recursion:** the Viable Systems Model applies at three nesting levels — deployment (the LMS as a whole), node (each plugin), and job (each Tektos build). System 1–5 roles repeat at each level; the Algedonic signal escalates upward when a child VSM's Policy agent flags a constraint violation.
+**VSM recursion:** the Viable Systems Model applies at three nesting levels — deployment (the LMS as a whole), node (each plugin), and job (each Forge build). System 1–5 roles repeat at each level; the Algedonic signal escalates upward when a child VSM's Policy agent flags a constraint violation.
 
 **LLM tiering with RouteLLM:** boilerplate → `qwen2.5-coder:7b`; features → `qwen2.5-coder:14b`; architecture and debug → `qwen2.5-coder:32b`; research and reasoning → `deepseek-r1:32b` or `qwq:32b`. A deterministic fast-path bypasses RouteLLM for trivial cases (e.g., type-only edits → 7b). The 5 % evidence gate from ADR-030 applies to any prompt update; updates below threshold are reverted automatically.
 
@@ -1415,7 +1415,7 @@ The Rigpa-v2 redesign defines a six-stage epistemic pipeline that v1.4 adopts as
 1. **ENCOUNTER** — new evidence, error, or anomaly arrives.
 2. **RECOGNIZE** — Knowsys retrieval finds prior related state.
 3. **ARCHITECT** — Magi council debates the change shape.
-4. **BUILD** — Tektos produces the slice.
+4. **BUILD** — Forge produces the slice.
 5. **VALIDATE** — three suites run: ethics (Policy agent + Cedar), self-model (does the change preserve declared identity?), meditation (does live Biolink show no regression in baseline EA-1 over 7 days?).
 6. **LEVEL UP** — only if measured improvement ≥ 5 % on the relevant benchmark and all three VALIDATE suites pass.
 
@@ -1425,15 +1425,15 @@ ADR-030 records this decision.
 
 ### 19.7 · v1.4 ADRs (024–035)
 
-- **ADR-024 — Spec slicing is canonical Tektos input.** Five-axis slice template in `docs/SLICE_TEMPLATE.md`. Tektos rejects non-conforming work.
+- **ADR-024 — Spec slicing is canonical Forge input.** Five-axis slice template in `docs/SLICE_TEMPLATE.md`. Forge rejects non-conforming work.
 - **ADR-025 — Python coding standard.** Ruff + Black + mypy + pytest + Bandit + pip-audit, pre-commit enforced; PEP 8/257; functions 5–20 lines / 0–3 params; raise-low-catch-high; structured logging with correlation IDs. Full text in `docs/CODING_STANDARD.md`.
 - **ADR-026 — Biolink EA-1 FAA/FMt activation.** Integrate v0.1 `muse_compute.derived_eeg()`; per-channel ring buffers in the BLE adapter; `RIGPA_EEG_SOURCE` env var; FMt hardware-gated on AUX presence; dual classifier (6-region for `muse_ble`, 8-region always) writes shared `MeditationFrame`.
 - **ADR-027 — Knowsys three-vector hybrid retrieval.** Dense (bge-base 768d) + sparse (Qdrant BM25) + ColBERT-v2 MAX_SIM rerank with RRF top-50 → top-20 → top-10. LightRAG dual-level fallback. fastapi-mcp on port 8011.
 - **ADR-028 — Moltbook six channels.** GOSSIP/DEBATE/PROPOSAL/OBSERVATION/SIGNAL/DREAM. DREAM is speculative-only and never auto-promoted to the operational graph.
 - **ADR-029 — Meditation as first-class system state.** `MeditationState` enum on the kernel event bus; daily cadence morning 30m / midday 10m / evening 20m; dream journal stored separately from the operational graph.
 - **ADR-030 — Six-stage epistemic pipeline with ≥5 % evidence gate.** ENCOUNTER → RECOGNIZE → ARCHITECT → BUILD → VALIDATE → LEVEL UP. VALIDATE runs ethics + self-model + meditation regression suites. Failures auto-revert.
-- **ADR-031 — Tektos required agent roster (14 roles).** All required for Tier-1 builds; Tier-2 may drop Researcher + Benchmark evaluator. VSM recursive at deployment/node/job levels.
-- **ADR-032 — Tektos LLM tiering.** 7b boilerplate / 14b features / 32b architecture-debug / reasoning model for research. RouteLLM plus deterministic fast-path. 5 % gate on any prompt update.
+- **ADR-031 — Forge required agent roster (14 roles).** All required for Tier-1 builds; Tier-2 may drop Researcher + Benchmark evaluator. VSM recursive at deployment/node/job levels.
+- **ADR-032 — Forge LLM tiering.** 7b boilerplate / 14b features / 32b architecture-debug / reasoning model for research. RouteLLM plus deterministic fast-path. 5 % gate on any prompt update.
 - **ADR-033 — Trusted-source provenance.** `ProvenanceRecord {source_url, commit_sha, license, retrieved_at, trust_tier}` on every reused snippet; license detection before merge; `rmholston420` repos and Rigpa-v2 pre-trusted at trust_tier=1.
 - **ADR-034 — Muse BLE protocol IMMUTABLE.** UUIDs, CMD_DATA double-send 250ms gap, KEEPALIVE 30s, RECONNECT 20s with backoff, PUBLISH 4Hz, p50 preset, SQLite session log only. Documented in `docs/BLE_PROTOCOL.md`; regression-tested in `tests/biolink/test_ble_protocol_invariants.py`; any change requires Provenance/Compliance sign-off.
 - **ADR-035 — Vault-as-source-of-truth for Knowsys.** `.md` files canonical under PARA; PostgreSQL + Qdrant are caches; atomic writes (`.tmp` → `os.replace`); soft-delete with tombstones; wikilink regex `\[\[([^\[\]|]+)(?:\|[^\[\]]+)?\]\]`.
@@ -1445,13 +1445,13 @@ Extending §18:
 37. **Adopt `docs/SLICE_TEMPLATE.md` and `docs/CODING_STANDARD.md`** (ADRs 024–025) before any Phase-2 work begins; wire Ruff/Black/mypy/pytest/Bandit/pip-audit into pre-commit and CI.
 38. **Patch Biolink EA-1** (ADR-026): integrate `muse_compute.derived_eeg()`, add per-channel ring buffers, add `RIGPA_EEG_SOURCE` env var, hardware-gate FMt. Ship with `tests/biolink/test_ea1_scoring.py` covering all five criteria.
 39. **Freeze BLE protocol** (ADR-034): write `docs/BLE_PROTOCOL.md` and `tests/biolink/test_ble_protocol_invariants.py` before any further BLE work.
-40. **Add `docs/TEKTOS_AGENT_ROSTER.md`** and the `podman-first` policy profile file (ADR-031); wire the 14 agent classes as Tektos plugin entry points.
+40. **Add `docs/FORGE_AGENT_ROSTER.md`** and the `podman-first` policy profile file (ADR-031); wire the 14 agent classes as Forge plugin entry points.
 41. **Wire Knowsys three-vector retrieval** (ADR-027) with the pinned versions; build the watcher with the binding wikilink regex (ADR-035); seed PARA folders.
 42. **Implement Moltbook six channels** (ADR-028) as Redis/Valkey streams with channel-level ACLs; `MeditationState` enum on the kernel event bus (ADR-029).
 43. **Stand up the six-stage epistemic pipeline** scaffolding (ADR-030); VALIDATE suites may start as stubs but the 5 % gate runs from day one.
-44. **Add `ProvenanceRecord` schema and license-detection step** to the Tektos merge gate (ADR-033); seed the trusted-source registry with the user's `rmholston420` repos.
+44. **Add `ProvenanceRecord` schema and license-detection step** to the Forge merge gate (ADR-033); seed the trusted-source registry with the user's `rmholston420` repos.
 
-**New Phase-1 blocker set (v1.4):** items 13–17 (from §15) + items 25–29 + 32–33 + **37–40**. Items 37 (standards) and 38–40 (Biolink bug fix + BLE freeze + Tektos roster) are now considered substrate-level: they ripple through every later phase and must land before Phase 2 opens.
+**New Phase-1 blocker set (v1.4):** items 13–17 (from §15) + items 25–29 + 32–33 + **37–40**. Items 37 (standards) and 38–40 (Biolink bug fix + BLE freeze + Forge roster) are now considered substrate-level: they ripple through every later phase and must land before Phase 2 opens.
 **Parallel-ok items:** 18–24 + 30–31 + 34–36 + **41–44** may land alongside their first consuming phase.
 
 ---
@@ -1459,7 +1459,7 @@ Extending §18:
 
 ## 20 · Vector/DB Benchmarks, APEX-as-Will, VLifeOS Tier 3, Personal Assistant North Star, and Build Discipline (v1.5)
 
-v1.5 absorbs a deep-review conversation (≈3,873 lines) that benchmarked vector and general database options, reframed APEX as the Will/Intention layer (cetanā), confirmed the Tektos→Forge rename and consolidated the domain count to five plus APEX, introduced VLifeOS as a Tier 3 application on top of Rigpa, restated the North Star as a Personal Assistant + Life Management System for a Tibetan Buddhist Lama who is also a systems scientist and developer, and codified a build discipline of slices over phases with explicit routing and runtime defaults. ADRs 036–045 record the binding decisions. Where v1.5 amends earlier ADRs, the amendment is called out explicitly.
+v1.5 absorbs a deep-review conversation (≈3,873 lines) that benchmarked vector and general database options, reframed APEX as the Will/Intention layer (cetanā), confirmed the Forge rename and consolidated the domain count to five plus APEX, introduced VLifeOS as a Tier 3 application on top of Rigpa, restated the North Star as a Personal Assistant + Life Management System for a Tibetan Buddhist Lama who is also a systems scientist and developer, and codified a build discipline of slices over phases with explicit routing and runtime defaults. ADRs 036–045 record the binding decisions. Where v1.5 amends earlier ADRs, the amendment is called out explicitly.
 
 ### 20.1 · Vector and general database benchmarks (ADR-036, ADR-037)
 
@@ -1488,14 +1488,14 @@ APEX (formerly Cetana) is promoted from "financial resource manager" to the **Wi
 
 This amends ADR-006 and ADR-013: where prior ADRs described Cetana as a finance-and-resources plugin, v1.5 promotes it to a privileged domain on par with the backbone, and renames Cetana → APEX in code, docs, and infra labels.
 
-### 20.3 · Domain consolidation to five plus APEX, Tektos → Forge (ADR-039)
+### 20.3 · Domain consolidation to five plus APEX, the Forge rename (ADR-039)
 
-The review surfaced that τέκτων means builder/craftsman; Tektos was always meant to be Forge. v1.5 makes the rename binding and consolidates the domain count.
+The review surfaced that τέκτων (tektōn) means builder/craftsman — the etymological root of the coding engine's old name; the subsystem was always meant to be Forge. v1.5 makes the rename binding and consolidates the domain count.
 
-- **Final domain list**: `neurolink`, `gnosis`, `magi`, `gutoe`, `forge` (formerly `tektos`), plus `apex` as the privileged domain.
+- **Final domain list**: `neurolink`, `gnosis`, `magi`, `gutoe`, `forge` (formerly `forge`), plus `apex` as the privileged domain.
 - **Subsystem reconciliation** — Biolink is the BLE/hardware adapter sub-package of neurolink; Knowsys is the retrieval/embedding sub-package of gnosis; Healthlink is a neurolink plugin; VSM governance lives in the kernel (S1–S5) rather than as a separate domain.
 - **VLifeOS** is not a domain — it is a Tier 3 application that consumes the platform (see ADR-040).
-- **Repo and import path rename** — `rigpa/domains/tektos/` → `rigpa/domains/forge/`; Tektos agent roster (ADR-031) is renamed to `docs/FORGE_AGENT_ROSTER.md`; all ADR text referring to Tektos as the build engine is amended to read "Forge (formerly Tektos)" on first mention per ADR. This amends ADRs 026, 030, 031, 033, 034, 035.
+- **Repo and import path rename** — the old coding-engine domain becomes `rigpa/domains/forge/`; the agent roster (ADR-031) is renamed to `docs/FORGE_AGENT_ROSTER.md`; all ADR text referring to the build engine is amended to read "Forge" on first mention per ADR. This amends ADRs 026, 030, 031, 033, 034, 035.
 
 ### 20.4 · VLifeOS as Tier 3 application; TwinStateSnapshot (ADR-040, ADR-041)
 
@@ -1565,7 +1565,7 @@ ADR-045 codifies the build discipline that the review surfaced:
 - **ADR-036** — Two-tier vector DB. pgvector default until a domain crosses 5M vectors or p99 ≥ 50ms; then that domain migrates to Qdrant via a Knowsys-owned adapter. Embedding ownership stays with gnosis.
 - **ADR-037** — TimescaleDB extension on PostgreSQL by default for all time-series surfaces; container image `timescale/timescaledb:latest-pg16` in both compose files.
 - **ADR-038** — APEX (formerly Cetana) is the Will/Intention layer (cetanā); unified `Intention` model; APEX is a privileged domain alongside the backbone and the only writer of `Intention` rows. Amends ADRs 006 and 013.
-- **ADR-039** — Final domain list is five plus APEX: `neurolink`, `gnosis`, `magi`, `gutoe`, `forge`. Tektos → Forge rename is binding. Amends ADRs 026, 030, 031, 033, 034, 035.
+- **ADR-039** — Final domain list is five plus APEX: `neurolink`, `gnosis`, `magi`, `gutoe`, `forge`. The Forge rename is binding. Amends ADRs 026, 030, 031, 033, 034, 035.
 - **ADR-040** — Three-tier stack (Infrastructure / Rigpa platform / VLifeOS application); `TwinStateSnapshot` API is the canonical state surface; simulation engine uses LOGOS axioms as physics.
 - **ADR-041** — `IDENTITY.toml` (S5 constitutional layer) and `docs/CONTEMPLATIVE_STATE_ONTOLOGY.md` + `ContemplativeState` protocol are binding repo artefacts; neurolink JourneyEngine consumes the protocol.
 - **ADR-042** — Versioned Pydantic v2 inter-domain event schemas in `rigpa/protocols/events/<domain>/v<major>/`; `SchemaRegistry` enforces semver; S2 EventBus rejects unregistered payloads.
@@ -1577,7 +1577,7 @@ ADR-045 codifies the build discipline that the review surfaced:
 
 Extending §18 and §19.8:
 
-45. **Rename `rigpa/domains/tektos/` → `rigpa/domains/forge/`** and update all imports, ADR references, and docs (ADR-039). Add a one-time `git mv` slice; CI fails until no `tektos` references remain outside ADR amendment text.
+45. **Rename the old coding-engine domain to `rigpa/domains/forge/`** and update all imports, ADR references, and docs (ADR-039). Add a one-time `git mv` slice; CI fails until no legacy coding-engine references remain outside ADR amendment text.
 46. **Add `IDENTITY.toml` at the repo root and `docs/CONTEMPLATIVE_STATE_ONTOLOGY.md`** with the `ContemplativeState` protocol in `rigpa/protocols/contemplative.py` (ADR-041). Kernel boot reads `IDENTITY.toml` and refuses to start if it is missing or fails schema validation.
 47. **Promote APEX to a privileged domain** (ADR-038): add `rigpa/domains/apex/` with the unified `Intention` model, `Resource` protocol, `IntentionQueryService`, and `ChangeApprovalProtocol` (ADR-043). Remove the standalone Goal / Resource Budget concepts from earlier modules.
 48. **Add versioned event schemas and `SchemaRegistry`** (ADR-042) in `rigpa/protocols/events/`; wire the S2 EventBus to reject unregistered payloads; add `tests/protocols/test_event_schema_registry.py`.
@@ -1592,4 +1592,4 @@ Extending §18 and §19.8:
 
 ---
 
-*This document was generated by analysing all 9 GitHub repositories under [rmholston420](https://github.com/rmholston420), reading each repo's tree structure, top-level docs, kernel modules, plugin contract definitions, and infrastructure files, absorbing twelve attached specification documents (≈8,200 lines) covering engineering standards, Biolink/Neurolink, Tektos/Forge, and Knowsys, and absorbing a deep-review conversation (≈3,873 lines) covering vector/DB benchmarks, APEX-as-Will, the Tektos→Forge rename, VLifeOS as a Tier 3 application, an eight-category gap analysis, the Personal Assistant / Life Management System North Star, and slices-over-phases build discipline. Source files referenced are linked inline; the [Rigpa-v3 ARCHITECTURE.md](https://github.com/rmholston420/Rigpa-v3/blob/main/docs/ARCHITECTURE.md) and [PLUGIN_API.md](https://github.com/rmholston420/Rigpa-v3/blob/main/docs/PLUGIN_API.md) are the canonical kernel documents that this plan extends. v1.2 added §13 (Pre-Build Gap Review), §14 (ADRs 006–015), and §15 (updated bootstrap checklist). v1.3 added §16 (Research Validation), §17 (ADRs 016–023 + amendments to 006/008/011/013), and §18 (updated bootstrap checklist). v1.4 added §19 (Spec-Driven Engineering Standard + Build Specs Adoption, ADRs 024–035, and Phase-1 bootstrap items 37–44). v1.5 adds §20 (Vector/DB Benchmarks, APEX-as-Will, VLifeOS Tier 3, Personal Assistant North Star, and Build Discipline, ADRs 036–045 with amendments to 006/013/026/030/031/033/034/035, and Phase-1 bootstrap items 45–53).*
+*This document was generated by analysing all 9 GitHub repositories under [rmholston420](https://github.com/rmholston420), reading each repo's tree structure, top-level docs, kernel modules, plugin contract definitions, and infrastructure files, absorbing twelve attached specification documents (≈8,200 lines) covering engineering standards, Biolink/Neurolink, Forge, and Knowsys, and absorbing a deep-review conversation (≈3,873 lines) covering vector/DB benchmarks, APEX-as-Will, the Forge rename, VLifeOS as a Tier 3 application, an eight-category gap analysis, the Personal Assistant / Life Management System North Star, and slices-over-phases build discipline. Source files referenced are linked inline; the [Rigpa-v3 ARCHITECTURE.md](https://github.com/rmholston420/Rigpa-v3/blob/main/docs/ARCHITECTURE.md) and [PLUGIN_API.md](https://github.com/rmholston420/Rigpa-v3/blob/main/docs/PLUGIN_API.md) are the canonical kernel documents that this plan extends. v1.2 added §13 (Pre-Build Gap Review), §14 (ADRs 006–015), and §15 (updated bootstrap checklist). v1.3 added §16 (Research Validation), §17 (ADRs 016–023 + amendments to 006/008/011/013), and §18 (updated bootstrap checklist). v1.4 added §19 (Spec-Driven Engineering Standard + Build Specs Adoption, ADRs 024–035, and Phase-1 bootstrap items 37–44). v1.5 adds §20 (Vector/DB Benchmarks, APEX-as-Will, VLifeOS Tier 3, Personal Assistant North Star, and Build Discipline, ADRs 036–045 with amendments to 006/013/026/030/031/033/034/035, and Phase-1 bootstrap items 45–53).*

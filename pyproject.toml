@@ -3,6 +3,18 @@ name = "rigpa-lms-workspace"
 version = "0.0.0"
 description = "Rigpa-LMS monorepo workspace root (not a distributable package)."
 requires-python = ">=3.13"
+# Always-on workspace members. Listing them here makes a plain repo-root
+# `uv sync` install the kernel + non-optional plugins editable into the shared
+# .venv, so imports like `rigpa_gnosis` / `rigpa_magi` resolve without needing
+# `--all-packages`. Resolved to local paths via [tool.uv.sources] below.
+# Neurolink is intentionally omitted — it stays opt-in behind the install.sh
+# `--neurolink` flag and RIGPA_PLUGIN_NEUROLINK_ENABLED gate.
+dependencies = [
+    "rigpa",
+    "rigpa-gnosis",
+    "rigpa-knowsys",
+    "rigpa-magi",
+]
 
 [project.optional-dependencies]
 # Passthrough for Gnosis live-embedding backends (Slice 4.2.1). Lets

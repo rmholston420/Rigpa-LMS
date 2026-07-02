@@ -156,7 +156,13 @@ fi
 # STEP 5 — Python packages
 # ===========================================================================
 info "Installing Python packages (uv sync)..."
-pushd "$REPO_ROOT/backend" > /dev/null
+# Sync from the repo ROOT, not backend/. The workspace root declares the
+# always-on members (rigpa + gnosis/knowsys/magi) as dependencies, so a
+# root-level `uv sync` installs the kernel AND its plugins editable into the
+# shared .venv. Syncing from backend/ would only install the `rigpa` member,
+# leaving `rigpa_gnosis` / `rigpa_magi` unimportable (neurolink stays opt-in
+# behind the --neurolink flag below).
+pushd "$REPO_ROOT" > /dev/null
 uv sync
 popd > /dev/null
 
