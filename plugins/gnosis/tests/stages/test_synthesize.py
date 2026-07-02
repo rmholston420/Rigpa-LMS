@@ -124,23 +124,33 @@ class FakeSynthGateway:
 
 
 class FakeEmbedding:
-    """Deterministic embedding stub — 8-dim vectors so tests can eyeball."""
+    """Deterministic embedding stub — 8-dim vectors so tests can eyeball.
+
+    Mirrors the real ``EmbeddingService`` *batch* contract: takes a
+    ``list[str]`` and returns one dense vector per input
+    (``list[list[float]]``). This shape is what caught the DELIVER
+    ``claim_embedding.0 … input_type=list`` regression — a stub that
+    returned a bare ``list[float]`` for a single ``str`` hid the bug.
+    """
 
     def __init__(self) -> None:
-        self.calls: list[str] = []
+        self.calls: list[list[str]] = []
 
     async def embed(
         self,
-        text: str,
+        texts: list[str],
         *,
         model: str = "BAAI/bge-base-en-v1.5",
         workload_hint: str = "batch",
-    ) -> list[float]:
+    ) -> list[list[float]]:
         del model, workload_hint
-        self.calls.append(text)
-        # Simple deterministic hash-derived vector; length > 0 is all
-        # the acceptance criterion cares about.
-        return [float((sum(text.encode("utf-8")) + i) % 100) / 100.0 for i in range(8)]
+        self.calls.append(list(texts))
+        # Simple deterministic hash-derived vector per input; length > 0
+        # is all the acceptance criterion cares about.
+        return [
+            [float((sum(t.encode("utf-8")) + i) % 100) / 100.0 for i in range(8)]
+            for t in texts
+        ]
 
 
 @pytest.fixture
@@ -204,6 +214,33 @@ class TestSynthesizeAcceptance:
         for claim in delta["synthesis"].claims:
             assert len(claim.claim_embedding) > 0
         assert embedder.calls  # each claim triggered an embed call
+
+    async def test_claim_embedding_is_flat_list_of_floats(
+        self, initial_state: GnosisState
+    ) -> None:
+        """Regression: DELIVER Claim must get a flat ``list[float]``.
+
+        ``EmbeddingService.embed`` is a batch API (``list[str]`` ->
+        ``list[list[float]]``). Assigning that batch straight to
+        ``Claim.claim_embedding`` produced a nested ``[[...]]`` and the
+        ``claim_embedding.0 … input_type=list`` pydantic error when the
+        report reached DELIVER. ``_embed_claim`` must unwrap the
+        per-claim vector so every element is a real float.
+        """
+        set_gateway(FakeSynthGateway())
+        embedder = FakeEmbedding()  # returns batch shape list[list[float]]
+        node = ResearchSynthesizeNode(embedding_service=embedder, publish_event=False)
+        delta = await node(initial_state)
+        claims = delta["synthesis"].claims
+        assert claims  # sanity: the fake gateway yields at least one claim
+        for claim in claims:
+            assert claim.claim_embedding
+            assert all(
+                isinstance(component, float) for component in claim.claim_embedding
+            ), f"claim {claim.claim_id} embedding is nested, not flat"
+        # The stub was called once per claim, each with a one-element batch.
+        assert embedder.calls
+        assert all(len(call) == 1 for call in embedder.calls)
 
     async def test_5_license_detect_apache(self) -> None:
         snippet = "Apache License, Version 2.0, January 2004"
