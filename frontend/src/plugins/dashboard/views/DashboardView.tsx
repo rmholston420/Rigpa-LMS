@@ -126,6 +126,7 @@ function SystemHealthBar({ health }: { health: SystemHealth }) {
   const fields: Array<[string, string]> = [
     ["Database", health.database],
     ["Redis", health.redis],
+    ["Qdrant", health.qdrant],
     ["Neo4j", health.neo4j],
     ["LLM", health.llm],
     ["Overall", health.overall],

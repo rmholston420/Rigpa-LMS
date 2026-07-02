@@ -26,6 +26,7 @@ class RecentPracticeSession(BaseModel):
 class SystemHealthSummary(BaseModel):
     database: str
     redis: str
+    qdrant: str
     neo4j: str
     llm: str
     overall: str

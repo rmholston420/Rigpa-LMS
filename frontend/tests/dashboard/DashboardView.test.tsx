@@ -77,6 +77,7 @@ function payload(overrides: Record<string, unknown> = {}) {
       system_health: {
         database: "healthy",
         redis: "healthy",
+        qdrant: "healthy",
         neo4j: "degraded",
         llm: "healthy",
         overall: "degraded",
@@ -111,8 +112,10 @@ describe("DashboardView", () => {
       expect(screen.getByTestId("dashboard-system-health")).toBeInTheDocument(),
     );
 
-    // System health: 5 status pills.
-    expect(screen.getByTestId("dashboard-system-health")).toBeInTheDocument();
+    // System health: pills including Qdrant.
+    const healthCard = screen.getByTestId("dashboard-system-health");
+    expect(healthCard).toBeInTheDocument();
+    expect(healthCard).toHaveTextContent("Qdrant");
     // EEG pill + nullable-safe quality.
     expect(screen.getByTestId("dashboard-eeg")).toBeInTheDocument();
     expect(screen.getByTestId("dashboard-eeg-quality")).toHaveTextContent(

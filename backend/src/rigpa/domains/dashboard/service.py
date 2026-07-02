@@ -93,13 +93,30 @@ class DashboardService:
         return sessions
 
     async def _get_system_health(self) -> SystemHealthSummary:
-        statuses: dict[str, str] = {}
-        for svc in ("database", "redis", "neo4j", "llm"):
-            statuses[svc] = "ok"
+        from rigpa.core.database import check_db_health
+        from rigpa.core.qdrant import check_qdrant_health
+        from rigpa.core.redis import check_redis_health
+
+        def _status(ok: bool) -> str:
+            return "ok" if ok else "down"
+
+        statuses: dict[str, str] = {
+            # Real liveness probes — each helper swallows exceptions and returns
+            # False, so a failing check degrades to "down" rather than raising
+            # out of the dashboard endpoint.
+            "database": _status(await check_db_health()),
+            "redis": _status(await check_redis_health()),
+            "qdrant": _status(await check_qdrant_health()),
+            # neo4j/llm have no cheap health helper yet — placeholder "ok" until
+            # live checks exist.
+            "neo4j": "ok",
+            "llm": "ok",
+        }
         overall = "ok" if all(v == "ok" for v in statuses.values()) else "degraded"
         return SystemHealthSummary(
             database=statuses["database"],
             redis=statuses["redis"],
+            qdrant=statuses["qdrant"],
             neo4j=statuses["neo4j"],
             llm=statuses["llm"],
             overall=overall,
