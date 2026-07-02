@@ -281,6 +281,11 @@ jobs:
           podman save rigpa-backend:latest | gzip > rigpa-backend-image.tar.gz
 
       - name: Upload container image artifact
+        # Best-effort: the GitHub Actions artifact storage quota can be
+        # exhausted at the account level, which makes this step fail with
+        # "Artifact storage quota has been hit". That must not fail the build —
+        # the image build + smoke test are the real signal. Upload is optional.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: rigpa-backend-image
