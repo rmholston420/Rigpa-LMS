@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Share2 } from "lucide-react";
 import ForceGraph2D from "react-force-graph-2d";
 import { createRigpaClient } from "@sdk";
+import { readThemeColor, selectTheme, useThemeStore } from "@/shell/themeStore";
 import {
   selectKnowsysBacklinks,
   selectKnowsysBacklinksError,
@@ -31,6 +32,9 @@ import {
 
 const client = createRigpaClient({ baseUrl: "" });
 
+// Light-mode fallbacks; the live values come from the theme tokens
+// (--graph-link / --graph-link-broken) via readThemeColor so both graphs
+// stay legible on the dark canvas.
 const BROKEN_COLOR = "#b00020";
 const LINK_COLOR = "#2d6a4f";
 
@@ -39,6 +43,14 @@ type GraphSource = "backlinks" | "property";
 export default function BacklinkGraph() {
   const [noteIdInput, setNoteIdInput] = useState("");
   const [source, setSource] = useState<GraphSource>("backlinks");
+
+  // Subscribe to the theme so the canvas re-renders (and re-reads its
+  // JS-driven colors) whenever the user flips light/dark.
+  useThemeStore(selectTheme);
+  const graphBg = readThemeColor("--graph-bg", "#ffffff");
+  const graphNode = readThemeColor("--graph-node", "#333333");
+  const linkColor = readThemeColor("--graph-link", LINK_COLOR);
+  const brokenColor = readThemeColor("--graph-link-broken", BROKEN_COLOR);
 
   const selectedNoteId = useKnowsysStore(selectKnowsysSelectedNoteId);
   const status = useKnowsysStore(selectKnowsysBacklinksStatus);
@@ -258,10 +270,12 @@ export default function BacklinkGraph() {
                 graphData={backlinkGraphData}
                 width={600}
                 height={400}
+                backgroundColor={graphBg}
+                nodeColor={() => graphNode}
                 linkColor={(link) =>
                   (link as { broken?: boolean }).broken
-                    ? BROKEN_COLOR
-                    : LINK_COLOR
+                    ? brokenColor
+                    : linkColor
                 }
                 linkLabel={(link) => (link as { label?: string }).label ?? ""}
               />
@@ -303,7 +317,9 @@ export default function BacklinkGraph() {
                 graphData={propertyGraphData}
                 width={600}
                 height={400}
-                linkColor={() => LINK_COLOR}
+                backgroundColor={graphBg}
+                nodeColor={() => graphNode}
+                linkColor={() => linkColor}
                 linkLabel={(link) => (link as { label?: string }).label ?? ""}
               />
             </div>
