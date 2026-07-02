@@ -22,9 +22,16 @@ import yaml
 from rigpa_magi.orchestrator import ChatMessage, ModelCouncil
 from rigpa_magi.schemas import MagiCouncillor
 from rigpa_magi.settings import MagiSettings
+from rigpa_magi.subscribers import (
+    MEDITATION_STATE_CHANGED_TOPIC,
+    subscribe_meditation_state_changed,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from fastapi import FastAPI
+    from rigpa.protocols.meditation import MeditationState
 
 log = structlog.get_logger(__name__)
 
@@ -55,6 +62,13 @@ class MagiPlugin:
         self._started: bool = False
         self._roster: list[MagiCouncillor] = []
         self._settings: MagiSettings = MagiSettings()
+        #: Latest meditation state observed off the bus (Slice 5.6). Held on
+        #: the plugin — not the per-request orchestrator — so it survives
+        #: across councils built by :meth:`_make_council`.
+        self._meditation_state: MeditationState | None = None
+        #: Handler ref returned by the subscriber, kept for symmetric
+        #: unsubscribe in :meth:`shutdown`.
+        self._meditation_handler: Callable[[str, Any], Awaitable[None]] | None = None
 
     # ------------------------------------------------------------------
     # Roster accessors
@@ -69,6 +83,19 @@ class MagiPlugin:
     def roster(self: MagiPlugin) -> list[MagiCouncillor]:
         """The full parsed roster, including ``enabled=False`` councillors."""
         return list(self._roster)
+
+    # ------------------------------------------------------------------
+    # Meditation state (Slice 5.6)
+    # ------------------------------------------------------------------
+
+    @property
+    def meditation_state(self: MagiPlugin) -> MeditationState | None:
+        """The latest :class:`MeditationState` observed off the bus, if any."""
+        return self._meditation_state
+
+    def _set_meditation_state(self: MagiPlugin, state: MeditationState) -> None:
+        """Store the latest meditation state for future council context."""
+        self._meditation_state = state
 
     # ------------------------------------------------------------------
     # Seed loader
@@ -134,6 +161,10 @@ class MagiPlugin:
         self._roster = self._seed_roster(settings)
         self._register_event_schemas()
         self._mount_router(app)
+        # Slice 5.6: subscribe to meditation.state.changed so the council can
+        # read the latest MeditationState from the plugin instance. Store the
+        # handler ref so shutdown can unsubscribe the exact same closure.
+        self._meditation_handler = subscribe_meditation_state_changed(self._set_meditation_state)
         self._started = True
         log.info(
             "plugin_startup",
@@ -209,7 +240,22 @@ class MagiPlugin:
         await get_event_bus().publish(topic, payload)
 
     async def shutdown(self: MagiPlugin) -> None:
-        """Release resources acquired in :py:meth:`startup`."""
+        """Release resources acquired in :py:meth:`startup`.
+
+        Unsubscribes the Slice-5.6 meditation handler (idempotent —
+        double-shutdown safe) so a restart does not double-wire the bus.
+        """
+        if self._meditation_handler is not None:
+            try:
+                from rigpa.core.events import get_event_bus
+
+                get_event_bus().unsubscribe(
+                    MEDITATION_STATE_CHANGED_TOPIC, self._meditation_handler
+                )
+            except Exception as exc:  # noqa: BLE001 — shutdown must not raise
+                log.debug("magi_unsubscribe_meditation_failed", error=str(exc))
+            finally:
+                self._meditation_handler = None
         self._started = False
         self._roster = []
         log.info("plugin_shutdown", plugin=self.name)
