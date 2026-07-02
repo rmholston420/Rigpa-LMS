@@ -46,7 +46,8 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from rigpa_gnosis.models.research import ResearchStage, ResearchThread
+from rigpa_gnosis.models.research import ResearchStage
+from rigpa_gnosis.pipeline.nodes._persistence import get_or_create_thread
 from rigpa_gnosis.pipeline.nodes.plan import ResearchPlanNode
 from rigpa_gnosis.pipeline.schemas import SearchResult, SubTask
 from rigpa_gnosis.services.events import publish_stage_complete
@@ -370,17 +371,15 @@ class ResearchSearchNode:
         session = self._session
         assert session is not None  # noqa: S101 — type narrowing; guaranteed non-None at the call site
 
-        # Ensure the thread row exists (idempotent on retry).
-        existing_thread = await session.get(ResearchThread, thread_id)
-        if existing_thread is None:
-            session.add(
-                ResearchThread(
-                    thread_id=thread_id,
-                    raw_query=raw_query,
-                    created_at=datetime.now(UTC),
-                    updated_at=datetime.now(UTC),
-                )
-            )
+        # Ensure the thread row exists exactly once (idempotent on retry —
+        # flushes so DELIVER/other stages sharing this autoflush=False session
+        # find the row instead of adding a duplicate).
+        await get_or_create_thread(
+            session,
+            thread_id=thread_id,
+            raw_query=raw_query,
+            now=datetime.now(UTC),
+        )
 
         payload = {
             "results": [r.model_dump(mode="json") for r in results],

@@ -265,6 +265,14 @@ class _FakePipelineEmbedding:
     """Deterministic 8-dim embedding — mirrors ``FakeEmbedding`` in
     ``tests/stages/test_synthesize.py``.
 
+    Mirrors the real ``EmbeddingService`` *batch* contract (and the
+    ``LiveEmbeddingService`` str-coercion): takes a ``list[str]`` and
+    returns one dense vector per input (``list[list[float]]``). A bare
+    ``str`` is coerced to a one-element list, matching
+    ``LiveEmbeddingService.embed``. This batch shape is what surfaces
+    the DELIVER ``claim_embedding.0 … input_type=list`` regression a
+    flat-returning stub would hide.
+
     The pipeline does not constrain the embedding dimension (Qdrant
     upsert derives it from the first claim), so 8 dims is enough to
     exercise the cosine-gate arithmetic while keeping the vectors
@@ -272,22 +280,24 @@ class _FakePipelineEmbedding:
     """
 
     def __init__(self) -> None:
-        self.calls: list[str] = []
+        self.calls: list[list[str]] = []
 
     async def embed(
         self,
-        text: str,
+        texts: list[str] | str,
         *,
         model: str = "BAAI/bge-base-en-v1.5",
         workload_hint: str = "batch",
-    ) -> list[float]:
+    ) -> list[list[float]]:
         del model, workload_hint
-        self.calls.append(text)
+        if isinstance(texts, str):
+            texts = [texts]
+        self.calls.append(list(texts))
         # Same deterministic hash-derived vector as
         # tests/stages/test_synthesize.py::FakeEmbedding.
         return [
-            float((sum(text.encode("utf-8")) + i) % 100) / 100.0
-            for i in range(8)
+            [float((sum(t.encode("utf-8")) + i) % 100) / 100.0 for i in range(8)]
+            for t in texts
         ]
 
 

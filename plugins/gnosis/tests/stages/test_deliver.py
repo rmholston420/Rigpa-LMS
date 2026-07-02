@@ -400,6 +400,142 @@ class _RecordingSession:
         self.flushes += 1
 
 
+class _UniqueViolation(Exception):
+    """Stand-in for asyncpg UniqueViolationError on research_threads_pkey."""
+
+
+class _FlushableSession:
+    """AsyncSession stand-in modelling ``autoflush=False`` + a PK constraint.
+
+    Faithfully reproduces the two behaviours that caused the live
+    duplicate-key failure so the regression is actually exercised without a
+    real Postgres:
+
+    * ``get`` returns only *flushed* (persistent) rows keyed by primary key;
+      a pending (added-but-unflushed) ``ResearchThread`` is invisible, exactly
+      as under ``autoflush=False``. So without an explicit flush after the
+      insert, each stage's ``get`` misses the pending thread and adds another.
+    * ``flush`` promotes pending rows to persistent and raises
+      :class:`_UniqueViolation` if two *distinct* ``ResearchThread`` objects
+      share a primary key (models ``research_threads_pkey``).
+    """
+
+    def __init__(self, *, existing_threads: tuple[ResearchThread, ...] = ()) -> None:
+        self.threads: dict[str, ResearchThread] = {
+            t.thread_id: t for t in existing_threads
+        }
+        self._pending: list[Any] = []
+        self.flushes = 0
+
+    async def get(self, model: Any, ident: Any) -> Any:
+        if model is ResearchThread:
+            return self.threads.get(ident)
+        return None
+
+    async def execute(self, statement: Any) -> _RecordingResult:
+        return _RecordingResult()
+
+    def add(self, instance: Any) -> None:
+        self._pending.append(instance)
+
+    async def flush(self) -> None:
+        self.flushes += 1
+        for obj in self._pending:
+            if isinstance(obj, ResearchThread):
+                existing = self.threads.get(obj.thread_id)
+                if existing is not None and existing is not obj:
+                    raise _UniqueViolation(
+                        "duplicate key value violates unique constraint "
+                        f'"research_threads_pkey": {obj.thread_id}'
+                    )
+                self.threads[obj.thread_id] = obj
+        self._pending = [o for o in self._pending if not isinstance(o, ResearchThread)]
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_thread_is_single_shot() -> None:
+    """Repeated get-or-create for one thread_id inserts exactly one row.
+
+    Regression guard for the live ``research_threads_pkey`` collision: the
+    helper must return the same persistent instance on every call and never
+    add a second ``ResearchThread`` for the same id.
+    """
+    from rigpa_gnosis.pipeline.nodes._persistence import get_or_create_thread
+
+    session = _FlushableSession()
+    now = datetime.now(UTC)
+
+    first = await get_or_create_thread(
+        session, thread_id="t-idem", raw_query="q", now=now  # type: ignore[arg-type]
+    )
+    second = await get_or_create_thread(
+        session, thread_id="t-idem", raw_query="q", now=now  # type: ignore[arg-type]
+    )
+    third = await get_or_create_thread(
+        session, thread_id="t-idem", raw_query="q", now=now  # type: ignore[arg-type]
+    )
+
+    assert first is second is third
+    assert list(session.threads) == ["t-idem"]
+
+
+@pytest.mark.asyncio
+async def test_thread_persist_idempotent_across_stages() -> None:
+    """SCOPE then DELIVER share one ``autoflush=False`` session → one thread.
+
+    Reproduces the live failure: SCOPE persists the thread first, then DELIVER
+    persists after CRITIQUE. Because the session never autoflushes, the fix
+    must flush the thread on insert so DELIVER's ``get`` finds it instead of
+    inserting a duplicate. Asserts DELIVER does NOT raise and exactly one
+    ``research_threads`` row exists.
+    """
+    from rigpa_gnosis.pipeline.nodes.scope import ResearchScopeNode
+
+    thread_id = "thread-idem-xstage-0001"
+    session = _FlushableSession()
+
+    scope_node = ResearchScopeNode(session=session, publish_event=False)  # type: ignore[arg-type]
+    await scope_node._persist_stage(
+        session=session,  # type: ignore[arg-type]
+        thread_id=thread_id,
+        scope=_mk_scope(),
+    )
+    assert list(session.threads) == [thread_id]
+
+    state = _mk_state(thread_id=thread_id)
+    deliver_node = ResearchDeliverNode(session=session, publish_event=False)  # type: ignore[arg-type]
+    # Must NOT raise _UniqueViolation — DELIVER finds the existing thread.
+    await deliver_node(state)
+
+    assert list(session.threads) == [thread_id]
+
+
+@pytest.mark.asyncio
+async def test_deliver_persist_idempotent_when_thread_exists() -> None:
+    """DELIVER against a session where the thread row already exists.
+
+    Bumps ``updated_at`` on the existing row and adds no second thread.
+    """
+    thread_id = "thread-preexisting-0001"
+    created = datetime(2026, 1, 1, tzinfo=UTC)
+    existing = ResearchThread(
+        thread_id=thread_id,
+        raw_query="prior query",
+        created_at=created,
+        updated_at=created,
+    )
+    session = _FlushableSession(existing_threads=(existing,))
+
+    state = _mk_state(thread_id=thread_id)
+    node = ResearchDeliverNode(session=session, publish_event=False)  # type: ignore[arg-type]
+    await node(state)
+    await node(state)  # run twice — still idempotent
+
+    assert list(session.threads) == [thread_id]
+    assert session.threads[thread_id] is existing
+    assert existing.updated_at > created
+
+
 @pytest.mark.asyncio
 async def test_deliver_persists_row_to_research_stages() -> None:
     """Given a session, DELIVER upserts (thread_id, 'DELIVER') into
@@ -442,8 +578,10 @@ async def test_deliver_persists_row_to_research_stages() -> None:
     for claim in parsed["claims"]:
         assert claim["provenance"]["source_url"] is not None
 
-    # Node called flush() to make the writes visible.
-    assert session.flushes == 1
+    # Node flushed twice: once inside get_or_create_thread (so the thread
+    # row is persistent/visible to later stages under autoflush=False) and
+    # once at the end of _persist_stage to make the stage write visible.
+    assert session.flushes == 2
 
 
 @pytest.mark.asyncio

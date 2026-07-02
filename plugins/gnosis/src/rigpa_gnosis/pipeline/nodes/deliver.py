@@ -59,7 +59,8 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from rigpa_gnosis.models.research import ResearchStage, ResearchThread
+from rigpa_gnosis.models.research import ResearchStage
+from rigpa_gnosis.pipeline.nodes._persistence import get_or_create_thread
 from rigpa_gnosis.pipeline.prompts.report_writer import build_report
 from rigpa_gnosis.services.events import (
     publish_embedding_ready,
@@ -311,21 +312,17 @@ class ResearchDeliverNode:
 
         now = datetime.now(UTC)
 
-        # Ensure the thread row exists (idempotent — DELIVER is normally
-        # invoked after SCOPE already inserted the row, but tests may
-        # skip earlier stages).
-        thread_row = await session.get(ResearchThread, thread_id)
-        if thread_row is None:
-            session.add(
-                ResearchThread(
-                    thread_id=thread_id,
-                    raw_query=report.scope.refined_query,
-                    created_at=now,
-                    updated_at=now,
-                )
-            )
-        else:
-            thread_row.updated_at = now
+        # Ensure the thread row exists exactly once (idempotent — DELIVER is
+        # normally invoked after SCOPE/SEARCH already inserted the row, but the
+        # shared autoflush=False session means we must go through the shared
+        # get-or-create helper so a pending earlier insert is visible here).
+        thread_row = await get_or_create_thread(
+            session,
+            thread_id=thread_id,
+            raw_query=report.scope.refined_query,
+            now=now,
+        )
+        thread_row.updated_at = now
 
         # Serialise the report to JSON via pydantic v2's model_dump_json
         # (handles datetime + nested ProvenanceRecord correctly).

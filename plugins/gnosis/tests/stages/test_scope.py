@@ -467,6 +467,7 @@ class _RecordingSession:
         self.gets: list[tuple[Any, Any]] = []
         self.added: list[Any] = []
         self.executions: list[Any] = []
+        self.flushes: int = 0
 
     async def get(self, model: Any, ident: Any) -> Any:
         self.gets.append((model, ident))
@@ -478,6 +479,9 @@ class _RecordingSession:
 
     def add(self, instance: Any) -> None:
         self.added.append(instance)
+
+    async def flush(self) -> None:
+        self.flushes += 1
 
 
 class TestScopePersistence:

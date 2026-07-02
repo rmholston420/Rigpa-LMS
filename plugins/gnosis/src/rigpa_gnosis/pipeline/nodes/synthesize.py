@@ -100,14 +100,18 @@ class EmbeddingLike(Protocol):
 
     We accept the full :class:`~rigpa_knowsys.services.embedding\\
 .protocol.EmbeddingService` from Knowsys as well, but only require the
-    dense ``embed(text, *, model, workload_hint)`` method. Kept as a
-    Protocol here so tests can pass any awaitable-returning callable
-    without pulling in the frozen-seam import.
+    dense ``embed(texts, *, model, workload_hint)`` method. The frozen
+    ``EmbeddingService`` Protocol takes a ``list[str]`` and returns one
+    dense vector per input (``list[list[float]]``) — this local Protocol
+    mirrors that batch shape so ``_embed_claim`` unwraps the per-claim
+    vector correctly. Kept as a Protocol here so tests can pass any
+    awaitable-returning callable without pulling in the frozen-seam
+    import.
     """
 
     async def embed(
-        self, text: str, *, model: str = ..., workload_hint: str = ...
-    ) -> list[float]:
+        self, texts: list[str], *, model: str = ..., workload_hint: str = ...
+    ) -> list[list[float]]:
         ...  # pragma: no cover — Protocol declaration
 
 
@@ -378,25 +382,34 @@ class ResearchSynthesizeNode:
         )
 
     async def _embed_claim(self, text: str) -> list[float]:
-        """Return a per-claim embedding vector.
+        """Return a per-claim embedding vector (flat ``list[float]``).
 
         Uses the injected embedding service when present. Falls back to
         a length-1 zero vector when the service is missing so the
         Slice-4.5 acceptance assertion ``len(claim.claim_embedding) > 0``
         holds even in offline tests. The VALIDATE stage (Slice 4.6)
         will require the real embedding path.
+
+        ``EmbeddingService.embed`` is a *batch* API: it takes a
+        ``list[str]`` and returns one dense vector per input
+        (``list[list[float]]``). We embed a single claim here, so pass a
+        one-element list and unwrap the sole vector — assigning the raw
+        batch to ``Claim.claim_embedding`` (a flat ``list[float]``) is
+        what triggered the ``claim_embedding.0 … input_type=list``
+        pydantic error at DELIVER.
         """
         if self._embedding_service is None:
             return [0.0]
         try:
-            return await self._embedding_service.embed(
-                text,
+            vectors = await self._embedding_service.embed(
+                [text],
                 model=self._embedding_model_id,
                 workload_hint="batch",
             )
         except Exception as exc:  # noqa: BLE001
             _stdlog.warning("gnosis_synthesize_embed_failed: %s", exc)
             return [0.0]
+        return vectors[0] if vectors else [0.0]
 
 
 async def run_synthesize(

@@ -1,23 +1,28 @@
 """
-rigpa.domains.gnosis.pipeline — multi-stage deep research pipeline.
+rigpa.domains.gnosis.pipeline — live entrypoint for the Gnosis research graph.
 
-Stages:
-  1. Decompose  — LLM breaks question into sub-questions
-  2. Search     — SearXNG web search per sub-question
-  3. Synthesize — LLM synthesizes results
-  4. Verify     — cross-check claims against memory graph
-  5. Store      — save verified result to memory domain
+Slice 2B: the live, JWT-gated ``POST /api/v1/gnosis/research`` endpoint now
+runs the plugin's real 6-stage LangGraph
+(``rigpa_gnosis.pipeline.graph``): SCOPE → SEARCH → SYNTHESIZE → VALIDATE →
+CRITIQUE → DELIVER. The knowsys SEARCH arm authenticates with the CALLER'S
+bearer token (captured in the router, threaded here as
+``knowsys_auth_token``), and DELIVER is wired to its collaborators (DB
+session + knowsys write-back + Qdrant claim-embedding upsert) via
+``build_pipeline_dependencies``.
+
+The ``rigpa_gnosis`` plugin is not importable from the backend package by
+default (it lives under ``plugins/gnosis`` and is only on the path in the
+live app / plugin test env). Every plugin touchpoint is therefore a thin,
+lazily-importing module-level wrapper — this keeps this module import-clean
+in the backend test env AND gives tests a single stable seam to patch.
 """
 from __future__ import annotations
 
-import asyncio
-import json
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Optional
 
-import httpx
 import structlog
 
-from rigpa.core.config import settings
+from rigpa.core.database import get_session_factory
 from rigpa.domains.gnosis.schemas import ResearchJob, ResearchStatus
 
 log = structlog.get_logger(__name__)
@@ -29,72 +34,97 @@ def get_job(job_id: str) -> Optional[ResearchJob]:
     return _jobs.get(job_id)
 
 
-def _extract_json_array(raw: str) -> list[str]:
-    """Extract a JSON array of strings from *raw* (a plain ``str``)."""
-    try:
-        start = raw.index("[")
-        end = raw.rindex("]") + 1
-        result = json.loads(raw[start:end])
-        if isinstance(result, list):
-            return [str(item) for item in result]
-    except (ValueError, json.JSONDecodeError):
-        pass
-    return []
+# --- Lazily-imported plugin seams (patchable in tests) ----------------------
 
 
-async def _decompose(question: str) -> List[str]:
-    from rigpa.core.llm import get_llm_client
-    client = get_llm_client()
-    prompt = (
-        f"Break the following research question into 3-5 focused sub-questions.\n"
-        f"Return ONLY a JSON array of strings.\nQuestion: {question}"
-    )
-    llm_output: str = await client.generate_text(prompt=prompt, model=settings.ollama_default_model)
-    sub_qs = _extract_json_array(llm_output)
-    return sub_qs if sub_qs else [question]
+def build_pipeline_dependencies(*args: Any, **kwargs: Any) -> Any:
+    from rigpa_gnosis.pipeline.graph import build_pipeline_dependencies as _fn
+
+    return _fn(*args, **kwargs)
 
 
-async def _search_one(sub_q: str) -> List[Dict[str, Any]]:
-    searxng_url: str = getattr(settings, "searxng_base_url", "http://127.0.0.1:8888")
-    searxng_url = searxng_url.rstrip("/")
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.get(
-                f"{searxng_url}/search",
-                params={"q": sub_q, "format": "json", "num_results": 3},
-            )
-            r.raise_for_status()
-            data: Any = r.json()
-            return data.get("results", [])  # type: ignore[no-any-return]
-    except Exception as exc:
-        log.warning("gnosis_search_failed", sub_q=sub_q, error=str(exc))
-        return []
+def build_graph(*args: Any, **kwargs: Any) -> Any:
+    from rigpa_gnosis.pipeline.graph import build_graph as _fn
+
+    return _fn(*args, **kwargs)
 
 
-async def _synthesize(question: str, search_results: List[Dict[str, Any]]) -> str:
-    from rigpa.core.llm import get_llm_client
-    client = get_llm_client()
-    snippets = "\n".join(
-        f"- {r.get('title', '')}: {r.get('content', r.get('snippet', ''))[:300]}"
-        for r in search_results[:15]
-    )
-    prompt = (
-        f"Given the following research snippets, write a comprehensive synthesis "
-        f"answering: {question}\n\nSnippets:\n{snippets}"
-    )
-    synthesis_text: str = await client.generate_text(prompt=prompt, model=settings.ollama_default_model)
-    return synthesis_text
+def make_checkpointer(*args: Any, **kwargs: Any) -> Any:
+    from rigpa_gnosis.pipeline.graph import make_checkpointer as _fn
+
+    return _fn(*args, **kwargs)
 
 
-async def _verify(synthesis: str, user_id: str) -> List[str]:
-    from rigpa.domains.memory.service import MemoryService
-    svc = MemoryService()
-    memories = await svc.query_memories(user_id=user_id, query=synthesis[:200], limit=5)
-    verified = []
-    for m in memories:
-        if m.get("content", "") in synthesis:
-            verified.append(m["content"])
-    return verified
+def new_initial_state(*args: Any, **kwargs: Any) -> Any:
+    from rigpa_gnosis.pipeline.state import new_initial_state as _fn
+
+    return _fn(*args, **kwargs)
+
+
+def _gnosis_settings() -> Any:
+    from rigpa_gnosis.settings import GnosisSettings
+
+    return GnosisSettings()
+
+
+# --- Result mapping ---------------------------------------------------------
+
+
+def _map_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Map a completed ``GnosisState`` to a JSON-safe ``result_json`` dict.
+
+    Prefers the DELIVER ``final`` :class:`ResearchReport` (title,
+    executive_summary, sections, claims, knowsys_note_id) and also surfaces
+    the SYNTHESIZE prose and the SEARCH ``all_sources`` (including knowsys
+    hits) so the live proof can assert the knowsys arm + write-back flowed
+    through the graph with the caller's token.
+    """
+    final = result.get("final")
+    synthesis = result.get("synthesis")
+    sources = result.get("all_sources") or []
+
+    out: dict[str, Any] = {"degraded": result.get("source_degraded")}
+
+    if synthesis is not None:
+        out["synthesis"] = getattr(synthesis, "synthesis_prose", "")
+
+    if final is not None:
+        out["title"] = final.title
+        out["executive_summary"] = final.executive_summary
+        out["knowsys_note_id"] = final.knowsys_note_id
+        out["sections"] = [
+            {"heading": s.heading, "prose": s.prose} for s in final.sections
+        ]
+        out["claims"] = [
+            {
+                "claim_id": c.claim_id,
+                "text": c.text,
+                "citation_index": c.citation_index,
+            }
+            for c in final.claims
+        ]
+    elif synthesis is not None:
+        out["claims"] = [
+            {
+                "claim_id": c.claim_id,
+                "text": c.text,
+                "citation_index": c.citation_index,
+            }
+            for c in synthesis.claims
+        ]
+
+    out["sources"] = [
+        {
+            "source": s.source,
+            "url": s.url,
+            "title": s.title,
+            "snippet": s.snippet,
+            "relevance_score": s.relevance_score,
+            "credibility_score": s.credibility_score,
+        }
+        for s in sources
+    ]
+    return out
 
 
 async def run_research_pipeline(
@@ -103,34 +133,54 @@ async def run_research_pipeline(
     user_id: str,
     store_to_memory: bool = True,
     on_update: Optional[Callable[[ResearchJob], None]] = None,
+    knowsys_auth_token: str | None = None,
+    embedding_service: Any | None = None,
 ) -> None:
+    """Run the plugin 6-stage research graph for one job.
+
+    ``knowsys_auth_token`` is the caller's raw bearer, captured in the
+    router and threaded into the knowsys SEARCH arm (non-fatal: absent →
+    the arm falls back to env/unauth and returns ``[]``).
+    ``embedding_service`` is the app-startup singleton
+    (``app.state.embedding_service``) reused for SYNTHESIZE + VALIDATE.
+    """
     job = _jobs[job_id]
     try:
         job.status = ResearchStatus.running
 
-        sub_questions = await _decompose(question)
-        job.sub_questions = sub_questions
+        gnosis_settings = _gnosis_settings()
+        session_factory = get_session_factory()
 
-        search_results_nested = await asyncio.gather(*[_search_one(q) for q in sub_questions])
-        all_results = [r for sub in search_results_nested for r in sub]
-
-        synthesis = await _synthesize(question, all_results)
-        job.synthesis = synthesis
-
-        verified = await _verify(synthesis, user_id)
-        job.verified_claims = verified
-
-        if store_to_memory:
-            from rigpa.domains.memory.service import MemoryService
-            svc = MemoryService()
-            await svc.store_memory(
-                user_id=user_id,
-                content=synthesis,
-                metadata={"question": question, "job_id": job_id, "source": "gnosis"},
+        async with session_factory() as session:
+            deps = build_pipeline_dependencies(
+                settings=gnosis_settings,
+                embedding_service=embedding_service,
+                session=session,
+                knowsys_auth_token=knowsys_auth_token,
+                logos=None,
             )
+            graph = build_graph(
+                deps,
+                checkpointer=make_checkpointer(
+                    getattr(gnosis_settings, "checkpoint_db_path", None)
+                ),
+            )
+            state = new_initial_state(question, thread_id=job_id)
+            result = await graph.ainvoke(
+                state, config={"configurable": {"thread_id": job_id}}
+            )
+            await session.commit()
 
+        result_json = _map_result(result)
+        job.result_json = result_json
+        job.synthesis = result_json.get("synthesis") or ""
         job.status = ResearchStatus.completed
-        log.info("gnosis_research_complete", job_id=job_id)
+        log.info(
+            "gnosis_research_complete",
+            job_id=job_id,
+            knowsys_note_id=result_json.get("knowsys_note_id"),
+            degraded=result_json.get("degraded"),
+        )
     except Exception as exc:
         job.status = ResearchStatus.failed
         job.error = str(exc)
