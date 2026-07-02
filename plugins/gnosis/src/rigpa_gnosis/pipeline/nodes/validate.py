@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any, Iterable, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlparse
 
 import structlog
@@ -57,12 +57,16 @@ from rigpa_gnosis.pipeline.schemas import (
     SynthesisOutput,
     ValidationReport,
 )
-from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.services.events import (
     publish_confidence_delta,
     publish_stage_complete,
 )
 from rigpa_gnosis.settings import GnosisSettings
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from rigpa_gnosis.pipeline.state import GnosisState
 
 log = structlog.get_logger(__name__)
 _stdlog = logging.getLogger(__name__)
@@ -152,7 +156,7 @@ def _cosine(a: list[float], b: list[float]) -> float:
     dot = 0.0
     na = 0.0
     nb = 0.0
-    for x, y in zip(a, b):
+    for x, y in zip(a, b, strict=False):
         dot += x * y
         na += x * x
         nb += y * y
@@ -162,7 +166,7 @@ def _cosine(a: list[float], b: list[float]) -> float:
 
 
 def _is_zero_norm(vec: Iterable[float]) -> bool:
-    """True iff every component is exactly zero.
+    """Return ``True`` iff every component is exactly zero.
 
     Uses exact-zero rather than an epsilon because the Slice 4.5
     zero-vector fallback is deterministic (``[0.0]``), not the result

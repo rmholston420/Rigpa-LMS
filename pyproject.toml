@@ -93,6 +93,17 @@ ignore = ["E501", "D100", "D101", "D102", "D103", "D104", "D105", "D107", "ANN40
 "plugins/magi/src/rigpa_magi/models/*"    = ["TC003"]
 "plugins/magi/src/rigpa_magi/services/*"  = ["TC001", "TC002", "TC003"]
 "plugins/magi/src/rigpa_magi/router.py"   = ["TC001", "TC002", "TC003"]
+# Gnosis runtime-annotation surfaces (Slice 4.x): same SQLAlchemy 2.0 / Pydantic /
+# LangGraph / pydantic-settings constraint as Knowsys/Magi. These modules are
+# introspected at runtime — Pydantic (`schemas.py`) resolves annotations on model
+# build, SQLAlchemy (`models/*`) needs `Mapped[...]` importable, LangGraph
+# (`state.py`) calls `get_type_hints` on the `TypedDict` state schema, and
+# `BaseSettings` (`settings.py`) resolves field types — so these imports must stay
+# outside a TYPE_CHECKING block.
+"plugins/gnosis/src/rigpa_gnosis/models/*"            = ["TC003"]
+"plugins/gnosis/src/rigpa_gnosis/pipeline/schemas.py" = ["TC001", "TC002", "TC003"]
+"plugins/gnosis/src/rigpa_gnosis/pipeline/state.py"   = ["TC001", "TC002", "TC003"]
+"plugins/gnosis/src/rigpa_gnosis/settings.py"         = ["TC001", "TC002", "TC003"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "pep257"

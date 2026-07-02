@@ -7,11 +7,13 @@ and optionally triggers band-power / fatigue recomputation.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-from typing import Optional
+from typing import TYPE_CHECKING
 
-from rigpa_neurolink.hardware.base import HardwareAdapter
-from rigpa_neurolink.hub import EEGHub
+if TYPE_CHECKING:
+    from rigpa_neurolink.hardware.base import HardwareAdapter
+    from rigpa_neurolink.hub import EEGHub
 
 log = logging.getLogger(__name__)
 
@@ -43,13 +45,13 @@ class EEGPump:
         hub: EEGHub,
         *,
         poll_hz: float = _DEFAULT_POLL_HZ,
-        address: Optional[str] = None,
+        address: str | None = None,
     ) -> None:
         self._adapter = adapter
         self._hub = hub
         self._poll_hz = poll_hz
         self._address = address
-        self._task: Optional[asyncio.Task] = None  # type: ignore[type-arg]
+        self._task: asyncio.Task | None = None  # type: ignore[type-arg]
         self._running: bool = False
 
     # ------------------------------------------------------------------
@@ -77,15 +79,11 @@ class EEGPump:
 
         if self._task and not self._task.done():
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._task
-            except asyncio.CancelledError:
-                pass
 
-        try:
+        with contextlib.suppress(Exception):
             await self._adapter.disconnect()
-        except Exception:  # noqa: BLE001
-            pass
 
         log.info("EEGPump stopped.")
 

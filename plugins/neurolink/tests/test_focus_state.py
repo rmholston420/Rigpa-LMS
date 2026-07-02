@@ -5,14 +5,11 @@ _BLOCKING_FOCUS_STATES so the goal executor can gate on it.
 """
 from __future__ import annotations
 
-import pytest
-
 from rigpa_neurolink.focus_state import (
+    _BLOCKING_FOCUS_STATES,
     FocusState,
     classify_focus,
-    _BLOCKING_FOCUS_STATES,
 )
-
 
 # ---------------------------------------------------------------------------
 # classify_focus boundary values

@@ -14,10 +14,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Optional
+from typing import TYPE_CHECKING
 
-from rigpa_neurolink.hardware.base import EEGSample
-from rigpa_neurolink.hub import EEGHub
+if TYPE_CHECKING:
+    from rigpa_neurolink.hardware.base import EEGSample
+    from rigpa_neurolink.hub import EEGHub
 
 log = logging.getLogger(__name__)
 
@@ -51,9 +52,9 @@ class CalibrationSession:
     ) -> None:
         self._hub = hub
         self._duration_s = duration_s
-        self._baseline_alpha: Optional[float] = None
-        self._started_at: Optional[float] = None
-        self._finished_at: Optional[float] = None
+        self._baseline_alpha: float | None = None
+        self._started_at: float | None = None
+        self._finished_at: float | None = None
         self._n_samples: int = 0
 
     # ------------------------------------------------------------------
@@ -126,7 +127,7 @@ class CalibrationSession:
     # ------------------------------------------------------------------
 
     @property
-    def baseline_alpha(self) -> Optional[float]:
+    def baseline_alpha(self) -> float | None:
         """The computed baseline alpha power, or ``None`` before ``run()``."""
         return self._baseline_alpha
 
@@ -136,7 +137,7 @@ class CalibrationSession:
         return self._n_samples
 
     @property
-    def duration_actual_s(self) -> Optional[float]:
+    def duration_actual_s(self) -> float | None:
         """Actual elapsed time of the calibration run in seconds."""
         if self._started_at is None or self._finished_at is None:
             return None

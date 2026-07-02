@@ -6,7 +6,6 @@ Spec §15.3 mandates: tests use MockAdapter only — never real hardware.
 from __future__ import annotations
 
 import pytest
-
 from rigpa_neurolink.hardware.base import DeviceModel
 from rigpa_neurolink.hardware.mock import MockAdapter
 

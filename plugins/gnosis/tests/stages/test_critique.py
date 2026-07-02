@@ -25,17 +25,14 @@ from __future__ import annotations
 
 import json
 import logging
-import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-
 from rigpa.core.events import get_event_bus
 from rigpa.core.llm import LLMMessage, LLMResponse, WorkloadHint, set_gateway
 from rigpa.protocols.axioms.research import EPISTEMIC_HUMILITY
 from rigpa.protocols.provenance import ProvenanceRecord
-
 from rigpa_gnosis.pipeline.nodes.critique import (
     FAILURE_MODE_CRITIQUE_ESCALATION,
     CritiqueNodeError,
@@ -56,7 +53,6 @@ from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.services.events import CONFIDENCE_DELTA_TOPIC, STAGE_COMPLETE_TOPIC
 from rigpa_gnosis.services.logos_query import UnknownAxiomError
 
-
 # ---------------------------------------------------------------------------
 # Fixtures / doubles
 # ---------------------------------------------------------------------------
@@ -75,7 +71,7 @@ DEFAULT_SCOPE = ResearchScope(
 def _mk_provenance(url: str) -> ProvenanceRecord:
     return ProvenanceRecord(
         source_url=url,
-        retrieval_timestamp=datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc),
+        retrieval_timestamp=datetime(2026, 7, 1, 12, 0, tzinfo=UTC),
         embedding_model_id="BAAI/bge-base-en-v1.5",
         confidence=0.9,
         trust_tier=3,
@@ -203,7 +199,7 @@ def _mk_state(
             snippet=f"Snippet {i}",
             relevance_score=0.8,
             credibility_score=0.5,
-            retrieved_at=datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc).isoformat(),
+            retrieved_at=datetime(2026, 7, 1, 12, 0, tzinfo=UTC).isoformat(),
         )
         for i in range(1, n_claims + 1)
     ]

@@ -8,21 +8,22 @@ router read from it.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from rigpa_neurolink.hardware.base import EEGSample
+if TYPE_CHECKING:
+    from rigpa_neurolink.hardware.base import EEGSample
 
 
 @dataclass
 class EEGHubState:
     """Mutable state bag held by :class:`EEGHub`."""
 
-    latest_sample: Optional[EEGSample] = None
+    latest_sample: EEGSample | None = None
     focus_score: float = 0.0
     fatigue_score: float = 0.0
     is_hardware_connected: bool = False
-    baseline_alpha_power: Optional[float] = None  # set by CalibrationSession
+    baseline_alpha_power: float | None = None  # set by CalibrationSession
 
 
 class EEGHub:
@@ -67,7 +68,7 @@ class EEGHub:
     # Read API
     # ------------------------------------------------------------------
 
-    def get_latest(self) -> Optional[EEGSample]:
+    def get_latest(self) -> EEGSample | None:
         """Return the most recent :class:`~rigpa_neurolink.hardware.base.EEGSample`."""
         return self._state.latest_sample
 
@@ -80,7 +81,7 @@ class EEGHub:
         """Return ``True`` if hardware is currently connected."""
         return self._state.is_hardware_connected
 
-    def get_baseline_alpha(self) -> Optional[float]:
+    def get_baseline_alpha(self) -> float | None:
         """Return the per-subject baseline alpha power, or ``None`` before calibration."""
         return self._state.baseline_alpha_power
 

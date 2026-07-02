@@ -191,8 +191,8 @@ class LiveEmbeddingService:
             )
             # Local import — colbert-ai lives under the ``live`` extra
             # and transitively pulls in torch (also in the extra).
-            from colbert.modeling.checkpoint import Checkpoint
             from colbert.infra import ColBERTConfig
+            from colbert.modeling.checkpoint import Checkpoint
 
             config = ColBERTConfig(doc_maxlen=180, query_maxlen=32)
             self._colbert_model = Checkpoint(concrete, colbert_config=config)

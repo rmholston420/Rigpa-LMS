@@ -16,7 +16,7 @@ of the Gnosis research pipeline, starting with SCOPE).
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 from rigpa.core.events import get_event_bus
@@ -106,7 +106,7 @@ async def publish_stage_complete(
         scope_hash=scope_hash,
         stage=stage,
         status=status,
-        emitted_at=datetime.now(timezone.utc),
+        emitted_at=datetime.now(UTC),
         result_count=result_count,
     )
     bus = get_event_bus()
@@ -154,7 +154,7 @@ async def publish_confidence_delta(
         rejection_fraction=rejection_fraction,
         gate_passed=gate_passed,
         failure_mode=failure_mode,
-        emitted_at=datetime.now(timezone.utc),
+        emitted_at=datetime.now(UTC),
     )
     bus = get_event_bus()
     await bus.publish(CONFIDENCE_DELTA_TOPIC, payload.model_dump(mode="json"))
@@ -189,7 +189,7 @@ async def publish_research_started(
         thread_id=thread_id,
         raw_query=raw_query,
         user_id=user_id,
-        emitted_at=datetime.now(timezone.utc),
+        emitted_at=datetime.now(UTC),
     )
     bus = get_event_bus()
     await bus.publish(RESEARCH_STARTED_TOPIC, payload.model_dump(mode="json"))
@@ -225,7 +225,7 @@ async def publish_embedding_ready(
         claim_count=claim_count,
         collection_name=collection_name,
         model_id=model_id,
-        emitted_at=datetime.now(timezone.utc),
+        emitted_at=datetime.now(UTC),
     )
     bus = get_event_bus()
     await bus.publish(EMBEDDING_READY_TOPIC, payload.model_dump(mode="json"))

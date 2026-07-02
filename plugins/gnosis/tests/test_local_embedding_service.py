@@ -51,9 +51,7 @@ from rigpa_knowsys.services.embedding_protocol import (
 from rigpa_knowsys.services.embedding_protocol import (
     EmbeddingService,
 )
-
 from tests.mocks.hash_embedding_service import HashEmbeddingService
-
 
 # ---------------------------------------------------------------------------
 # Protocol conformance

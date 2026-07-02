@@ -17,11 +17,10 @@ fake arms:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-
 from rigpa.core.events import get_event_bus
 from rigpa_gnosis.pipeline.nodes.plan import ResearchPlanNode
 from rigpa_gnosis.pipeline.nodes.search import (
@@ -101,7 +100,7 @@ def _make_result(source: str, url: str, *, rel: float = 0.5, cred: float = 0.5) 
         snippet="stub snippet",
         relevance_score=rel,
         credibility_score=cred,
-        retrieved_at=datetime.now(timezone.utc).isoformat(),
+        retrieved_at=datetime.now(UTC).isoformat(),
     )
 
 

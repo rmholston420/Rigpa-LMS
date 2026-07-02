@@ -35,20 +35,22 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
-from typing import Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 import structlog
 from pydantic import ValidationError
-
 from rigpa.core.llm import LLMMessage, get_gateway
+
 from rigpa_gnosis.pipeline.prompts.planner import (
     PLANNER_SYSTEM_PROMPT,
     PLANNER_USER_TEMPLATE,
 )
 from rigpa_gnosis.pipeline.schemas import PlanOutput, ResearchScope, SubTask
-from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.pipeline.utils.parsing import extract_json_object
+
+if TYPE_CHECKING:
+    from rigpa_gnosis.pipeline.state import GnosisState
 
 log = structlog.get_logger(__name__)
 _stdlog = logging.getLogger(__name__)
@@ -160,7 +162,7 @@ class ResearchPlanNode:
         Uses ``workload_hint="batch"`` (ADR-016) — planning is not
         latency-sensitive relative to the SEARCH fan-out that follows.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         user = PLANNER_USER_TEMPLATE.format(
             current_date=now.strftime("%Y-%m-%d"),
             current_year=now.year,

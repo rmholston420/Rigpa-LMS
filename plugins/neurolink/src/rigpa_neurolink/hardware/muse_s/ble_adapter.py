@@ -8,10 +8,10 @@ always non-blocking from the caller's perspective.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import subprocess
 import time
-from typing import Optional
 
 from rigpa_neurolink.hardware.base import (
     ConnectionMethod,
@@ -37,12 +37,12 @@ class MuseSBleAdapter(HardwareAdapter):
         the nearest Muse headset.
     """
 
-    def __init__(self, address: Optional[str] = None) -> None:
+    def __init__(self, address: str | None = None) -> None:
         self._address = address
-        self._proc: Optional[subprocess.Popen] = None  # type: ignore[type-arg]
+        self._proc: subprocess.Popen | None = None  # type: ignore[type-arg]
         self._inlet = None  # pylsl.StreamInlet — late import
-        self._pump_task: Optional[asyncio.Task] = None  # type: ignore[type-arg]
-        self._latest_sample: Optional[EEGSample] = None
+        self._pump_task: asyncio.Task | None = None  # type: ignore[type-arg]
+        self._latest_sample: EEGSample | None = None
         self._connected: bool = False
 
     # ------------------------------------------------------------------
@@ -61,7 +61,7 @@ class MuseSBleAdapter(HardwareAdapter):
     # Lifecycle
     # ------------------------------------------------------------------
 
-    async def connect(self, address: Optional[str] = None) -> None:
+    async def connect(self, address: str | None = None) -> None:
         """Start muselsl subprocess and wait for its LSL outlet."""
         import pylsl  # lazy import — not available in test environments
 
@@ -106,16 +106,12 @@ class MuseSBleAdapter(HardwareAdapter):
 
         if self._pump_task and not self._pump_task.done():
             self._pump_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._pump_task
-            except asyncio.CancelledError:
-                pass
 
         if self._inlet is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._inlet.close_stream()
-            except Exception:
-                pass
             self._inlet = None
 
         if self._proc is not None and self._proc.poll() is None:

@@ -10,9 +10,7 @@ estimate while remaining responsive to rapid changes in alertness state.
 """
 from __future__ import annotations
 
-import math
 from collections import deque
-from typing import Deque, Sequence
 
 _WINDOW_SIZE: int = 30  # samples at 4 Hz ≈ 7.5 s
 
@@ -40,7 +38,7 @@ class FatigueDetector:
         window_size: int = _WINDOW_SIZE,
         ratio_saturation: float = _RATIO_SATURATION,
     ) -> None:
-        self._window: Deque[float] = deque(maxlen=window_size)
+        self._window: deque[float] = deque(maxlen=window_size)
         self._ratio_saturation = ratio_saturation
 
     def update(self, theta_power: float, alpha_power: float) -> float:

@@ -28,14 +28,14 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from rigpa_gnosis.services import get_embedding_service
-from rigpa_gnosis.services.local_embedding import LocalEmbeddingService
 from rigpa_gnosis.settings import GnosisSettings
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
-
     from rigpa.core.events.schema_registry import SchemaRegistry
+
     from rigpa_gnosis.services.live_embedding import LiveEmbeddingService
+    from rigpa_gnosis.services.local_embedding import LocalEmbeddingService
 
 log = structlog.get_logger(__name__)
 
@@ -61,13 +61,13 @@ class GnosisPlugin:
 
     def __init__(self: GnosisPlugin) -> None:
         self._started: bool = False
-        self._embedding_service: "LocalEmbeddingService | LiveEmbeddingService | None" = None
+        self._embedding_service: LocalEmbeddingService | LiveEmbeddingService | None = None
         self._settings: GnosisSettings | None = None
         # Slice 4.3 stashes the SchemaRegistry we registered our gnosis
         # v1 event schemas against so ``shutdown`` can be symmetric if
         # the kernel ever adds an unregister API. Today the registry is
         # process-global and Add-only, so this is informational only.
-        self._event_registry: "SchemaRegistry | None" = None
+        self._event_registry: SchemaRegistry | None = None
 
     # ------------------------------------------------------------------
     # Required lifecycle
@@ -154,6 +154,7 @@ class GnosisPlugin:
         """
         try:
             from rigpa.core.events import get_event_bus
+
             from rigpa_gnosis.subscribers.knowsys import (
                 NOTE_CREATED_TOPIC,
                 handle_note_created,
@@ -193,7 +194,7 @@ class GnosisPlugin:
 
     def get_embedding_service(
         self: GnosisPlugin,
-    ) -> "LocalEmbeddingService | LiveEmbeddingService":
+    ) -> LocalEmbeddingService | LiveEmbeddingService:
         """Return the running embedding service.
 
         Returns either a :class:`LocalEmbeddingService` (deterministic

@@ -31,7 +31,7 @@ Design notes:
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from rigpa_gnosis.pipeline.schemas import (
     Claim,
@@ -223,5 +223,5 @@ completed_at`. Defaults to ``datetime.now(timezone.utc)``.
         validation_report=validation,
         scope=scope,
         knowsys_note_id=None,
-        completed_at=completed_at or datetime.now(timezone.utc),
+        completed_at=completed_at or datetime.now(UTC),
     )

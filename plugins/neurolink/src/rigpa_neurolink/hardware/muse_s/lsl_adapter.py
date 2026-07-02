@@ -7,9 +7,9 @@ Assumes muselsl is **already streaming** (started externally, e.g. via
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
-from typing import Optional
 
 from rigpa_neurolink.hardware.base import (
     ConnectionMethod,
@@ -34,8 +34,8 @@ class MuseSLslAdapter(HardwareAdapter):
 
     def __init__(self) -> None:
         self._inlet = None  # pylsl.StreamInlet — late import
-        self._pump_task: Optional[asyncio.Task] = None  # type: ignore[type-arg]
-        self._latest_sample: Optional[EEGSample] = None
+        self._pump_task: asyncio.Task | None = None  # type: ignore[type-arg]
+        self._latest_sample: EEGSample | None = None
         self._connected: bool = False
 
     @property
@@ -46,7 +46,7 @@ class MuseSLslAdapter(HardwareAdapter):
     def connection_method(self) -> ConnectionMethod:
         return ConnectionMethod.LSL
 
-    async def connect(self, address: Optional[str] = None) -> None:  # noqa: ARG002
+    async def connect(self, address: str | None = None) -> None:  # noqa: ARG002
         """Resolve the LSL EEG stream and open an inlet."""
         import pylsl  # lazy import
 
@@ -73,16 +73,12 @@ class MuseSLslAdapter(HardwareAdapter):
 
         if self._pump_task and not self._pump_task.done():
             self._pump_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._pump_task
-            except asyncio.CancelledError:
-                pass
 
         if self._inlet is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._inlet.close_stream()
-            except Exception:
-                pass
             self._inlet = None
 
         log.info("MuseSLslAdapter disconnected.")

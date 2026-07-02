@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
@@ -75,7 +75,7 @@ class CalibrationResponse(BaseModel):
 async def create_session(body: SessionCreate) -> SessionResponse:
     """Open a new EEG recording session."""
     sid = str(uuid.uuid4())
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     record: dict[str, Any] = {
         "id": sid,
         "device_id": body.device_id,
@@ -111,7 +111,7 @@ async def end_session(session_id: str) -> SessionResponse:
     if s["status"] != "open":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Session is not open")
     s["status"] = "closed"
-    s["ended_at"] = datetime.now(timezone.utc)
+    s["ended_at"] = datetime.now(UTC)
     return SessionResponse(**s)
 
 
@@ -126,7 +126,7 @@ async def create_calibration(body: CalibrationCreate) -> CalibrationResponse:
     if body.session_id not in _sessions:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
     cal_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     record: dict[str, Any] = {
         "id": cal_id,
         "session_id": body.session_id,

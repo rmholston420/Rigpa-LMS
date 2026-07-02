@@ -80,7 +80,7 @@ import functools
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Protocol, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
@@ -94,6 +94,8 @@ from rigpa_gnosis.pipeline.nodes.validate import run_validate
 from rigpa_gnosis.pipeline.state import GnosisState
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from langgraph.checkpoint.base import BaseCheckpointSaver
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -183,8 +185,8 @@ class PipelineDependencies:
     """
 
     logos: _LOGOSLike | None = None
-    embedding_service: "LocalEmbeddingService | None" = None
-    session: "AsyncSession | None" = None
+    embedding_service: LocalEmbeddingService | None = None
+    session: AsyncSession | None = None
     open_web_arm: _SearchArmLike | None = None
     knowsys_arm: _SearchArmLike | None = None
     memory_arm: _SearchArmLike | None = None
@@ -202,7 +204,7 @@ class PipelineDependencies:
 
 def make_checkpointer(
     path: Path | str | None = None,
-) -> "BaseCheckpointSaver":
+) -> BaseCheckpointSaver:
     """Return a LangGraph checkpointer for the given persistence mode.
 
     Parameters
@@ -279,7 +281,7 @@ def _bind(
 def build_graph(
     deps: PipelineDependencies,
     *,
-    checkpointer: "BaseCheckpointSaver | None" = None,
+    checkpointer: BaseCheckpointSaver | None = None,
 ) -> Any:
     """Compile the six-stage Gnosis research pipeline.
 

@@ -8,13 +8,11 @@ Neither fixture requires real hardware or an active BLE connection.
 """
 from __future__ import annotations
 
-import pytest
 import pytest_asyncio
-
+from rigpa_neurolink.eeg_pump import EEGPump
 from rigpa_neurolink.hardware.base import DeviceModel
 from rigpa_neurolink.hardware.mock import MockAdapter
 from rigpa_neurolink.hub import EEGHub
-from rigpa_neurolink.eeg_pump import EEGPump
 
 
 @pytest_asyncio.fixture

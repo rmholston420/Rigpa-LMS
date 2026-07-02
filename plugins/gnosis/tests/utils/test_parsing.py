@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 
 import pytest
-
 from rigpa_gnosis.pipeline.utils.parsing import extract_json_object
 
 

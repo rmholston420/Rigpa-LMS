@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from rigpa.domains.governance.models import AuditEntry, ConstitutionRule
 from rigpa.domains.governance.schemas import (
-    AuditEntryResponse,
     AuditLogEntry,
     ConstitutionRuleCreate,
     ConstitutionRuleResponse,

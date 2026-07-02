@@ -9,16 +9,14 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Optional
-
+from enum import StrEnum
 
 # ---------------------------------------------------------------------------
 # Enumerations
 # ---------------------------------------------------------------------------
 
 
-class DeviceModel(str, Enum):
+class DeviceModel(StrEnum):
     """Supported EEG headset models."""
 
     MUSE_S_GEN1 = "muse_s_gen1"
@@ -31,7 +29,7 @@ class DeviceModel(str, Enum):
     """Software mock adapter — generates synthetic EEG data for tests."""
 
 
-class ConnectionMethod(str, Enum):
+class ConnectionMethod(StrEnum):
     """Physical/logical connection method used by the adapter."""
 
     BLE = "ble"
@@ -74,7 +72,7 @@ class EEGSample:
     channels: dict[str, float]
     battery_pct: float
     device_model: DeviceModel
-    fnirs: Optional[dict[str, float]] = field(default=None)
+    fnirs: dict[str, float] | None = field(default=None)
 
     def channel_values(self) -> list[float]:
         """Return channel values as an ordered list (alphabetical key sort)."""
@@ -119,7 +117,7 @@ class HardwareAdapter(ABC):
     # ------------------------------------------------------------------
 
     @abstractmethod
-    async def connect(self, address: Optional[str] = None) -> None:
+    async def connect(self, address: str | None = None) -> None:
         """Establish a connection to the EEG device.
 
         Parameters

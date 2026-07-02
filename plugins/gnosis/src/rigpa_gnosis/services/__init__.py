@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 def get_embedding_service(
     *,
     live_model_enabled: bool = False,
-) -> "LocalEmbeddingService | LiveEmbeddingService":
+) -> LocalEmbeddingService | LiveEmbeddingService:
     """Return an ``EmbeddingService`` implementation.
 
     Parameters

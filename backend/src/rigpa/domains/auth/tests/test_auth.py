@@ -5,7 +5,6 @@ All emails use @example.com.
 from __future__ import annotations
 
 import pytest
-from httpx import AsyncClient
 
 
 @pytest.mark.asyncio

@@ -35,25 +35,26 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import structlog
-
 from rigpa.core.llm import LLMMessage, get_gateway
+
 from rigpa_gnosis.models.research import ResearchStage, ResearchThread
 from rigpa_gnosis.pipeline.prompts.scope import (
     SCOPE_SYSTEM_PROMPT,
     SCOPE_USER_TEMPLATE,
 )
 from rigpa_gnosis.pipeline.schemas import ResearchScope
-from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.pipeline.utils.parsing import extract_json_object
 from rigpa_gnosis.services.events import publish_stage_complete
 from rigpa_gnosis.services.logos_query import LOGOSQueryService
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from rigpa_gnosis.pipeline.state import GnosisState
 
 
 log = structlog.get_logger(__name__)
@@ -181,7 +182,7 @@ class ResearchScopeNode:
         user = SCOPE_USER_TEMPLATE.format(
             raw_query=raw_query,
             constraints=self._constraints,
-            current_date=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            current_date=datetime.now(UTC).strftime("%Y-%m-%d"),
         )
         gateway = get_gateway()
         try:
@@ -235,7 +236,7 @@ class ResearchScopeNode:
         """
         from sqlalchemy import select
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Ensure the thread row exists (idempotent).
         existing_thread = await session.get(ResearchThread, thread_id)

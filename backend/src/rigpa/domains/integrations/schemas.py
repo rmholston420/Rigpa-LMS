@@ -1,7 +1,6 @@
 """domains/integrations/schemas.py — Integration request/response models."""
 from __future__ import annotations
 
-from typing import Any
 
 from pydantic import BaseModel, Field
 

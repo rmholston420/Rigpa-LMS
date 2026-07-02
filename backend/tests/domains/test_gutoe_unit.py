@@ -5,7 +5,7 @@ import pytest
 
 from rigpa.domains.gutoe.axioms import Axiom, AXIOM_REGISTRY, list_axioms, get_axiom
 from rigpa.domains.gutoe.verifiers import VerificationResult, verify_propositions
-from rigpa.domains.gutoe.engine import GutoeContext, GutoeEngine, GutoeResult
+from rigpa.domains.gutoe.engine import GutoeContext, GutoeEngine
 
 
 # ── Axiom weights ─────────────────────────────────────────────────────────────

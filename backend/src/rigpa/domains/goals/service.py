@@ -3,7 +3,6 @@ rigpa.domains.goals.service — Goal CRUD and execution orchestration.
 """
 from __future__ import annotations
 
-import asyncio
 from typing import List, Optional
 
 import structlog

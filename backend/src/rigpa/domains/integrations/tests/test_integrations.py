@@ -5,9 +5,7 @@ import pytest
 
 from rigpa.domains.integrations.schemas import (
     BrowseRequest,
-    SearchRequest,
     SearchResponse,
-    SearchResult,
 )
 from rigpa.domains.integrations import searxng, browser_agent
 

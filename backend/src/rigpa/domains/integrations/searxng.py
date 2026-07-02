@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 from rigpa.core.config import settings
-from rigpa.domains.integrations.schemas import SearchRequest, SearchResponse, SearchResult
+from rigpa.domains.integrations.schemas import SearchResponse, SearchResult
 
 logger = logging.getLogger(__name__)
 

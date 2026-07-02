@@ -40,19 +40,21 @@ import asyncio
 import hashlib
 import json
 import logging
-from datetime import datetime, timezone
-from typing import Any, TYPE_CHECKING, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
 from rigpa_gnosis.models.research import ResearchStage, ResearchThread
 from rigpa_gnosis.pipeline.nodes.plan import ResearchPlanNode
 from rigpa_gnosis.pipeline.schemas import SearchResult, SubTask
-from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.services.events import publish_stage_complete
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from rigpa_gnosis.pipeline.state import GnosisState
 
 
 log = structlog.get_logger(__name__)
@@ -145,7 +147,9 @@ def _result_id_for(url: str, source: str) -> str:
     Wikipedia URL surfacing from open_web + knowsys must collapse to
     one :class:`SearchResult`. Kept short (sha1 truncated to 20 hex).
     """
-    return hashlib.sha1(f"{source}::{url}".encode("utf-8")).hexdigest()[:20]
+    return hashlib.sha1(
+        f"{source}::{url}".encode(), usedforsecurity=False
+    ).hexdigest()[:20]
 
 
 def _rank_and_dedup(results: list[SearchResult]) -> list[SearchResult]:
@@ -205,7 +209,7 @@ class ResearchSearchNode:
         open_web: SearchArm | None = None,
         knowsys: SearchArm | None = None,
         memory: SearchArm | None = None,
-        session: "AsyncSession | None" = None,
+        session: AsyncSession | None = None,
         publish_event: bool = True,
         arm_timeout: float = SEARCH_TIMEOUT_SECONDS,
     ) -> None:
@@ -339,7 +343,7 @@ class ResearchSearchNode:
         except SearchArmNotImplementedError:
             # Stub arms — re-raise so ``_dispatch`` records them.
             raise
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise TimeoutError(f"{arm_name} timed out after {self._arm_timeout}s") from exc
 
     async def _persist_stage(
@@ -364,7 +368,7 @@ class ResearchSearchNode:
         from sqlalchemy import select
 
         session = self._session
-        assert session is not None  # narrowed at the call site
+        assert session is not None  # noqa: S101 — type narrowing; guaranteed non-None at the call site
 
         # Ensure the thread row exists (idempotent on retry).
         existing_thread = await session.get(ResearchThread, thread_id)
@@ -373,8 +377,8 @@ class ResearchSearchNode:
                 ResearchThread(
                     thread_id=thread_id,
                     raw_query=raw_query,
-                    created_at=datetime.now(timezone.utc),
-                    updated_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(UTC),
+                    updated_at=datetime.now(UTC),
                 )
             )
 
@@ -390,7 +394,7 @@ class ResearchSearchNode:
             ResearchStage.stage == "SEARCH",
         )
         existing = (await session.execute(stmt)).scalar_one_or_none()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if existing is None:
             session.add(
                 ResearchStage(
@@ -416,7 +420,7 @@ async def run_search(
     open_web: SearchArm | None = None,
     knowsys: SearchArm | None = None,
     memory: SearchArm | None = None,
-    session: "AsyncSession | None" = None,
+    session: AsyncSession | None = None,
     publish_event: bool = True,
 ) -> dict[str, Any]:
     """Functional shim over :class:`ResearchSearchNode` for LangGraph wiring."""

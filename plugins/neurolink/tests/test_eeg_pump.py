@@ -7,11 +7,10 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-
+from rigpa_neurolink.eeg_pump import EEGPump
 from rigpa_neurolink.hardware.base import DeviceModel
 from rigpa_neurolink.hardware.mock import MockAdapter
 from rigpa_neurolink.hub import EEGHub
-from rigpa_neurolink.eeg_pump import EEGPump
 
 
 @pytest.mark.asyncio
