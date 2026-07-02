@@ -17,4 +17,4 @@ export type { components, paths, operations, webhooks } from "./schema";
 // they must be re-exported as values (not just types) for consumers that
 // need to reference members (e.g. `ResearchStatus.completed`). Additive
 // surface only — the generated `schema.ts` contract is untouched.
-export { ResearchStatus, ResolutionStrategy } from "./schema";
+export { ResearchStatus } from "./schema";
