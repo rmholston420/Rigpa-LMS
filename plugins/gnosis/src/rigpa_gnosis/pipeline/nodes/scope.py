@@ -41,7 +41,8 @@ from typing import TYPE_CHECKING
 import structlog
 from rigpa.core.llm import LLMMessage, get_gateway
 
-from rigpa_gnosis.models.research import ResearchStage, ResearchThread
+from rigpa_gnosis.models.research import ResearchStage
+from rigpa_gnosis.pipeline.nodes._persistence import get_or_create_thread
 from rigpa_gnosis.pipeline.prompts.scope import (
     SCOPE_SYSTEM_PROMPT,
     SCOPE_USER_TEMPLATE,
@@ -238,17 +239,14 @@ class ResearchScopeNode:
 
         now = datetime.now(UTC)
 
-        # Ensure the thread row exists (idempotent).
-        existing_thread = await session.get(ResearchThread, thread_id)
-        if existing_thread is None:
-            session.add(
-                ResearchThread(
-                    thread_id=thread_id,
-                    raw_query=scope.refined_query,
-                    created_at=now,
-                    updated_at=now,
-                )
-            )
+        # Ensure the thread row exists exactly once (idempotent — flushes so
+        # later stages sharing this autoflush=False session see the row).
+        await get_or_create_thread(
+            session,
+            thread_id=thread_id,
+            raw_query=scope.refined_query,
+            now=now,
+        )
 
         stmt = select(ResearchStage).where(
             ResearchStage.thread_id == thread_id,
