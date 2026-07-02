@@ -1,4 +1,4 @@
-.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 test-phase-2 lint typecheck format build up down logs migrate migrate-gen db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait gen-sdk frontend-install frontend-typecheck frontend-test frontend-build frontend-verify-chunk frontend-check
+.PHONY: install dev dev-only dev-external test test-neurolink test-phase-1 test-phase-2 lint typecheck format build up down logs migrate migrate-gen migrate-plugins migrate-all db-up db-down db-ps doctor backup restore substrate-up substrate-down substrate-ps substrate-logs substrate-wait gen-sdk frontend-install frontend-typecheck frontend-test frontend-build frontend-verify-chunk frontend-check
 
 # RUNTIME detection: prefer podman, fall back to docker. CI sets RUNTIME=docker.
 RUNTIME ?= $(shell command -v podman >/dev/null 2>&1 && echo podman || echo docker)
@@ -65,6 +65,34 @@ migrate:
 
 migrate-gen:
 	uv run alembic --config backend/alembic.ini revision --autogenerate -m "$(msg)"
+
+# Plugins that own an Alembic migration tree (each has its own alembic.ini,
+# env.py, versions/, and a namespaced alembic_version_<plugin> table).
+MIGRATION_PLUGINS := knowsys gnosis magi scaffold
+
+# migrate-plugins: apply every plugin's Alembic migration chain.
+#
+# The `migrate` target above only creates KERNEL tables (backend/alembic.ini).
+# Plugin tables (e.g. knowsys `notes`, gnosis research tables) live in separate
+# per-plugin Alembic trees and are NOT created by `migrate`. Run this after
+# `migrate` on a fresh database, or use `migrate-all`.
+#
+# Plugin env.py files read RIGPA_DATABASE_URL and use a SYNCHRONOUS engine, so
+# the async driver in DATABASE_URL must be normalized to its sync equivalent
+# (postgresql+asyncpg -> postgresql+psycopg, sqlite+aiosqlite -> sqlite). Set
+# RIGPA_DATABASE_URL explicitly to override the derivation. Each plugin writes
+# to its own alembic_version_<plugin> table, so running them in turn is safe.
+migrate-plugins:
+	@RIGPA_URL="$${RIGPA_DATABASE_URL:-$$(echo "$${DATABASE_URL:-sqlite+aiosqlite:///./rigpa-dev.db}" | sed -e 's/+asyncpg/+psycopg/' -e 's/+aiosqlite//')}"; \
+	echo "[migrate-plugins] RIGPA_DATABASE_URL=$$RIGPA_URL"; \
+	for p in $(MIGRATION_PLUGINS); do \
+		echo "[migrate-plugins] Applying $$p migrations..."; \
+		RIGPA_DATABASE_URL="$$RIGPA_URL" uv run alembic --config plugins/$$p/migrations/alembic.ini upgrade head || exit 1; \
+	done; \
+	echo "[migrate-plugins] All plugin migrations applied."
+
+# migrate-all: full fresh-DB setup — kernel tables + every plugin's tables.
+migrate-all: migrate migrate-plugins
 
 test:
 	uv run pytest backend/ -x --cov=backend/src --cov-report=term-missing

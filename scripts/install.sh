@@ -206,6 +206,19 @@ uv run alembic upgrade head
 unset DATABASE_URL
 popd > /dev/null
 
+# Plugin migrations: the kernel `alembic upgrade head` above only creates
+# kernel tables. Each plugin owns a separate Alembic tree that must also be
+# applied or plugin tables (knowsys `notes`, gnosis research tables, …) never
+# get created. Plugin env.py reads RIGPA_DATABASE_URL with a SYNC driver, so
+# normalize the async DSN (postgresql+asyncpg -> postgresql+psycopg).
+info "Running plugin migrations..."
+export RIGPA_DATABASE_URL="postgresql+psycopg://rigpa:rigpa-dev@127.0.0.1:5432/rigpa"
+for plugin in knowsys gnosis magi scaffold; do
+  info "  Applying ${plugin} migrations..."
+  uv run alembic --config "plugins/${plugin}/migrations/alembic.ini" upgrade head
+done
+unset RIGPA_DATABASE_URL
+
 podman-compose -f compose.dev.yml down
 popd > /dev/null
 info "Migrations complete."
