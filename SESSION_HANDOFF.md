@@ -1,5 +1,59 @@
 # SESSION_HANDOFF.md — rewrite at end of every session
 
+## Slice 5.3 — councillor sandbox + InputSanitizer prompt-injection isolation (branch `phase/5.3-magi-sandbox-isolation`)
+
+Slice 5.3 is **COMPLETE**. Next entry point = **Slice 5.4** (resolution
+strategies). This is the plugin's primary security seam (spec 5.C,
+ChangeApprovalTier HUMAN_REQUIRED). Ships the isolation + sanitisation
+primitives and the mock policy port only — NO LLM orchestration, NO
+resolution strategies, NO persistence, NO real governance enforcement
+(all later slices).
+
+What this slice delivers:
+
+1. `plugins/magi/src/rigpa_magi/sandbox.py`:
+   - `SanitisedInput` — frozen Pydantic v2 model (`original_hash` = SHA-256
+     of raw, `content`, `injection_markers_stripped >= 0`). Raw input is
+     **never stored**; the hash is the sole audit link.
+   - `InputSanitizer.sanitise(raw)` — deterministic, no I/O. Strips Unicode
+     control (Cc) + format (Cf) chars (keeps `\t\n\r`), folds Cyrillic/Greek
+     homoglyphs to ASCII for detection, then strips + COUNTS injection
+     markers (non-throwing; allow/deny belongs to the policy port). Marker
+     set covers the spec's explicit markers + OWASP-LLM01 override phrasings
+     + chat-template control tokens + the Agent-Mode-AI/MCP tool-call class.
+   - `CouncillorSandbox` — async context manager over a per-call
+     `asyncio.TaskGroup`. `run(councillor, gateway)` assembles the call from
+     the static `system_prompt` (NEVER interpolated with user content) +
+     `sanitised.content` as the user turn, returns a `CouncillorClaim`. Each
+     task uses local-only state, so no task can observe a sibling's messages
+     or intermediate output; only `CouncillorClaim` objects leave the box.
+     TaskGroup gives clean sibling-cancellation on error. Never hits the real
+     gateway (D5: `LiteLLMGateway.chat()` raises `NotImplementedError`).
+2. `plugins/magi/src/rigpa_magi/policy.py` — mock governance port (D4/Q2):
+   `PolicyDecision` `@runtime_checkable` Protocol (`async evaluate(request,
+   sanitised) -> PolicyVerdict`), frozen `PolicyVerdict` (`allowed`,
+   `reason`, `policy_version`), `AllowAllPolicy` mock (always allowed). Real
+   backend implements the Protocol in Slice 5.8 without a contract change.
+3. Tests: `plugins/magi/tests/test_sandbox.py` (29-payload injection corpus,
+   hash correctness + raw-never-retained, control-char stripping,
+   cross-councillor isolation via a message-recording FakeGateway,
+   system-prompt-never-interpolated, frozen model) and
+   `plugins/magi/tests/test_policy.py` (runtime_checkable conformance,
+   AllowAllPolicy allows, `DenyIfMarkersPolicy` test-double denies).
+
+Verified on a clean local install (`uv sync --all-packages --dev`):
+
+- `uv run pytest plugins/magi/tests/ -v` — **118 passed** (72 new).
+- New modules at **100%** coverage (`sandbox.py` 70/70, `policy.py` 15/15).
+- `mypy --strict` on `sandbox.py` + `policy.py` — clean.
+- `ruff check` / `ruff format --check` — clean.
+- `bandit -r plugins/magi/src/rigpa_magi/sandbox.py` — **no issues (0 HIGH)**.
+- Full suite (`uv run pytest`): **847 passed, 3 skipped, 1 failed** — the
+  failure is the known pre-existing `plugins/neurolink/tests/test_eeg_pump.py::test_eeg_pump_updates_hub`
+  (EEG timing; untouched, opt-in). No cross-plugin imports added.
+
+Tag to push after merge (Colossus): `phase/5.3-magi-sandbox-isolation`.
+
 ## Slice 5.2 — councillor schema + seed roster + startup loader (branch `phase/5.2-magi-councillor-schema`)
 
 Slice 5.2 is **COMPLETE**. Next entry point = **Slice 5.3** (sandbox /
