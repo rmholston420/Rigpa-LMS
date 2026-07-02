@@ -1,5 +1,70 @@
 # SESSION_HANDOFF.md — rewrite at end of every session
 
+## Slice 5.4 — Magi council resolution strategies (branch `phase/5.4-magi-resolution-strategies`)
+
+Slice 5.4 is **COMPLETE**. Next entry point = **Slice 5.5** (orchestrator /
+LLM fan-out / SSE). Ships the pure reconciliation logic only — NO LLM calls,
+NO async, NO I/O, NO events, NO persistence, NO cross-plugin imports
+(events-only coupling). The Slice 5.5 orchestrator collects `CouncillorClaim`s
+and calls `resolve()`.
+
+New module / entry point — `plugins/magi/src/rigpa_magi/resolution.py`:
+
+```
+def resolve(strategy, claims, roster, *, council_id, high_confidence_threshold) -> CouncilResolution
+```
+
+Pure, deterministic, synchronous. Consumes the frozen `schemas.py` contracts
+(`CouncillorClaim`, `MagiCouncillor`, `CouncilResolution`, `ResolutionStrategy`)
+unchanged. `strategy_used` on the returned resolution ALWAYS equals the
+requested strategy (including `ARBITER` when degraded).
+
+The five strategies:
+
+- **UNANIMOUS** — all claims share one normalised content → that content, no
+  dissent. Else → highest-confidence claim's content; dissent names the
+  divergent councillors.
+- **MAJORITY** — largest normalised-content group wins; dissent lists
+  councillors outside the winning group (None if all agree).
+- **WEIGHTED** — group score = Σ (councillor weight × claim confidence);
+  highest wins. Dissent lists outsiders with their weights.
+- **FIRST_HIGH_CONFIDENCE** — first claim in ROSTER order with
+  `confidence >= threshold` (boundary qualifies). None qualify → degrade to
+  max-confidence claim; dissent notes the threshold miss.
+- **ARBITER** — no arbiter role in the seed roster, so it DEGRADES to MAJORITY
+  logic but keeps `strategy_used == ARBITER` (honest intent); dissent appends
+  "no arbiter seated; degraded to majority".
+
+Tie-break cascade (total order → fully deterministic): (1) primary metric
+(count / weighted score / confidence), then (2) summed confidence of the tied
+group (higher wins), then (3) roster order — index of the group's first
+councillor (lower wins).
+
+Three decisions carried into the implementation:
+
+- **Q1 — normalised exact match.** `_normalise = " ".join(content.strip().casefold().split())`
+  is the sole content-equality key. No semantic matching.
+- **Q2 — contract violations raise `ValueError`.** Empty `claims`, empty
+  `roster` while claims exist, or an off-roster `councillor_id` all raise (the
+  5.5 orchestrator builds both lists together, so these are programming errors).
+- **Q3 — winning-group evidence union.** `evidence_refs` = ordered,
+  de-duplicated union of the winning group's claims only.
+
+Settings addition (`settings.py`): `high_confidence_threshold: float = 0.75`
+with `Field(ge=0, le=1)`, env `RIGPA_PLUGIN_MAGI_HIGH_CONFIDENCE_THRESHOLD`
+(feeds `resolve()`'s threshold so the function stays pure/testable).
+
+Verified on a clean local install (`uv sync --all-packages`):
+
+- `uv run pytest plugins/magi/tests/` — **172 passed** (41 new resolution
+  tests + `test_settings.py` round-trip for the new field; up from 131).
+- `resolution.py` at **100%** coverage (92/92 statements).
+- `uv run mypy --strict resolution.py` — clean.
+- `uv run ruff check plugins/magi/` — clean (strict S/ANN/D ruleset applies to
+  `plugins/magi/src/*`; single-claim/edge paths covered).
+
+Tag to push after merge (Colossus): `phase/5.4-magi-resolution-strategies`.
+
 ## Slice 5.3 — councillor sandbox + InputSanitizer prompt-injection isolation (branch `phase/5.3-magi-sandbox-isolation`)
 
 Slice 5.3 is **COMPLETE**. Next entry point = **Slice 5.4** (resolution

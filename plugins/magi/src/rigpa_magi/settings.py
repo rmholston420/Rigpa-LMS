@@ -67,3 +67,13 @@ class MagiSettings(BaseSettings):
         default=20,
         description="Attention-proxy cap on messages accepted per 30-minute window.",
     )
+
+    high_confidence_threshold: float = Field(
+        default=0.75,
+        ge=0,
+        le=1,
+        description=(
+            "Confidence bar (>=) for the FIRST_HIGH_CONFIDENCE resolution "
+            "strategy; feeds resolution.resolve() (Slice 5.4)."
+        ),
+    )
