@@ -60,9 +60,15 @@ def test_construction_is_lazy(live_service) -> None:  # type: ignore[no-untyped-
 
 @pytest.mark.asyncio
 async def test_embed_returns_768_dim_vector(live_service) -> None:  # type: ignore[no-untyped-def]
-    """First embed call triggers the dense download and returns a 768-vector."""
-    vec = await live_service.embed("hello world")
-    assert isinstance(vec, list)
+    """First embed call triggers the dense download and returns a 768-vector.
+
+    The frozen Protocol takes a ``list[str]`` and returns one vector per
+    input, so we assert on ``result[0]``.
+    """
+    result = await live_service.embed(["hello world"])
+    assert isinstance(result, list)
+    assert len(result) == 1
+    vec = result[0]
     assert len(vec) == 768
     assert all(isinstance(x, float) for x in vec)
     assert all(math.isfinite(x) for x in vec)
@@ -71,10 +77,18 @@ async def test_embed_returns_768_dim_vector(live_service) -> None:  # type: igno
 
 
 @pytest.mark.asyncio
+async def test_embed_batches_preserve_order(live_service) -> None:  # type: ignore[no-untyped-def]
+    """A multi-element batch yields one 768-vector per input, in order."""
+    result = await live_service.embed(["first document", "second document"])
+    assert len(result) == 2
+    assert all(len(v) == 768 for v in result)
+
+
+@pytest.mark.asyncio
 async def test_embed_is_deterministic_for_identical_inputs(live_service) -> None:  # type: ignore[no-untyped-def]
     """fastembed is deterministic — two calls with the same input agree."""
-    a = await live_service.embed("determinism check")
-    b = await live_service.embed("determinism check")
+    a = (await live_service.embed(["determinism check"]))[0]
+    b = (await live_service.embed(["determinism check"]))[0]
     # Cosine similarity should be effectively 1.
     dot = sum(x * y for x, y in zip(a, b, strict=False))
     norm_a = math.sqrt(sum(x * x for x in a))
@@ -85,9 +99,11 @@ async def test_embed_is_deterministic_for_identical_inputs(live_service) -> None
 
 @pytest.mark.asyncio
 async def test_embed_tokens_returns_128_dim_rows(live_service) -> None:  # type: ignore[no-untyped-def]
-    """ColBERT-v2 emits one 128-dim row per token."""
-    rows = await live_service.embed_tokens("late-interaction rerank test")
-    assert isinstance(rows, list)
+    """ColBERT-v2 emits one 128-dim row per token (per input string)."""
+    result = await live_service.embed_tokens(["late-interaction rerank test"])
+    assert isinstance(result, list)
+    assert len(result) == 1
+    rows = result[0]
     assert len(rows) >= 1
     for row in rows:
         assert isinstance(row, list)
@@ -98,9 +114,9 @@ async def test_embed_tokens_returns_128_dim_rows(live_service) -> None:  # type:
 
 @pytest.mark.asyncio
 async def test_embed_tokens_empty_input_returns_empty_list(live_service) -> None:  # type: ignore[no-untyped-def]
-    """Empty / whitespace-only input yields an empty outer list, not an error."""
-    assert await live_service.embed_tokens("") == []
-    assert await live_service.embed_tokens("   ") == []
+    """Empty / whitespace-only input yields an empty token list for that slot."""
+    assert await live_service.embed_tokens([""]) == [[]]
+    assert await live_service.embed_tokens(["   "]) == [[]]
 
 
 def test_satisfies_embedding_service_protocol_shape(live_service) -> None:  # type: ignore[no-untyped-def]
