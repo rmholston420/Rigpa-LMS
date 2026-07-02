@@ -18,7 +18,15 @@ import uuid
 from typing import Annotated
 
 import structlog
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from pydantic import BaseModel, Field
 from rigpa.core.database import get_session
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -113,6 +121,7 @@ def get_knowsys_settings() -> KnowsysSettings:
     },
 )
 async def upload_document(
+    request: Request,
     background_tasks: BackgroundTasks,
     file: Annotated[UploadFile, File(..., description="Document to ingest.")],
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -185,11 +194,17 @@ async def upload_document(
         )
 
     # ---- Schedule background pipeline ------------------------------------
+    # Slice 4.5: resolve the embedding provider bound at startup
+    # (rigpa.plugins.embedding_wiring stashes it on app.state). Threading it
+    # into the pipeline lets ingest populate notes_embeddings so /search runs
+    # non-degraded. Absent (provider unbound) → None → embedding is skipped.
+    embedding_service = getattr(request.app.state, "embedding_service", None)
     background_tasks.add_task(
         run_ingest_pipeline,
         session,
         result.job_id,
         upload,
+        embedding_service,
     )
     log.info(
         "knowsys_ingest_queued",

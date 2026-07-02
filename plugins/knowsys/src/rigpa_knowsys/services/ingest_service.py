@@ -28,15 +28,16 @@ import uuid
 from dataclasses import dataclass
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rigpa_knowsys.models import Note, NoteIngestJob
+from rigpa_knowsys.models import Note, NoteEmbedding, NoteIngestJob
 from rigpa_knowsys.services.document_parser import (
     ParserError,
     ParserNotImplementedError,
     parse_document,
 )
+from rigpa_knowsys.services.embedding_protocol import EmbeddingService
 from rigpa_knowsys.services.events import (
     IngestCompletedPayload,
     publish_ingest_completed,
@@ -138,6 +139,80 @@ async def _advance_state(
     )
 
 
+async def embed_and_store_note(
+    session: AsyncSession,
+    note: Note,
+    embedding_service: EmbeddingService | None,
+) -> None:
+    """Embed ``note.body`` and upsert its :class:`NoteEmbedding` row (Slice 4.5).
+
+    Populating ``notes_embeddings`` at ingest time is what flips the search
+    endpoint from ``degraded=true`` (sparse-only) to ``degraded=false``
+    (dense pgvector arm live). Only the dense 768-dim vector is written here;
+    ColBERT token embeddings are rerank-only and remain out of scope.
+
+    Graceful-degradation invariants — this function NEVER raises, so a failed
+    embedding can never fail an otherwise-successful ingest:
+
+    * ``embedding_service is None`` (no provider bound) → skip + log, no row.
+    * Empty / whitespace-only body → skip + log, no row.
+    * Any error from ``embed`` or the DB write → log ``embedding_write_failed``
+      and continue. The note has already been committed, so search simply
+      degrades to sparse for it. The embedding call is attempted *before* any
+      session mutation, so a provider outage never poisons the pipeline's
+      session state.
+
+    Idempotency: any existing ``NoteEmbedding`` for ``note.id`` is deleted and
+    re-inserted (delete-then-insert), so re-ingest / backfill is safe to
+    re-run and never duplicates a row.
+    """
+    if embedding_service is None:
+        log.info(
+            "knowsys_ingest_embedding_skipped",
+            note_id=str(note.id),
+            reason="no_embedding_service",
+        )
+        return
+
+    if not (note.body or "").strip():
+        log.info(
+            "knowsys_ingest_embedding_skipped",
+            note_id=str(note.id),
+            reason="empty_body",
+        )
+        return
+
+    # Attempt the (external) embedding first. A failure here touches nothing
+    # in the session, so the pipeline's subsequent COMPLETED commit is safe.
+    try:
+        vectors = await embedding_service.embed([note.body], workload_hint="indexing")
+    except Exception as exc:  # noqa: BLE001 — embedding must never fail ingest.
+        log.error(
+            "embedding_write_failed",
+            note_id=str(note.id),
+            error_type=type(exc).__name__,
+            error=str(exc),
+        )
+        return
+
+    vec = list(vectors[0])
+    try:
+        # Delete-then-insert keeps the write idempotent without ORM-updating a
+        # partially-loaded row (which would trigger a sync lazy-load).
+        await session.execute(delete(NoteEmbedding).where(NoteEmbedding.note_id == note.id))
+        session.add(NoteEmbedding(note_id=note.id, embedding=vec))
+        await session.commit()
+        log.info("knowsys_ingest_embedding_written", note_id=str(note.id), dim=len(vec))
+    except Exception as exc:  # noqa: BLE001 — a DB write failure must not fail ingest.
+        await session.rollback()
+        log.error(
+            "embedding_write_failed",
+            note_id=str(note.id),
+            error_type=type(exc).__name__,
+            error=str(exc),
+        )
+
+
 # ---------------------------------------------------------------------------
 # Public API — router calls these two functions.
 # ---------------------------------------------------------------------------
@@ -187,6 +262,7 @@ async def run_ingest_pipeline(
     session: AsyncSession,
     job_id: uuid.UUID,
     upload: UploadRequest,
+    embedding_service: EmbeddingService | None = None,
 ) -> None:
     """Advance ``job_id`` through the ingest state machine.
 
@@ -197,6 +273,13 @@ async def run_ingest_pipeline(
 
     Idempotency: if the job is already in a terminal state (e.g. dedup
     short-circuit), we return without touching it.
+
+    ``embedding_service`` (Slice 4.5) is the gnosis-provided embedding
+    authority resolved by the router from ``app.state.embedding_service``.
+    When present, the note body is embedded and its ``NoteEmbedding`` row
+    written after the ``Note`` is committed. It is optional and best-effort:
+    a missing or failing service never fails the ingest (see
+    :func:`embed_and_store_note`).
     """
     started_wall = time.monotonic()
     job = await session.get(NoteIngestJob, job_id)
@@ -258,6 +341,11 @@ async def run_ingest_pipeline(
         await session.commit()
         await session.refresh(note)
 
+        # ---- EMBED (Slice 4.5) ------------------------------------------
+        # Populate notes_embeddings so /search dense arm goes live
+        # (degraded:true → false). Best-effort: never fails the ingest.
+        await embed_and_store_note(session, note, embedding_service)
+
         # ---- COMPLETED --------------------------------------------------
         ingest_duration_ms = int((time.monotonic() - started_wall) * 1000)
         await _advance_state(session, job, STATE_COMPLETED)
@@ -306,5 +394,6 @@ __all__ = [
     "UploadRequest",
     "compute_content_hash",
     "create_ingest_job",
+    "embed_and_store_note",
     "run_ingest_pipeline",
 ]
