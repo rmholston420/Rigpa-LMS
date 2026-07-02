@@ -1,5 +1,62 @@
 # SESSION_HANDOFF.md — rewrite at end of every session
 
+## Slice 5.2 — councillor schema + seed roster + startup loader (branch `phase/5.2-magi-councillor-schema`)
+
+Slice 5.2 is **COMPLETE**. Next entry point = **Slice 5.3** (sandbox /
+InputSanitizer + mock PolicyDecision port). Pure data-contract slice: no
+orchestration, no persistence, no cross-plugin imports (ADR-007,
+events-only).
+
+What this slice delivers:
+
+1. `plugins/magi/src/rigpa_magi/schemas.py` — 8 Pydantic v2 frozen models
+   (`MagiCouncillor`, `CouncilRequest`, `CouncillorClaim`,
+   `CouncilResolution`, `ToneDirective`, `EvidenceAttachment`,
+   `PolicySnapshot`) + `ResolutionStrategy` StrEnum. `CouncillorClaim` is
+   the standardised spelling. `PolicySnapshot` uses `policy_text` (Cedar
+   dropped, D4).
+2. `plugins/magi/src/rigpa_magi/protocol.py` — `ModelCouncilProtocol`
+   (`@runtime_checkable`); `stream_response` docstring notes the 5.5
+   chunking approach (D5, no native token stream). mypy `--strict` clean.
+3. `backend/src/rigpa/protocols/events/magi/{__init__.py,v1/*}` — the four
+   council event data contracts (`council_started`, `member_replied`,
+   `council_resolved`, `message_sent`), mirroring the gnosis/v1 payload
+   convention (frozen, `extra="forbid"`, `emitted_at`, `payload_version`).
+   `register_magi()` / `publish_*` shims are DEFERRED to 5.5 — not called,
+   not added to `events/__init__.py`.
+4. `plugins/magi/seeds/default_councillors.yaml` — the 3 salvaged personas
+   (Caspar / Balthasar / Melchior) with system prompts copied VERBATIM
+   from `backend/src/rigpa/domains/magi/service.py::AGENT_PERSONAS`. Model
+   `ollama/llama3.2:3b` (matches `settings.ollama_default_model`). All
+   weights 1.0 (MagiCouncillor bounds weight to `[0, 1]`, so the spec's
+   1.2 ethos weighting cannot apply). No arbiter → `ARBITER` degrades to
+   `MAJORITY` in 5.4.
+5. `MagiPlugin.startup()` — parses the YAML into validated councillors,
+   held IN MEMORY on the instance (no DB; persistence is 5.9). Enforces
+   weight bounds, id uniqueness, and the `max_councillors` cap on the
+   active subset. `enabled: false` parsed but excluded from
+   `plugin.councillors`. Settings override the YAML seed when present.
+6. Tests: `plugins/magi/tests/test_schemas.py`,
+   `test_seed_loader.py`, `backend/tests/protocols/events/test_magi_v1_schemas.py`.
+
+Verified on a clean local install (`uv sync` + dev/`--all-packages`):
+
+- `uv run pytest plugins/magi/tests/` + the magi event test — **53 passed**.
+- Full backend suite (`pytest backend/ --cov=backend/src`) — **866 passed,
+  3 skipped**, coverage **79.18%** in this sandbox. NOTE: the sandbox
+  lacks Colossus's heavy ML/optional deps, so LLM/vector/gutoe paths do
+  not execute; the pristine base commit measures **78.94%** here, i.e. the
+  sub-80 is pre-existing and environmental. This slice's diff is
+  coverage-POSITIVE (+0.24%; all 4 event modules at 100%). On Colossus
+  (full deps, baseline 84.60%) the 80% gate holds.
+- `ruff check` / `ruff format --check` / `mypy --strict` (schemas +
+  protocol) — clean.
+- Pre-existing unrelated flaky failure:
+  `plugins/neurolink/tests/test_eeg_pump.py::test_eeg_pump_updates_hub`
+  fails on the base commit too (EEG timing; neurolink is opt-in).
+
+Tag to push after merge (Colossus): `phase/5.2-magi-councillor-schema`.
+
 ## Maintenance — CI/workspace-install fix (branch `phase/5.ci-workspace-green`)
 
 Fixes red `main` CI job "Lint + Type-check + Test". Two pre-existing

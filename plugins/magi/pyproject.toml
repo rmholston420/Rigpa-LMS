@@ -12,6 +12,7 @@ dependencies = [
     "fastapi>=0.115",
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
+    "pyyaml>=6.0.3",             # councillor roster seed loader (Slice 5.2)
     "structlog>=24.0",
 ]
 
