@@ -36,7 +36,19 @@ def _fake_graph_state(*, job_id: str) -> dict:
         executive_summary="Summary of Gamma.",
         knowsys_note_id="note-123",
         sections=[SimpleNamespace(heading="Overview", prose="Gamma prose.")],
-        claims=[SimpleNamespace(claim_id="c1", text="Gamma is X", citation_index=1)],
+        claims=[
+            SimpleNamespace(claim_id="c1", text="Gamma is X", citation_index=1),
+            SimpleNamespace(claim_id="c2", text="Gamma is Y", citation_index=2),
+        ],
+        # Layer 3 (Slice C.3): ARGUE-stage claim→claim edges.
+        claim_edges=[
+            SimpleNamespace(
+                source_claim_id="c1",
+                target_claim_id="c2",
+                relation="supports",
+                rationale="c1 backs c2",
+            )
+        ],
     )
     synthesis = SimpleNamespace(
         synthesis_prose="Gamma synthesis prose.",
@@ -222,10 +234,28 @@ async def test_run_research_pipeline_maps_graph_result():
     assert rj["knowsys_note_id"] == "note-123"
     assert rj["synthesis"] == "Gamma synthesis prose."
     assert rj["degraded"] is False
-    assert rj["claims"] == [{"claim_id": "c1", "text": "Gamma is X",
-                             "citation_index": 1}]
+    assert rj["claims"] == [
+        {"claim_id": "c1", "text": "Gamma is X", "citation_index": 1},
+        {"claim_id": "c2", "text": "Gamma is Y", "citation_index": 2},
+    ]
     assert rj["sections"] == [{"heading": "Overview", "prose": "Gamma prose."}]
     assert any(s["source"] == "knowsys" for s in rj["sources"])
+
+    # Layer 3 (Slice C.3): additive argument-graph block. Nodes mirror the
+    # finalised claims; edges carry the mapped source/target keys.
+    graph = rj["graph"]
+    assert graph["nodes"] == [
+        {"id": "c1", "text": "Gamma is X"},
+        {"id": "c2", "text": "Gamma is Y"},
+    ]
+    assert graph["edges"] == [
+        {
+            "source": "c1",
+            "target": "c2",
+            "relation": "supports",
+            "rationale": "c1 backs c2",
+        }
+    ]
 
     # Token-threading: the caller's bearer reaches build_pipeline_dependencies.
     assert bpd_spy.call_args.kwargs["knowsys_auth_token"] == "caller-bearer"

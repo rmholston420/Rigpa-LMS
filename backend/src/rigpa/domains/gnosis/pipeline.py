@@ -103,6 +103,25 @@ def _map_result(result: dict[str, Any]) -> dict[str, Any]:
             }
             for c in final.claims
         ]
+        # Layer 3 (Slice C.3): additive argument-graph block. Nodes are
+        # the finalised claims; edges are the ARGUE-stage claim→claim
+        # relationships. ``claim_edges`` defaults to an empty list, so
+        # pre-C.3 runs simply emit an empty edge set.
+        claim_edges = getattr(final, "claim_edges", []) or []
+        out["graph"] = {
+            "nodes": [
+                {"id": c.claim_id, "text": c.text} for c in final.claims
+            ],
+            "edges": [
+                {
+                    "source": e.source_claim_id,
+                    "target": e.target_claim_id,
+                    "relation": e.relation,
+                    "rationale": e.rationale,
+                }
+                for e in claim_edges
+            ],
+        }
     elif synthesis is not None:
         out["claims"] = [
             {
