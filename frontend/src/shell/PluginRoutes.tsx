@@ -11,12 +11,38 @@ import {
   lazy,
   type ComponentType,
   type CSSProperties,
+  type LazyExoticComponent,
   type ReactElement,
 } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { listPlugins } from "./extensions";
 import { LoginView } from "./auth/LoginView";
 import { selectIsAuthenticated, useAuthStore } from "./authStore";
+
+type RouteLoader = () => Promise<{ default: ComponentType }>;
+
+/**
+ * Cache of `lazy()` components keyed by each route's loader function.
+ *
+ * `<PluginRoutes>` re-renders on every client-side navigation (the shell
+ * subscribes to the router location via `useNavigate`). Calling `lazy()`
+ * inline during render would mint a fresh component type on each render,
+ * whose module payload starts out unresolved — so navigating to a sibling
+ * route would recreate its view as an unresolved lazy on the very render
+ * meant to show it, and React would never commit the resolved module,
+ * leaving the previous route's view mounted. Memoizing by loader keeps the
+ * component identity stable so React can commit the resolved view.
+ */
+const lazyComponents = new Map<RouteLoader, LazyExoticComponent<ComponentType>>();
+
+function getLazyComponent(loader: RouteLoader): LazyExoticComponent<ComponentType> {
+  let component = lazyComponents.get(loader);
+  if (component === undefined) {
+    component = lazy(loader);
+    lazyComponents.set(loader, component);
+  }
+  return component;
+}
 
 /**
  * Default post-login landing route (Phase 9 UI, Slice P1). The index path
@@ -63,9 +89,7 @@ export function PluginRoutes() {
       />
       {plugins.flatMap((plugin) =>
         plugin.routes.map((route) => {
-          const LazyView = lazy(
-            route.lazy as () => Promise<{ default: ComponentType }>,
-          );
+          const LazyView = getLazyComponent(route.lazy as RouteLoader);
           return (
             <Route
               key={`${plugin.name}:${route.path}`}
