@@ -306,4 +306,17 @@ describe("BacklinkGraph · 2D/3D dimension toggle", () => {
     expect(screen.queryByTestId("force-graph")).not.toBeInTheDocument();
     expect(useGraphDimensionStore.getState().dimension).toBe("3d");
   });
+
+  it("renders the dense demo canvas with no live load when demo is on", () => {
+    // No backlinks loaded (idle) — the demo affordance must still show a graph.
+    useGraphDimensionStore.setState({ demo: true });
+    renderGraph();
+
+    const graph = screen.getByTestId("force-graph");
+    const nodes = JSON.parse(graph.getAttribute("data-nodes")!);
+    const links = JSON.parse(graph.getAttribute("data-links")!);
+    expect(nodes.length).toBeGreaterThanOrEqual(18);
+    expect(links.length).toBeGreaterThanOrEqual(30);
+    expect(screen.queryByText("No backlinks")).not.toBeInTheDocument();
+  });
 });

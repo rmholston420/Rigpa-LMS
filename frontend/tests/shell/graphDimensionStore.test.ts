@@ -8,14 +8,16 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  GRAPH_DEMO_STORAGE_KEY,
   GRAPH_DIMENSION_STORAGE_KEY,
+  selectGraphDemo,
   selectGraphDimension,
   useGraphDimensionStore,
 } from "@/shell/graphDimensionStore";
 
 beforeEach(() => {
   localStorage.clear();
-  useGraphDimensionStore.setState({ dimension: "2d" });
+  useGraphDimensionStore.setState({ dimension: "2d", demo: false });
 });
 
 describe("graph dimension store", () => {
@@ -48,5 +50,28 @@ describe("graph dimension store", () => {
     const mod = await import("@/shell/graphDimensionStore");
 
     expect(mod.useGraphDimensionStore.getState().dimension).toBe("3d");
+  });
+
+  it("defaults demo to false", () => {
+    expect(selectGraphDemo(useGraphDimensionStore.getState())).toBe(false);
+  });
+
+  it("setDemo / toggleDemo update state and persist the flag", () => {
+    useGraphDimensionStore.getState().setDemo(true);
+    expect(useGraphDimensionStore.getState().demo).toBe(true);
+    expect(localStorage.getItem(GRAPH_DEMO_STORAGE_KEY)).toBe("true");
+
+    useGraphDimensionStore.getState().toggleDemo();
+    expect(useGraphDimensionStore.getState().demo).toBe(false);
+    expect(localStorage.getItem(GRAPH_DEMO_STORAGE_KEY)).toBe("false");
+  });
+
+  it("reads a persisted demo flag back on re-import", async () => {
+    localStorage.setItem(GRAPH_DEMO_STORAGE_KEY, "true");
+
+    vi.resetModules();
+    const mod = await import("@/shell/graphDimensionStore");
+
+    expect(mod.useGraphDimensionStore.getState().demo).toBe(true);
   });
 });

@@ -17,6 +17,11 @@ import { useMemo } from "react";
 import { readThemeColor, selectTheme, useThemeStore } from "@/shell/themeStore";
 import DimensionalForceGraph from "@/shell/DimensionalForceGraph";
 import GraphDimensionToggle from "@/shell/GraphDimensionToggle";
+import {
+  selectGraphDemo,
+  useGraphDimensionStore,
+} from "@/shell/graphDimensionStore";
+import { DEMO_GRAPH } from "@/shell/demoGraph";
 import type { ClaimGraph, ClaimRelation } from "@/plugins/gnosis/store";
 
 // Light-mode fallbacks; live values come from the theme tokens
@@ -83,10 +88,11 @@ function Legend() {
 export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
   // Re-render (and re-read the JS-driven canvas colors) on a theme flip.
   useThemeStore(selectTheme);
+  const demo = useGraphDimensionStore(selectGraphDemo);
   const graphBg = readThemeColor("--graph-bg", "#ffffff");
   const graphNode = readThemeColor("--graph-node", "#333333");
 
-  const graphData = useMemo(() => {
+  const liveGraphData = useMemo(() => {
     if (graph === null) return { nodes: [], links: [] };
     return {
       nodes: graph.nodes.map((n) => ({ id: n.id, label: n.text || n.id })),
@@ -99,7 +105,8 @@ export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
     };
   }, [graph]);
 
-  const hasEdges = graph !== null && graph.edges.length > 0;
+  const graphData = demo ? DEMO_GRAPH : liveGraphData;
+  const showCanvas = demo || (graph !== null && graph.edges.length > 0);
 
   return (
     <section data-testid="gnosis-argument-graph" style={{ marginTop: "var(--space-4)" }}>
@@ -116,13 +123,13 @@ export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
         <GraphDimensionToggle />
       </header>
 
-      {!hasEdges && (
+      {!showCanvas && (
         <p data-testid="gnosis-graph-empty" style={{ color: "var(--color-muted)" }}>
           {EMPTY_MESSAGE}
         </p>
       )}
 
-      {hasEdges && (
+      {showCanvas && (
         <>
           <Legend />
           <div
