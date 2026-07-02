@@ -33,12 +33,25 @@ avoids that. Mirrors the writeback client's fail-open stance.
 
 Auth
 ----
-Auth mirrors the writeback client's deferred-auth stance: the MCP
-token-minting flow is not yet implemented (Slice 4.M / Phase 1 MCP
-core), so the dev path skips the ``Authorization`` header by default.
-The header is injectable via ``auth_token`` so that, once the governance
-token issuer lands, callers can pass a bearer token without any other
-code change.
+The live ``/search`` router is gated by JWT auth middleware and returns
+HTTP 401 without a valid ``Authorization: Bearer <token>`` header. Auth
+mirrors the writeback client's deferred-auth stance only in its
+*default*: with no token the header is omitted (the dev path, before the
+governance token issuer lands). A token can be injected through any of
+three paths, all of which reach the actual outgoing request header:
+
+* the ``auth_token`` constructor argument;
+* the ``knowsys_search_auth_token`` setting (env
+  ``RIGPA_PLUGIN_GNOSIS_KNOWSYS_SEARCH_AUTH_TOKEN``), read by
+  :meth:`KnowsysSearchArm.from_settings`;
+* ``build_pipeline_dependencies(knowsys_auth_token=...)``, which forwards
+  to ``from_settings``;
+* post-construction assignment to the public :attr:`auth_token` property
+  (``arm.auth_token = token``).
+
+The token is read from ``self._auth_token`` at request-build time, so
+the public property setter and every injection path above land on the
+same field.
 """
 
 from __future__ import annotations
@@ -110,6 +123,25 @@ class KnowsysSearchArm:
         self._auth_token = auth_token
         self._transport = transport
 
+    @property
+    def auth_token(self) -> str | None:
+        """The bearer token attached to each outgoing ``/search`` request.
+
+        Exposed as a public read/write property (backed by
+        ``_auth_token``) so that a caller who resolves the token *after*
+        construction — e.g. ``arm = KnowsysSearchArm.from_settings(...)``
+        then ``arm.auth_token = token`` — actually mutates the value the
+        request-header builder reads. Assigning to a bare ``auth_token``
+        attribute used to create a dead public field that ``__call__``
+        never consulted, so the header silently stayed absent and the
+        live router returned 401.
+        """
+        return self._auth_token
+
+    @auth_token.setter
+    def auth_token(self, value: str | None) -> None:
+        self._auth_token = value
+
     @classmethod
     def from_settings(
         cls,
@@ -122,14 +154,23 @@ class KnowsysSearchArm:
 
         The production wiring seam: reads ``knowsys_search_url``,
         ``knowsys_search_timeout_seconds``, and ``knowsys_search_top_k``.
-        ``auth_token`` stays ``None`` until the MCP token minter lands
-        (see module docstring); ``transport`` is a test seam.
+
+        The bearer token resolves in precedence order: the explicit
+        ``auth_token`` argument (e.g. from
+        ``build_pipeline_dependencies(knowsys_auth_token=...)``) wins;
+        otherwise it falls back to the ``knowsys_search_auth_token``
+        setting (env ``RIGPA_PLUGIN_GNOSIS_KNOWSYS_SEARCH_AUTH_TOKEN``).
+        Both stay ``None`` on the dev path, so the arm omits the header
+        (the deferred-auth default). ``transport`` is a test seam.
         """
+        resolved_token = auth_token or getattr(
+            settings, "knowsys_search_auth_token", None
+        )
         return cls(
             endpoint_url=settings.knowsys_search_url,
             timeout_seconds=settings.knowsys_search_timeout_seconds,
             top_k=settings.knowsys_search_top_k,
-            auth_token=auth_token,
+            auth_token=resolved_token,
             transport=transport,
         )
 

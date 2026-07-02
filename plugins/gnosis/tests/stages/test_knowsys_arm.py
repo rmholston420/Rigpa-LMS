@@ -226,6 +226,91 @@ async def test_no_auth_token_omits_header() -> None:
     assert seen["auth"] is None
 
 
+async def test_auth_token_assigned_after_construction_reaches_header() -> None:
+    """Direct attribute assignment must reach the outgoing header.
+
+    Regression: ``arm.auth_token = token`` used to set a dead public
+    attribute the request builder never read (it reads ``_auth_token``),
+    so the live 401-gated router still rejected the call. The public
+    property now backs ``_auth_token``.
+    """
+    seen: dict[str, str | None] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("Authorization")
+        return httpx.Response(200, json=_envelope([_hit(NOTE_A)]))
+
+    arm = _arm_with(handler)
+    arm.auth_token = "assigned-tok"  # noqa: S105 — test-only token
+    assert arm.auth_token == "assigned-tok"  # noqa: S105 — test-only token
+    await arm(SubTask(id="t", question="q", search_queries=["a"]))
+
+    assert seen["auth"] == "Bearer assigned-tok"
+
+
+async def test_from_settings_token_reaches_header() -> None:
+    """A token carried on the settings field must reach the header."""
+    seen: dict[str, str | None] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("Authorization")
+        return httpx.Response(200, json=_envelope([_hit(NOTE_A)]))
+
+    settings = GnosisSettings(knowsys_search_auth_token="settings-tok")  # noqa: S106
+    arm = KnowsysSearchArm.from_settings(settings, transport=httpx.MockTransport(handler))
+    assert arm.auth_token == "settings-tok"  # noqa: S105 — test-only token
+    await arm(SubTask(id="t", question="q", search_queries=["a"]))
+
+    assert seen["auth"] == "Bearer settings-tok"
+
+
+async def test_from_settings_explicit_token_overrides_settings() -> None:
+    """Explicit ``auth_token`` wins over the settings field."""
+    seen: dict[str, str | None] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("Authorization")
+        return httpx.Response(200, json=_envelope([_hit(NOTE_A)]))
+
+    settings = GnosisSettings(knowsys_search_auth_token="settings-tok")  # noqa: S106
+    arm = KnowsysSearchArm.from_settings(
+        settings,
+        auth_token="explicit-tok",  # noqa: S106 — test-only token
+        transport=httpx.MockTransport(handler),
+    )
+    await arm(SubTask(id="t", question="q", search_queries=["a"]))
+
+    assert seen["auth"] == "Bearer explicit-tok"
+
+
+async def test_build_pipeline_dependencies_token_reaches_header() -> None:
+    """A token passed to ``build_pipeline_dependencies`` must reach the header.
+
+    This is the production caller's path: the entrypoint hands a minted
+    bearer token to ``build_pipeline_dependencies(knowsys_auth_token=...)``.
+    We assert on the *actual* outgoing request by swapping a mock
+    transport onto the constructed arm.
+    """
+    seen: dict[str, str | None] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("Authorization")
+        return httpx.Response(200, json=_envelope([_hit(NOTE_A)]))
+
+    settings = GnosisSettings()
+    deps = build_pipeline_dependencies(
+        settings=settings,
+        knowsys_auth_token="deps-tok",  # noqa: S106 — test-only token
+    )
+    arm = deps.knowsys_arm
+    assert isinstance(arm, KnowsysSearchArm)
+    assert arm.auth_token == "deps-tok"  # noqa: S105 — test-only token
+    arm._transport = httpx.MockTransport(handler)
+    await arm(SubTask(id="t", question="q", search_queries=["a"]))
+
+    assert seen["auth"] == "Bearer deps-tok"
+
+
 # ---------------------------------------------------------------------------
 # production wiring seam
 # ---------------------------------------------------------------------------

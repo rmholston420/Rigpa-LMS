@@ -141,6 +141,20 @@ class GnosisSettings(BaseSettings):
         gt=0.0,
     )
 
+    knowsys_search_auth_token: str | None = Field(
+        default=None,
+        description=(
+            "Optional bearer token attached to the SEARCH arm's request "
+            "to the Knowsys ``/search`` router. The live router is gated "
+            "by JWT auth middleware and returns 401 without a valid "
+            "``Authorization: Bearer <token>`` header. Left ``None`` on "
+            "the dev path (the arm then omits the header — the deferred-"
+            "auth default). Set it once the governance token issuer lands "
+            "so the arm authenticates without any code change. Env var: "
+            "``RIGPA_PLUGIN_GNOSIS_KNOWSYS_SEARCH_AUTH_TOKEN``."
+        ),
+    )
+
     knowsys_search_top_k: int = Field(
         default=10,
         description=(
