@@ -6,15 +6,29 @@
 # Rootless Podman notes:
 #   - `userns_mode: keep-id` maps the container's UID/GID to the host user
 #     so bind-mounts and volumes are writable without setuid juggling.
+#   - Postgres is the exception: with keep-id, Podman cannot chown the named
+#     data volume to the image's postgres user, so `initdb` fails with
+#     "could not change permissions of directory ...: Operation not permitted".
+#     Postgres therefore runs WITHOUT keep-id — Podman then initializes the
+#     named volume with the correct in-container ownership and initdb succeeds.
 #   - We do NOT use `network_mode: bridge` here — rootless Podman uses
 #     slirp4netns by default and the implicit per-compose network is fine.
 #     Forcing `bridge` mode requires root and breaks rootless setups.
+#
+# podman-compose defaults to placing every service in a shared pod (adds
+# `--pod`), which collides with per-service `userns_mode` ("--userns and --pod
+# cannot be set together"). The `x-podman: in_pod: false` block below disables
+# pod creation for the whole project so `make substrate-up` works without the
+# manual `--in-pod=false` CLI flag. NOTE: the underscore form `in_pod` is
+# required — the hyphen form `in-pod` is silently ignored by podman-compose.
+x-podman:
+  in_pod: false
+
 services:
   postgres:
     extends:
       file: docker-compose.common.yml
       service: postgres
-    userns_mode: keep-id
 
   valkey:
     extends:
