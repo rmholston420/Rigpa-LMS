@@ -87,6 +87,12 @@ ignore = ["E501", "D100", "D101", "D102", "D103", "D104", "D105", "D107", "ANN40
 # via ``get_type_hints``, so ``AsyncSession`` / ``MCPTokenClaims`` / ``Callable``
 # must remain importable outside a TYPE_CHECKING block.
 "mcp_servers/knowsys/*"                        = ["TC001", "TC002", "TC003"]
+# Magi ORM models + persistence surfaces (Slice 5.9): same SQLAlchemy 2.0 /
+# FastAPI runtime-annotation constraint as Knowsys — ``Mapped[...]`` and
+# ``Depends()``/response-model types must stay importable outside TYPE_CHECKING.
+"plugins/magi/src/rigpa_magi/models/*"    = ["TC003"]
+"plugins/magi/src/rigpa_magi/services/*"  = ["TC001", "TC002", "TC003"]
+"plugins/magi/src/rigpa_magi/router.py"   = ["TC001", "TC002", "TC003"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "pep257"

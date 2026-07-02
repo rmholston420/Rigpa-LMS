@@ -428,6 +428,45 @@ def test_sse_route_streams_resolved_content() -> None:
     assert "".join(deltas) == "Alpha"
 
 
+def test_sse_route_persister_failure_does_not_break_completed_stream() -> None:
+    """A post-stream persister that raises is swallowed: the already-completed
+    stream still returns 200 with a well-formed ``done`` frame (FIX 2)."""
+    calls: list[str] = []
+
+    async def exploding_persister(request, claims, resolution) -> None:  # noqa: ANN001
+        calls.append("called")
+        raise RuntimeError("db is on fire")
+
+    app = FastAPI()
+    app.include_router(
+        build_router(
+            lambda: _make_council(MockLLM(_ALPHA_WINS), FakePublisher()),
+            persist_council=exploding_persister,
+        )
+    )
+    client = TestClient(app)
+    response = client.post(
+        "/magi/council",
+        json={
+            "thread_id": "t1",
+            "user_message": "hi",
+            "strategy": "MAJORITY",
+            "councillor_ids": ["caspar", "balthasar", "melchior"],
+            "context_attachments": [],
+        },
+    )
+    assert response.status_code == 200
+    body = response.text
+    assert "event: done" in body  # stream completed normally
+    deltas = [
+        json.loads(line[len("data: ") :])["delta"]
+        for line in body.splitlines()
+        if line.startswith("data: ") and '"delta"' in line
+    ]
+    assert "".join(deltas) == "Alpha"  # full resolution still streamed
+    assert calls == ["called"]  # persister ran and raised, but was isolated
+
+
 def test_sse_route_unknown_councillor_returns_400() -> None:
     client = _sse_client(MockLLM(_ALPHA_WINS), FakePublisher())
     response = client.post(

@@ -98,6 +98,11 @@ class MagiPlugin:
         #: Handler ref returned by the constitution subscriber, kept for
         #: symmetric unsubscribe in :meth:`shutdown`.
         self._constitution_handler: Callable[[str, Any], Awaitable[None]] | None = None
+        #: Optional async session factory (Slice 5.9). When set *before*
+        #: ``startup``, the council path persists conversations via the opt-in
+        #: seam. Left ``None`` by default so existing behaviour/tests are
+        #: byte-for-byte unchanged — no DB writes.
+        self._session_factory: Any | None = None
 
     # ------------------------------------------------------------------
     # Roster accessors
@@ -254,12 +259,37 @@ class MagiPlugin:
             log.debug("magi_schema_registry_deferred", reason=str(exc), slice="5.5")
 
     def _mount_router(self: MagiPlugin, app: FastAPI) -> None:
-        """Mount the Slice 5.5 SSE council router on ``app``."""
-        from rigpa_magi.router import build_router
+        """Mount the SSE council router and the Slice 5.9 threads router.
+
+        The council router carries the 5.7 evidence and 5.8 policy seams plus
+        the new opt-in 5.9 persistence seam (``None`` unless a session factory
+        was configured — default behaviour is unchanged). The threads router is
+        purely additive (cursor-paginated history at ``/api/v1/magi``).
+        """
+        from rigpa_magi.router import build_router, build_threads_router
 
         app.include_router(
-            build_router(self._make_council, self._attach_evidence, self._policy.evaluate)
+            build_router(
+                self._make_council,
+                self._attach_evidence,
+                self._policy.evaluate,
+                self._build_persister(),
+            )
         )
+        app.include_router(build_threads_router())
+
+    def _build_persister(self: MagiPlugin) -> Any | None:
+        """Return the opt-in council persistence seam, or ``None``.
+
+        Only wired when ``_session_factory`` was configured before startup;
+        otherwise the council path performs no DB writes (default).
+        """
+        if self._session_factory is None:
+            return None
+        from rigpa_magi.persistence import build_council_persister
+
+        model_by_councillor = {c.id: c.model for c in self._roster}
+        return build_council_persister(self._session_factory, model_by_councillor)
 
     def _make_council(self: MagiPlugin) -> ModelCouncil:
         """Build a fresh :class:`ModelCouncil` wired to the kernel seams.
