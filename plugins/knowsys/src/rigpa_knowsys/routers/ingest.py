@@ -199,12 +199,18 @@ async def upload_document(
     # into the pipeline lets ingest populate notes_embeddings so /search runs
     # non-degraded. Absent (provider unbound) → None → embedding is skipped.
     embedding_service = getattr(request.app.state, "embedding_service", None)
+    # Slice 2.6 wiring: resolve the backlink graph adapter bound at startup
+    # (same app.state seam as embedding_service). When unbound, the pipeline
+    # defaults to a NoopGraphClient — notes_links rows persist to Postgres
+    # regardless, so backlinks work without a real KuzuDB/Neo4j client.
+    graph_client = getattr(request.app.state, "graph_client", None)
     background_tasks.add_task(
         run_ingest_pipeline,
         session,
         result.job_id,
         upload,
         embedding_service,
+        graph_client,
     )
     log.info(
         "knowsys_ingest_queued",
