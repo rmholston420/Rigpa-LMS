@@ -29,6 +29,7 @@ rigpa            = { workspace = true }
 rigpa-neurolink  = { workspace = true }
 rigpa-knowsys    = { workspace = true }
 rigpa-gnosis     = { workspace = true }
+rigpa-magi       = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -103,6 +104,7 @@ pythonpath = [
     ".",
     "plugins/gnosis",
     "plugins/knowsys",
+    "plugins/magi",
     "plugins/neurolink",
 ]
 markers = [

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rigpa-magi"
+version = "0.1.0"
+description = "Magi plugin for Rigpa-LMS — Slice 5.1 scaffold; councillor council logic lands in Slice 5.2+."
+requires-python = ">=3.13"
+dependencies = [
+    "rigpa",                     # kernel core (RigpaPlugin Protocol, ADR-001)
+    "fastapi>=0.115",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "structlog>=24.0",
+]
+
+[project.optional-dependencies]
+migrations = ["alembic>=1.13", "sqlalchemy>=2.0"]
+mcp = ["fastapi-mcp>=0.3"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+
+# Kernel plugin loader discovers Magi through this entry point (ADR-001).
+[project.entry-points."rigpa.plugins"]
+magi = "rigpa_magi.plugin:MagiPlugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rigpa_magi"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
