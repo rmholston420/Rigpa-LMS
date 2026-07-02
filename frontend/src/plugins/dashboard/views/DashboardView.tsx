@@ -40,6 +40,7 @@ const STATUS_COLOR: Record<string, string> = {
   ok: "var(--color-success, #2d6a4f)",
   up: "var(--color-success, #2d6a4f)",
   connected: "var(--color-success, #2d6a4f)",
+  active: "var(--color-success, #2d6a4f)",
   degraded: "var(--color-warning, #b7791f)",
   warning: "var(--color-warning, #b7791f)",
   down: "var(--color-danger, #b00020)",

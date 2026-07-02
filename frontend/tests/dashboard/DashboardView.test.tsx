@@ -18,6 +18,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import DashboardView from "@/plugins/dashboard/views/DashboardView";
 import { useDashboardStore } from "@/plugins/dashboard/store";
@@ -131,6 +132,46 @@ describe("DashboardView", () => {
     expect(practiceRows[0]).toHaveTextContent("shamatha");
     expect(practiceRows[0]).toHaveTextContent("20 min");
     expect(practiceRows[0]).toHaveTextContent("quality 4");
+  });
+
+  it("colors the EEG session pill green when active and muted when idle", async () => {
+    getMock.mockResolvedValue(
+      payload({
+        eeg_status: { connected: true, session_active: true, quality: "good" },
+      }),
+    );
+    const { unmount } = render(<DashboardView />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-eeg")).toBeInTheDocument(),
+    );
+    const activePills = within(
+      screen.getByTestId("dashboard-eeg"),
+    ).getAllByTestId("dashboard-status-pill");
+    const activePill = activePills[activePills.length - 1];
+    expect(activePill).toHaveTextContent("active");
+    expect(activePill).toHaveStyle({
+      background: "var(--color-success, #2d6a4f)",
+    });
+
+    unmount();
+    useDashboardStore.getState().reset();
+    getMock.mockResolvedValue(
+      payload({
+        eeg_status: { connected: true, session_active: false, quality: "good" },
+      }),
+    );
+    render(<DashboardView />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("dashboard-eeg")).toBeInTheDocument(),
+    );
+    const idlePills = within(
+      screen.getByTestId("dashboard-eeg"),
+    ).getAllByTestId("dashboard-status-pill");
+    const idlePill = idlePills[idlePills.length - 1];
+    expect(idlePill).toHaveTextContent("idle");
+    expect(idlePill).toHaveStyle({ background: "var(--color-muted)" });
   });
 
   it("renders honest empty states for empty lists", async () => {
