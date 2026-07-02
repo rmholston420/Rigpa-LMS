@@ -29,8 +29,8 @@ vi.mock("@sdk", async (importOriginal) => {
   };
 });
 
-vi.mock("react-force-graph-2d", () => ({
-  default: (props: {
+function forceGraphMock(testid: string) {
+  return (props: {
     graphData: { nodes: unknown[]; links: Record<string, unknown>[] };
     linkColor?: (l: unknown) => string;
   }) => {
@@ -40,12 +40,20 @@ vi.mock("react-force-graph-2d", () => ({
     }));
     return (
       <div
-        data-testid="force-graph"
+        data-testid={testid}
         data-nodes={JSON.stringify(props.graphData.nodes)}
         data-links={JSON.stringify(links)}
       />
     );
-  },
+  };
+}
+
+vi.mock("react-force-graph-2d", () => ({ default: forceGraphMock("force-graph") }));
+
+// WebGL is unavailable under jsdom; mock the 3D renderer so the wrapper's
+// import never boots three.js.
+vi.mock("react-force-graph-3d", () => ({
+  default: forceGraphMock("force-graph-3d"),
 }));
 
 beforeEach(() => {

@@ -14,8 +14,14 @@
  * degraded), an explicit empty state is shown instead of a bare canvas.
  */
 import { useMemo } from "react";
-import ForceGraph2D from "react-force-graph-2d";
 import { readThemeColor, selectTheme, useThemeStore } from "@/shell/themeStore";
+import DimensionalForceGraph from "@/shell/DimensionalForceGraph";
+import GraphDimensionToggle from "@/shell/GraphDimensionToggle";
+import {
+  selectGraphDemo,
+  useGraphDimensionStore,
+} from "@/shell/graphDimensionStore";
+import { DEMO_GRAPH } from "@/shell/demoGraph";
 import type { ClaimGraph, ClaimRelation } from "@/plugins/gnosis/store";
 
 // Light-mode fallbacks; live values come from the theme tokens
@@ -82,10 +88,13 @@ function Legend() {
 export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
   // Re-render (and re-read the JS-driven canvas colors) on a theme flip.
   useThemeStore(selectTheme);
+  // Demo is a dev-only affordance: even if the persisted flag is true, keep it
+  // inert in prod builds (where the toggle is hidden and can't be turned off).
+  const demo = useGraphDimensionStore(selectGraphDemo) && import.meta.env.DEV;
   const graphBg = readThemeColor("--graph-bg", "#ffffff");
   const graphNode = readThemeColor("--graph-node", "#333333");
 
-  const graphData = useMemo(() => {
+  const liveGraphData = useMemo(() => {
     if (graph === null) return { nodes: [], links: [] };
     return {
       nodes: graph.nodes.map((n) => ({ id: n.id, label: n.text || n.id })),
@@ -98,19 +107,31 @@ export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
     };
   }, [graph]);
 
-  const hasEdges = graph !== null && graph.edges.length > 0;
+  const graphData = demo ? DEMO_GRAPH : liveGraphData;
+  const showCanvas = demo || (graph !== null && graph.edges.length > 0);
 
   return (
     <section data-testid="gnosis-argument-graph" style={{ marginTop: "var(--space-4)" }}>
-      <h3 style={{ margin: "0 0 var(--space-2)" }}>Argument graph</h3>
+      <header
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "var(--space-2)",
+          margin: "0 0 var(--space-2)",
+        }}
+      >
+        <h3 style={{ margin: 0 }}>Argument graph</h3>
+        <GraphDimensionToggle />
+      </header>
 
-      {!hasEdges && (
+      {!showCanvas && (
         <p data-testid="gnosis-graph-empty" style={{ color: "var(--color-muted)" }}>
           {EMPTY_MESSAGE}
         </p>
       )}
 
-      {hasEdges && (
+      {showCanvas && (
         <>
           <Legend />
           <div
@@ -121,7 +142,7 @@ export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
               borderRadius: 4,
             }}
           >
-            <ForceGraph2D
+            <DimensionalForceGraph
               graphData={graphData}
               width={600}
               height={400}

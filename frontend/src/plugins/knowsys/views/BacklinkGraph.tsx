@@ -14,9 +14,15 @@
  */
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Share2 } from "lucide-react";
-import ForceGraph2D from "react-force-graph-2d";
 import { createRigpaClient } from "@sdk";
 import { readThemeColor, selectTheme, useThemeStore } from "@/shell/themeStore";
+import DimensionalForceGraph from "@/shell/DimensionalForceGraph";
+import GraphDimensionToggle from "@/shell/GraphDimensionToggle";
+import {
+  selectGraphDemo,
+  useGraphDimensionStore,
+} from "@/shell/graphDimensionStore";
+import { DEMO_GRAPH } from "@/shell/demoGraph";
 import {
   selectKnowsysBacklinks,
   selectKnowsysBacklinksError,
@@ -47,6 +53,9 @@ export default function BacklinkGraph() {
   // Subscribe to the theme so the canvas re-renders (and re-reads its
   // JS-driven colors) whenever the user flips light/dark.
   useThemeStore(selectTheme);
+  // Demo is a dev-only affordance: even if the persisted flag is true, keep it
+  // inert in prod builds (where the toggle is hidden and can't be turned off).
+  const demo = useGraphDimensionStore(selectGraphDemo) && import.meta.env.DEV;
   const graphBg = readThemeColor("--graph-bg", "#ffffff");
   const graphNode = readThemeColor("--graph-node", "#333333");
   const linkColor = readThemeColor("--graph-link", LINK_COLOR);
@@ -201,6 +210,7 @@ export default function BacklinkGraph() {
           />
           Property graph
         </label>
+        <GraphDimensionToggle />
       </div>
 
       {source === "backlinks" && (
@@ -243,21 +253,21 @@ export default function BacklinkGraph() {
 
       {source === "backlinks" && (
         <div style={{ marginTop: "var(--space-3)" }}>
-          {status === "loading" && (
+          {!demo && status === "loading" && (
             <p style={{ color: "var(--color-muted)" }}>Loading backlinks...</p>
           )}
 
-          {status === "error" && (
+          {!demo && status === "error" && (
             <p role="alert" style={{ color: "var(--color-danger, #b00020)" }}>
               {error}
             </p>
           )}
 
-          {status === "success" && backlinks.length === 0 && (
+          {!demo && status === "success" && backlinks.length === 0 && (
             <p style={{ color: "var(--color-muted)" }}>No backlinks</p>
           )}
 
-          {status === "success" && backlinks.length > 0 && (
+          {(demo || (status === "success" && backlinks.length > 0)) && (
             <div
               data-testid="knowsys-backlink-graph"
               style={{
@@ -266,8 +276,8 @@ export default function BacklinkGraph() {
                 borderRadius: 4,
               }}
             >
-              <ForceGraph2D
-                graphData={backlinkGraphData}
+              <DimensionalForceGraph
+                graphData={demo ? DEMO_GRAPH : backlinkGraphData}
                 width={600}
                 height={400}
                 backgroundColor={graphBg}
@@ -286,25 +296,25 @@ export default function BacklinkGraph() {
 
       {source === "property" && (
         <div style={{ marginTop: "var(--space-3)" }}>
-          {pgStatus === "loading" && (
+          {!demo && pgStatus === "loading" && (
             <p style={{ color: "var(--color-muted)" }}>
               Loading property graph...
             </p>
           )}
 
-          {pgStatus === "error" && (
+          {!demo && pgStatus === "error" && (
             <p role="alert" style={{ color: "var(--color-danger, #b00020)" }}>
               {pgError}
             </p>
           )}
 
-          {pgStatus === "success" && pgNodes.length === 0 && (
+          {!demo && pgStatus === "success" && pgNodes.length === 0 && (
             <p style={{ color: "var(--color-muted)" }}>
               No property-graph edges yet — ingest cross-linked notes
             </p>
           )}
 
-          {pgStatus === "success" && pgNodes.length > 0 && (
+          {(demo || (pgStatus === "success" && pgNodes.length > 0)) && (
             <div
               data-testid="knowsys-property-graph"
               style={{
@@ -313,8 +323,8 @@ export default function BacklinkGraph() {
                 borderRadius: 4,
               }}
             >
-              <ForceGraph2D
-                graphData={propertyGraphData}
+              <DimensionalForceGraph
+                graphData={demo ? DEMO_GRAPH : propertyGraphData}
                 width={600}
                 height={400}
                 backgroundColor={graphBg}
