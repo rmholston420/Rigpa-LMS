@@ -1,17 +1,15 @@
 /**
- * Knowsys · FSRS review queue (skeleton, Slice 2.8).
+ * Knowsys · FSRS review queue.
  *
- * Real FSRS scheduling and card interaction land in a follow-up PR.
- * Wired to the generated SDK to enforce ADR-010's "no hand-rolled
- * clients" rule.
+ * Honest empty state: no review or FSRS scheduling endpoint is mounted in
+ * the knowsys SDK yet, so there is no queue to render and no fabricated
+ * cards are shown. The view states plainly that review is unavailable.
+ *
+ * Awaiting backend endpoint: GET review-queue (FSRS, not yet mounted).
  */
 import { RefreshCw } from "lucide-react";
-import { createRigpaClient } from "@sdk";
-
-const client = createRigpaClient({ baseUrl: "" });
 
 export default function ReviewQueue() {
-  void client;
   return (
     <section aria-labelledby="knowsys-review-heading">
       <header
@@ -31,8 +29,8 @@ export default function ReviewQueue() {
         </h2>
       </header>
       <p style={{ color: "var(--color-muted)" }}>
-        FSRS scheduling UI lands in a follow-up polish PR. This skeleton
-        confirms the route is registered and the chunk is code-split.
+        No cards to review. The review queue is unavailable until the FSRS
+        review API is mounted.
       </p>
     </section>
   );

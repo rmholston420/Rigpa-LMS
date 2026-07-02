@@ -1,30 +1,25 @@
 /**
- * Knowsys · Note editor view (skeleton, Slice 2.8).
+ * Knowsys · Note editor view.
  *
- * Imports TipTap 2.5 to prove tree-shaking + chunk isolation. Real
- * editor UX (slash commands, backlinks, autosave) lands in a follow-up
- * polish PR.
+ * TipTap runs as a purely local draft surface. There is no note-save or
+ * get-note endpoint in the knowsys SDK yet, so nothing here is persisted;
+ * the UI states this plainly rather than implying autosave. No fabricated
+ * data or fake fetches.
  *
- * SDK is imported to enforce the "no hand-rolled clients" rule from
- * ADR-010; the fetch is not yet wired.
+ * Awaiting backend endpoints: GET get-note and POST note-save (not yet
+ * mounted).
  */
 import { useParams } from "react-router-dom";
 import { FileText } from "lucide-react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { createRigpaClient } from "@sdk";
-
-const client = createRigpaClient({ baseUrl: "" });
 
 export default function NoteEditor() {
   const { id } = useParams<{ id: string }>();
   const editor = useEditor({
     extensions: [StarterKit],
-    content: `<p>Note ${id ?? "?"} — editor skeleton. Real wiring in a follow-up PR.</p>`,
+    content: `<p>Local draft for note ${id ?? "?"}.</p>`,
   });
-
-  // Silence unused-var check while the SDK is not yet wired.
-  void client;
 
   return (
     <section aria-labelledby="knowsys-editor-heading">
@@ -44,6 +39,9 @@ export default function NoteEditor() {
           Editor
         </h2>
       </header>
+      <p style={{ color: "var(--color-muted)" }}>
+        Local draft only, not yet persisted (no note API).
+      </p>
       <div
         style={{
           border: "1px solid var(--color-border)",

@@ -27,9 +27,11 @@ describe("knowsys extension registration", () => {
     expect(p.designTokens).toEqual({ "--knowsys-accent": "#2d6a4f" });
   });
 
-  it("contributes the four Knowsys routes with lucide icon names", () => {
+  it("contributes the six Knowsys routes with lucide icon names", () => {
     const expected = [
       { path: "/knowsys", label: "Notes", icon: "BookOpen" },
+      { path: "/knowsys/search", label: "Search", icon: "Search" },
+      { path: "/knowsys/ingest", label: "Ingest", icon: "Upload" },
       { path: "/knowsys/notes/:id", label: "Note", icon: "FileText" },
       { path: "/knowsys/review", label: "Review", icon: "RefreshCw" },
       { path: "/knowsys/graph", label: "Graph", icon: "Share2" },

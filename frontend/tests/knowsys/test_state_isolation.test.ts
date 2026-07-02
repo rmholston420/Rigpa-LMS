@@ -11,7 +11,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { create } from "zustand";
 import {
+  selectKnowsysBacklinks,
+  selectKnowsysBacklinksStatus,
+  selectKnowsysIngestStatus,
   selectKnowsysNotes,
+  selectKnowsysSearchResults,
+  selectKnowsysSearchStatus,
   selectKnowsysSelectedNoteId,
   useKnowsysStore,
 } from "@/plugins/knowsys/store";
@@ -30,7 +35,21 @@ const useOtherStore = create<OtherPluginState>((set) => ({
 
 describe("knowsys state isolation", () => {
   beforeEach(() => {
-    useKnowsysStore.setState({ notes: [], selectedNoteId: null });
+    useKnowsysStore.setState({
+      notes: [],
+      selectedNoteId: null,
+      searchResults: [],
+      searchStatus: "idle",
+      searchError: null,
+      retrievalDurationMs: null,
+      backlinks: [],
+      backlinksStatus: "idle",
+      backlinksError: null,
+      backlinksNoteId: null,
+      ingestStatus: "idle",
+      ingestError: null,
+      ingestResult: null,
+    });
     useOtherStore.setState({ value: 0 });
   });
 
@@ -69,5 +88,55 @@ describe("knowsys state isolation", () => {
     const state = useKnowsysStore.getState();
     expect(selectKnowsysNotes(state)).toHaveLength(2);
     expect(selectKnowsysSelectedNoteId(state)).toBe("n2");
+  });
+
+  it("defaults the search/backlinks/ingest workflows to idle", () => {
+    const state = useKnowsysStore.getState();
+    expect(selectKnowsysSearchStatus(state)).toBe("idle");
+    expect(selectKnowsysSearchResults(state)).toHaveLength(0);
+    expect(selectKnowsysBacklinksStatus(state)).toBe("idle");
+    expect(selectKnowsysBacklinks(state)).toHaveLength(0);
+    expect(selectKnowsysIngestStatus(state)).toBe("idle");
+  });
+
+  it("keeps the new workflow writes inside the knowsys slice", () => {
+    useKnowsysStore
+      .getState()
+      .setSearchSuccess(
+        [
+          {
+            note_id: "n1",
+            title: "One",
+            score: 0.5,
+            snippet: "s",
+          },
+        ],
+        12,
+      );
+    useKnowsysStore
+      .getState()
+      .setBacklinksSuccess("n1", [
+        {
+          source_note_id: "n2",
+          anchor_text: "a",
+          raw_target: "[[n1]]",
+          is_broken: false,
+        },
+      ]);
+    useKnowsysStore.getState().setIngestSuccess({
+      job_id: "job-1",
+      state: "QUEUED",
+      dedup_hit: false,
+      content_hash: "h",
+    });
+
+    // Other plugin untouched.
+    expect(useOtherStore.getState().value).toBe(0);
+    // Knowsys workflows updated via selectors.
+    const state = useKnowsysStore.getState();
+    expect(selectKnowsysSearchResults(state)).toHaveLength(1);
+    expect(selectKnowsysSearchStatus(state)).toBe("success");
+    expect(selectKnowsysBacklinks(state)).toHaveLength(1);
+    expect(selectKnowsysIngestStatus(state)).toBe("success");
   });
 });
