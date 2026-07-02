@@ -53,7 +53,9 @@ export default function BacklinkGraph() {
   // Subscribe to the theme so the canvas re-renders (and re-reads its
   // JS-driven colors) whenever the user flips light/dark.
   useThemeStore(selectTheme);
-  const demo = useGraphDimensionStore(selectGraphDemo);
+  // Demo is a dev-only affordance: even if the persisted flag is true, keep it
+  // inert in prod builds (where the toggle is hidden and can't be turned off).
+  const demo = useGraphDimensionStore(selectGraphDemo) && import.meta.env.DEV;
   const graphBg = readThemeColor("--graph-bg", "#ffffff");
   const graphNode = readThemeColor("--graph-node", "#333333");
   const linkColor = readThemeColor("--graph-link", LINK_COLOR);

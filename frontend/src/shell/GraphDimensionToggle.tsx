@@ -49,18 +49,21 @@ export default function GraphDimensionToggle() {
         ))}
       </div>
 
-      <label
-        data-testid="graph-demo-toggle"
-        style={{ display: "flex", gap: "var(--space-1)" }}
-      >
-        <input
-          type="checkbox"
-          aria-label="Show demo graph data"
-          checked={demo}
-          onChange={(e) => setDemo(e.target.checked)}
-        />
-        Demo data
-      </label>
+      {/* Dev-only verification affordance — never rendered in prod builds. */}
+      {import.meta.env.DEV && (
+        <label
+          data-testid="graph-demo-toggle"
+          style={{ display: "flex", gap: "var(--space-1)" }}
+        >
+          <input
+            type="checkbox"
+            aria-label="Show demo graph data"
+            checked={demo}
+            onChange={(e) => setDemo(e.target.checked)}
+          />
+          Demo data
+        </label>
+      )}
     </div>
   );
 }

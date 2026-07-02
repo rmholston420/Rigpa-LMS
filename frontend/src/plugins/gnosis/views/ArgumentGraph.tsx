@@ -88,7 +88,9 @@ function Legend() {
 export default function ArgumentGraph({ graph }: { graph: ClaimGraph | null }) {
   // Re-render (and re-read the JS-driven canvas colors) on a theme flip.
   useThemeStore(selectTheme);
-  const demo = useGraphDimensionStore(selectGraphDemo);
+  // Demo is a dev-only affordance: even if the persisted flag is true, keep it
+  // inert in prod builds (where the toggle is hidden and can't be turned off).
+  const demo = useGraphDimensionStore(selectGraphDemo) && import.meta.env.DEV;
   const graphBg = readThemeColor("--graph-bg", "#ffffff");
   const graphNode = readThemeColor("--graph-node", "#333333");
 
