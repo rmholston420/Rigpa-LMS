@@ -39,16 +39,14 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Protocol
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Protocol
 
 import structlog
-
 from rigpa.core.llm import LLMMessage, get_gateway
 from rigpa.protocols.provenance import ProvenanceRecord, license_detect
 
 from rigpa_gnosis.pipeline.prompts.citation import (
-    extract_citation_indices,
     extract_claims_from_prose,
 )
 from rigpa_gnosis.pipeline.prompts.synthesis import (
@@ -61,9 +59,11 @@ from rigpa_gnosis.pipeline.schemas import (
     SearchResult,
     SynthesisOutput,
 )
-from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.pipeline.utils.parsing import extract_json_object
 from rigpa_gnosis.services.events import publish_stage_complete
+
+if TYPE_CHECKING:
+    from rigpa_gnosis.pipeline.state import GnosisState
 
 log = structlog.get_logger(__name__)
 _stdlog = logging.getLogger(__name__)
@@ -96,7 +96,7 @@ class SynthesizeNodeError(RuntimeError):
 
 
 class EmbeddingLike(Protocol):
-    """Minimal EmbeddingService surface used by SYNTHESIZE.
+    r"""Minimal EmbeddingService surface used by SYNTHESIZE.
 
     We accept the full :class:`~rigpa_knowsys.services.embedding\\
 .protocol.EmbeddingService` from Knowsys as well, but only require the
@@ -352,11 +352,11 @@ class ResearchSynthesizeNode:
             try:
                 retrieval_ts = datetime.fromisoformat(source.retrieved_at)
                 if retrieval_ts.tzinfo is None:
-                    retrieval_ts = retrieval_ts.replace(tzinfo=timezone.utc)
+                    retrieval_ts = retrieval_ts.replace(tzinfo=UTC)
             except ValueError:
-                retrieval_ts = datetime.now(timezone.utc)
+                retrieval_ts = datetime.now(UTC)
         else:
-            retrieval_ts = datetime.now(timezone.utc)
+            retrieval_ts = datetime.now(UTC)
 
         # Trust tier: knowsys / memory internal sources → tier 1 (first-
         # party), open_web defaults to tier 3. Peer-reviewed (tier 2)

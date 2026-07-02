@@ -11,10 +11,13 @@ Identical algorithm to Gen 1 (Welch's PSD) but with 14-bit ADC normalisation:
 """
 from __future__ import annotations
 
-from typing import Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.signal import welch
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 # ---------------------------------------------------------------------------
 # ADC normalisation constants — Muse S Athena (14-bit)

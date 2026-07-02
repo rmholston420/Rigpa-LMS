@@ -13,10 +13,10 @@ relative to the per-subject baseline captured during calibration.
 """
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class FocusState(str, Enum):
+class FocusState(StrEnum):
     """Discrete focus states derived from EEG band-power analysis."""
 
     HIGH_FOCUS     = "high_focus"

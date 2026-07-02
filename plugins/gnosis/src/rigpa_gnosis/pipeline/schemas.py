@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -414,8 +414,6 @@ class ValidationReport(BaseModel):
 #: untouched; ``weaken`` softens phrasing (Slice 4.8 delivery step
 #: applies the transform); ``reject`` demotes ``validated=True`` claims
 #: to ``validated=False`` and forces the 5%-gate re-evaluation.
-from typing import Literal
-
 CritiqueRecommendation = Literal["accept", "weaken", "reject"]
 
 

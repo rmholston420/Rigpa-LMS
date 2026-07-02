@@ -21,29 +21,25 @@ depends on.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-
 from rigpa.core.events import get_event_bus
 from rigpa.core.llm import LLMMessage, LLMResponse, WorkloadHint, set_gateway
 from rigpa.protocols.provenance import ProvenanceRecord, license_detect
-
 from rigpa_gnosis.pipeline.nodes.synthesize import (
     ResearchSynthesizeNode,
     SynthesizeNodeError,
     run_synthesize,
 )
 from rigpa_gnosis.pipeline.schemas import (
-    Claim,
     ResearchScope,
     SearchResult,
     SynthesisOutput,
 )
 from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.services.events import STAGE_COMPLETE_TOPIC
-
 
 # ---------------------------------------------------------------------------
 # Fixtures / doubles
@@ -76,7 +72,7 @@ def _mk_result(
         snippet=snippet or f"Snippet body for result {idx}.",
         relevance_score=relevance,
         credibility_score=0.5,
-        retrieved_at=datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc).isoformat(),
+        retrieved_at=datetime(2026, 7, 1, 12, 0, tzinfo=UTC).isoformat(),
     )
 
 

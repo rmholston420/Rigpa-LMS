@@ -76,7 +76,7 @@ async def test_embed_is_deterministic_for_identical_inputs(live_service) -> None
     a = await live_service.embed("determinism check")
     b = await live_service.embed("determinism check")
     # Cosine similarity should be effectively 1.
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
     norm_a = math.sqrt(sum(x * x for x in a))
     norm_b = math.sqrt(sum(x * x for x in b))
     cos = dot / (norm_a * norm_b)

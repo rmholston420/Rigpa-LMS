@@ -25,18 +25,15 @@ import json
 from typing import Any
 
 import pytest
-
 from rigpa.core.llm import LLMMessage, LLMResponse, WorkloadHint, set_gateway
 from rigpa_gnosis.pipeline.nodes.plan import (
     _MAX_ITER,
     _MAX_SUBAGENTS,
     PlanNodeError,
-    ResearchPlanNode,
     run_plan,
 )
 from rigpa_gnosis.pipeline.schemas import PlanOutput, ResearchScope, SubTask
 from rigpa_gnosis.pipeline.state import GnosisState
-
 
 # ---------------------------------------------------------------------------
 # Fixtures / doubles

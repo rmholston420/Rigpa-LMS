@@ -20,11 +20,9 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import asdict
 
 import pytest
 from fastapi import FastAPI
-
 from rigpa.core.events import get_event_bus
 from rigpa_gnosis.plugin import GnosisPlugin
 from rigpa_gnosis.subscribers.knowsys import (

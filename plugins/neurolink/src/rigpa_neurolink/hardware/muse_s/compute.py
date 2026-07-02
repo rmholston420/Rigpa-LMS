@@ -18,10 +18,13 @@ Band definitions (Hz):
 """
 from __future__ import annotations
 
-from typing import Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.signal import welch
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 # ---------------------------------------------------------------------------
 # ADC normalisation constants — Muse S Gen 1

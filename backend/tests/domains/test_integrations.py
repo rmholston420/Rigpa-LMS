@@ -9,7 +9,6 @@ from rigpa.domains.integrations.ollama import OllamaIntegration
 from rigpa.domains.integrations.searxng import SearXNGClient
 from rigpa.domains.integrations.github_nexus import GitHubNexus
 from rigpa.domains.integrations.schemas import (
-    OllamaModelsResponse,
     SearchResponse,
     OllamaModel,
 )

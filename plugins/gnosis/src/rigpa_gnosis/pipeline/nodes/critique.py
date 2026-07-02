@@ -33,14 +33,12 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import structlog
-
 from rigpa.core.llm import LLMMessage, get_gateway
 
 from rigpa_gnosis.pipeline.nodes.validate import (
-    FAILURE_MODE_CONFIDENCE_GATE,
     _GATE_FRACTION,
     _ZERO_TOLERANCE_MIN,
 )
@@ -59,13 +57,15 @@ from rigpa_gnosis.pipeline.schemas import (
     SynthesisOutput,
     ValidationReport,
 )
-from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.pipeline.utils.parsing import extract_json_object
 from rigpa_gnosis.services.events import (
     publish_confidence_delta,
     publish_stage_complete,
 )
 from rigpa_gnosis.services.logos_query import LOGOSQueryService, UnknownAxiomError
+
+if TYPE_CHECKING:
+    from rigpa_gnosis.pipeline.state import GnosisState
 
 log = structlog.get_logger(__name__)
 _stdlog = logging.getLogger(__name__)

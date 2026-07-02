@@ -56,23 +56,24 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from rigpa_gnosis.models.research import ResearchStage, ResearchThread
 from rigpa_gnosis.pipeline.prompts.report_writer import build_report
-from rigpa_gnosis.pipeline.schemas import ResearchReport
-from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.services.events import (
     publish_embedding_ready,
     publish_research_started,
     publish_stage_complete,
 )
-from rigpa_gnosis.services.knowsys_writeback import KnowsysWritebackClient
-from rigpa_gnosis.services.qdrant_upserter import QdrantClaimUpserter
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from rigpa_gnosis.pipeline.schemas import ResearchReport
+    from rigpa_gnosis.pipeline.state import GnosisState
+    from rigpa_gnosis.services.knowsys_writeback import KnowsysWritebackClient
+    from rigpa_gnosis.services.qdrant_upserter import QdrantClaimUpserter
 
 __all__ = ["run_deliver", "ResearchDeliverNode", "DeliverNodeError"]
 
@@ -104,7 +105,7 @@ class ResearchDeliverNode:
     def __init__(
         self,
         *,
-        session: "AsyncSession | None" = None,
+        session: AsyncSession | None = None,
         publish_event: bool = True,
         knowsys_client: KnowsysWritebackClient | None = None,
         qdrant_upserter: QdrantClaimUpserter | None = None,
@@ -288,7 +289,7 @@ class ResearchDeliverNode:
     async def _persist_stage(
         self,
         *,
-        session: "AsyncSession",
+        session: AsyncSession,
         thread_id: str,
         report: ResearchReport,
         scope_hash: str,
@@ -308,7 +309,7 @@ class ResearchDeliverNode:
         """
         from sqlalchemy import select
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Ensure the thread row exists (idempotent — DELIVER is normally
         # invoked after SCOPE already inserted the row, but tests may
@@ -384,7 +385,7 @@ class ResearchDeliverNode:
 async def run_deliver(
     state: GnosisState,
     *,
-    session: "AsyncSession | None" = None,
+    session: AsyncSession | None = None,
     publish_event: bool = True,
     knowsys_client: KnowsysWritebackClient | None = None,
     qdrant_upserter: QdrantClaimUpserter | None = None,

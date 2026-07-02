@@ -23,14 +23,12 @@ Plus D24 repayment: zero-norm claim embeddings raise
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-
 from rigpa.core.events import get_event_bus
 from rigpa.protocols.provenance import ProvenanceRecord
-
 from rigpa_gnosis.pipeline.nodes.validate import (
     FAILURE_MODE_CONFIDENCE_GATE,
     ResearchValidateNode,
@@ -49,7 +47,6 @@ from rigpa_gnosis.pipeline.schemas import (
 )
 from rigpa_gnosis.pipeline.state import GnosisState
 from rigpa_gnosis.services.events import CONFIDENCE_DELTA_TOPIC, STAGE_COMPLETE_TOPIC
-
 
 # ---------------------------------------------------------------------------
 # Fixtures / doubles
@@ -78,7 +75,7 @@ _BAD_VEC: list[float] = [-0.5, -0.4, -0.3, -0.2, -0.1, -0.05, -0.05, -0.05]
 def _mk_provenance(url: str) -> ProvenanceRecord:
     return ProvenanceRecord(
         source_url=url,
-        retrieval_timestamp=datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc),
+        retrieval_timestamp=datetime(2026, 7, 1, 12, 0, tzinfo=UTC),
         embedding_model_id="BAAI/bge-base-en-v1.5",
         confidence=0.8,
         trust_tier=3,
@@ -119,7 +116,7 @@ def _mk_result(
         snippet=snippet or f"Evidence snippet {idx}.",
         relevance_score=0.8,
         credibility_score=0.5,
-        retrieved_at=datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc).isoformat(),
+        retrieved_at=datetime(2026, 7, 1, 12, 0, tzinfo=UTC).isoformat(),
         raw_embedding=embedding,
     )
 
@@ -536,7 +533,7 @@ class TestValidateGuardrails:
 
 class TestValidationReportArithmetic:
     def test_failed_le_total_validator(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             ValidationReport(
                 thread_id="t",
                 total_claims=3,

@@ -8,7 +8,6 @@ never imported when running in mock mode — critical for test isolation.
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 log = logging.getLogger(__name__)
 
@@ -16,7 +15,7 @@ log = logging.getLogger(__name__)
 def create_adapter(
     adapter_type: str = "mock",
     device_model: str = "muse_s_gen1",
-    address: Optional[str] = None,
+    address: str | None = None,
 ):
     """Factory function that instantiates the correct hardware adapter.
 
@@ -48,8 +47,8 @@ def create_adapter(
     # Mock — no hardware imports, safe for all test environments
     # ------------------------------------------------------------------
     if adapter_type == "mock":
-        from rigpa_neurolink.hardware.mock import MockAdapter
         from rigpa_neurolink.hardware.base import DeviceModel
+        from rigpa_neurolink.hardware.mock import MockAdapter
 
         dm = DeviceModel.MUSE_S_ATHENA if device_model == "muse_s_athena" else DeviceModel.MUSE_S_GEN1
         log.info("Creating MockAdapter (device_model=%s)", dm.value)
@@ -77,7 +76,9 @@ def create_adapter(
     # Muse S Athena — BLE (OpenMuse subprocess)
     # ------------------------------------------------------------------
     if adapter_type == "ble" and device_model == "muse_s_athena":
-        from rigpa_neurolink.hardware.muse_athena.ble_adapter import AthenaBlueAdapter  # noqa: PLC0415
+        from rigpa_neurolink.hardware.muse_athena.ble_adapter import (
+            AthenaBlueAdapter,  # noqa: PLC0415
+        )
 
         log.info("Creating AthenaBlueAdapter (address=%s)", address)
         return AthenaBlueAdapter(address=address)

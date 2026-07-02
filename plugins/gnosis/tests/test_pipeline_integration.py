@@ -55,10 +55,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from rigpa.core.events import get_event_bus
 from rigpa.core.llm import LLMMessage, LLMResponse, WorkloadHint, set_gateway
-
 from rigpa_gnosis.pipeline.graph import (
     PipelineDependencies,
     build_graph,
@@ -72,7 +70,6 @@ from rigpa_gnosis.pipeline.state import new_initial_state
 from rigpa_gnosis.services.events import EMBEDDING_READY_TOPIC
 from rigpa_gnosis.services.qdrant_upserter import QdrantClaimUpserter
 from rigpa_gnosis.settings import GnosisSettings
-
 
 # ---------------------------------------------------------------------------
 # Fixture-corpus loader

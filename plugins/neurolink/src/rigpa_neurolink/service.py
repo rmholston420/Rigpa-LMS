@@ -7,14 +7,16 @@ here so that the router stays a thin HTTP adapter.
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import TYPE_CHECKING
 
-from rigpa_neurolink.hub import EEGHub
 from rigpa_neurolink.schemas import (
     BandPowerResponse,
     CalibrationResponse,
     EEGStateResponse,
 )
+
+if TYPE_CHECKING:
+    from rigpa_neurolink.hub import EEGHub
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +107,7 @@ class NeuroLinkService:
         ``baseline_alpha`` becomes non-``None``.
         """
         import asyncio
+
         from rigpa_neurolink.calibration import CalibrationSession
 
         session = CalibrationSession(self._hub)

@@ -102,24 +102,24 @@ class GnosisState(TypedDict, total=False):
     # --- SYNTHESIZE stage output (Slice 4.5) -----------------------------
     #: The full structured synthesis. ``None``/absent until SYNTHESIZE
     #: completes. Consumed by VALIDATE (Slice 4.6) and DELIVER (Slice 4.8).
-    synthesis: "SynthesisOutput"
+    synthesis: SynthesisOutput
 
     # --- VALIDATE stage output (Slice 4.6) -------------------------------
     #: Aggregate confidence-gate outcome. Absent until VALIDATE runs.
     #: Consumed by CRITIQUE (Slice 4.7) and DELIVER (Slice 4.8).
-    validation: "ValidationReport"
+    validation: ValidationReport
 
     # --- CRITIQUE stage output (Slice 4.7) -------------------------------
     #: Aggregate adversarial-review outcome. Absent until CRITIQUE runs.
     #: Consumed by DELIVER (Slice 4.8) and the graph runner.
-    critique: "CritiqueReport"
+    critique: CritiqueReport
 
     # --- DELIVER stage output (Slice 4.9) --------------------------------
     #: The final :class:`~rigpa_gnosis.pipeline.schemas.ResearchReport`
     #: assembled by DELIVER. Absent until DELIVER runs. Consumed by the
     #: HTTP layer (returned as the API response body) and by graph-
     #: runner tests that assert end-to-end reachability.
-    final: "ResearchReport"
+    final: ResearchReport
 
     #: Short frozen tag identifying why the pipeline halted. Slice 4.6
     #: emits ``"confidence_gate_triggered"``; Slice 4.7 emits

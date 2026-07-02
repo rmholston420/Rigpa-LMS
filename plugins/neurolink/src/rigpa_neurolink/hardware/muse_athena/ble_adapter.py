@@ -9,10 +9,10 @@ Key differences from the Gen 1 adapter:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import subprocess
 import time
-from typing import Optional
 
 from rigpa_neurolink.hardware.base import (
     ConnectionMethod,
@@ -42,13 +42,13 @@ class AthenaBlueAdapter(HardwareAdapter):
         Optional BLE MAC address for direct connection.
     """
 
-    def __init__(self, address: Optional[str] = None) -> None:
+    def __init__(self, address: str | None = None) -> None:
         self._address = address
-        self._proc: Optional[subprocess.Popen] = None  # type: ignore[type-arg]
+        self._proc: subprocess.Popen | None = None  # type: ignore[type-arg]
         self._eeg_inlet = None   # pylsl.StreamInlet for EEG
         self._fnirs_inlet = None  # pylsl.StreamInlet for fNIRS (optional)
-        self._pump_task: Optional[asyncio.Task] = None  # type: ignore[type-arg]
-        self._latest_sample: Optional[EEGSample] = None
+        self._pump_task: asyncio.Task | None = None  # type: ignore[type-arg]
+        self._latest_sample: EEGSample | None = None
         self._connected: bool = False
         self._fnirs_decoder = FNIRSDecoder()
 
@@ -60,7 +60,7 @@ class AthenaBlueAdapter(HardwareAdapter):
     def connection_method(self) -> ConnectionMethod:
         return ConnectionMethod.BLE
 
-    async def connect(self, address: Optional[str] = None) -> None:
+    async def connect(self, address: str | None = None) -> None:
         import pylsl  # lazy import
 
         addr = address or self._address
@@ -111,17 +111,13 @@ class AthenaBlueAdapter(HardwareAdapter):
 
         if self._pump_task and not self._pump_task.done():
             self._pump_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._pump_task
-            except asyncio.CancelledError:
-                pass
 
         for inlet in (self._eeg_inlet, self._fnirs_inlet):
             if inlet is not None:
-                try:
+                with contextlib.suppress(Exception):
                     inlet.close_stream()
-                except Exception:
-                    pass
         self._eeg_inlet = None
         self._fnirs_inlet = None
 

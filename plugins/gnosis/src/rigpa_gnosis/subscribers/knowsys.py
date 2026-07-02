@@ -33,7 +33,6 @@ import logging
 from typing import Any
 
 import structlog
-
 from rigpa.core.events import get_event_bus
 
 log = structlog.get_logger(__name__)

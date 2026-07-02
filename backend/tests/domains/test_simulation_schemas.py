@@ -1,7 +1,7 @@
 """Tests for domains/goals/simulation.py schemas and helper functions."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 import pytest
 

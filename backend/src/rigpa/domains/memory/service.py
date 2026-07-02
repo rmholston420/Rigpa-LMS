@@ -16,7 +16,6 @@ from rigpa.domains.memory.schemas import (
     MemoryCreate,
     MemoryGraph,
     MemoryLink,
-    MemoryQueryResponse,
     MemoryResponse,
 )
 

@@ -27,11 +27,9 @@ re-verification.
 from __future__ import annotations
 
 import uuid
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-
 from rigpa_gnosis.pipeline import graph as graph_mod
 from rigpa_gnosis.pipeline.graph import (
     STAGE_NODE_NAMES,
@@ -42,6 +40,9 @@ from rigpa_gnosis.pipeline.graph import (
 from rigpa_gnosis.pipeline.nodes.deliver import DeliverNodeError, run_deliver
 from rigpa_gnosis.pipeline.schemas import ResearchScope, SynthesisOutput
 from rigpa_gnosis.pipeline.state import GnosisState
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Small Pydantic factories

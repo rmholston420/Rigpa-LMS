@@ -73,7 +73,7 @@ def claim_point_id(claim_id: str) -> str:
     return str(uuid.uuid5(CLAIM_ID_NAMESPACE, claim_id))
 
 
-def build_point_payload(claim: "Claim", *, thread_id: str) -> dict[str, Any]:
+def build_point_payload(claim: Claim, *, thread_id: str) -> dict[str, Any]:
     """Build the Qdrant payload dict for one :class:`Claim`.
 
     Extracts provenance safely \u2014 :attr:`Claim.provenance` is typed
@@ -118,7 +118,7 @@ class QdrantClaimUpserter:
     def __init__(
         self,
         *,
-        client: "AsyncQdrantClient",
+        client: AsyncQdrantClient,
         collection_name: str,
     ) -> None:
         self._client = client
@@ -131,7 +131,7 @@ class QdrantClaimUpserter:
     async def upsert_claims(
         self,
         *,
-        report: "ResearchReport",
+        report: ResearchReport,
     ) -> int:
         """Upsert one point per claim in ``report.claims``.
 

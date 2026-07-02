@@ -59,7 +59,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.schema import CreateColumn
-
 from tests.mocks.mock_embedding_service import MockEmbeddingService
 
 # =========================================================================

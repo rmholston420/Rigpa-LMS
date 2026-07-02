@@ -57,7 +57,7 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 
-def format_note_body(report: "ResearchReport") -> str:
+def format_note_body(report: ResearchReport) -> str:
     """Render the report body as markdown with inline `[Source](url)` citations.
 
     Spec \u00a74.H mandates ``[Source](url)`` inline citations. Slice 4.10
@@ -113,7 +113,7 @@ class KnowsysWritebackClient:
     async def post_note(
         self,
         *,
-        report: "ResearchReport",
+        report: ResearchReport,
     ) -> str | None:
         """Post the report to Knowsys; return ``note_id`` or ``None``.
 

@@ -34,14 +34,12 @@ stable across processes.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-
 from rigpa.core.events import get_event_bus
 from rigpa.protocols.provenance import ProvenanceRecord
-
 from rigpa_gnosis.models.research import ResearchStage, ResearchThread
 from rigpa_gnosis.pipeline.nodes.deliver import (
     DeliverNodeError,
@@ -66,14 +64,12 @@ from rigpa_gnosis.services.events import (
     STAGE_COMPLETE_TOPIC,
 )
 from rigpa_gnosis.services.knowsys_writeback import (
-    KnowsysWritebackClient,
     format_note_body,
 )
 from rigpa_gnosis.services.qdrant_upserter import (
     QdrantClaimUpserter,
     claim_point_id,
 )
-
 
 # ---------------------------------------------------------------------------
 # Fixtures / factories
@@ -94,7 +90,7 @@ def _mk_scope() -> ResearchScope:
 def _mk_provenance(url: str = "https://example.org/dzogchen") -> ProvenanceRecord:
     return ProvenanceRecord(
         source_url=url,
-        retrieval_timestamp=datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc),
+        retrieval_timestamp=datetime(2026, 7, 1, 12, 0, tzinfo=UTC),
         embedding_model_id="BAAI/bge-base-en-v1.5",
         confidence=0.9,
         trust_tier=3,

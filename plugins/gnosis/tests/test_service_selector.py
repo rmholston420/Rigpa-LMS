@@ -15,7 +15,6 @@ import types
 from typing import TYPE_CHECKING
 
 import pytest
-
 from rigpa_gnosis.services import get_embedding_service
 from rigpa_gnosis.services.local_embedding import LocalEmbeddingService
 

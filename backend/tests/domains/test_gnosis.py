@@ -3,14 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
 
 from rigpa.domains.gnosis.schemas import (
-    ResearchJobResponse,
     ResearchRequest,
     ResearchStatus,
 )

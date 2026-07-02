@@ -1,7 +1,6 @@
 """Unit tests for rigpa.core.config — Settings validation and helpers."""
 from __future__ import annotations
 
-import pytest
 
 from rigpa.core.config import Settings
 
