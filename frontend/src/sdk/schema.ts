@@ -2470,6 +2470,8 @@ export interface components {
             neo4j: string;
             /** Overall */
             overall: string;
+            /** Qdrant */
+            qdrant: string;
             /** Redis */
             redis: string;
         };

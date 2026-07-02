@@ -33,6 +33,7 @@ function samplePayload(overrides: Record<string, unknown> = {}) {
     system_health: {
       database: "healthy",
       redis: "healthy",
+      qdrant: "healthy",
       neo4j: "degraded",
       llm: "healthy",
       overall: "degraded",

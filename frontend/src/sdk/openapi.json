@@ -2867,6 +2867,10 @@
             "title": "Overall",
             "type": "string"
           },
+          "qdrant": {
+            "title": "Qdrant",
+            "type": "string"
+          },
           "redis": {
             "title": "Redis",
             "type": "string"
@@ -2875,6 +2879,7 @@
         "required": [
           "database",
           "redis",
+          "qdrant",
           "neo4j",
           "llm",
           "overall"

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -37,7 +37,7 @@ async def test_dashboard_service_returns_payload(mock_session: AsyncMock) -> Non
 
     async def _mock_health(_self: object) -> SystemHealthSummary:
         return SystemHealthSummary(
-            database="ok", redis="ok", neo4j="ok", llm="ok", overall="ok"
+            database="ok", redis="ok", qdrant="ok", neo4j="ok", llm="ok", overall="ok"
         )
 
     async def _mock_streak(_self: object, _uid: uuid.UUID) -> int:
@@ -61,4 +61,35 @@ async def test_dashboard_service_returns_payload(mock_session: AsyncMock) -> Non
     assert payload.practice_streak_days == 7
     assert payload.total_goals_completed == 42
     assert payload.system_health.overall == "ok"
+    assert payload.system_health.qdrant == "ok"
     assert isinstance(payload.generated_at, datetime)
+
+
+@pytest.mark.asyncio
+async def test_system_health_all_ok(mock_session: AsyncMock) -> None:
+    svc = DashboardService(mock_session)
+    with (
+        patch("rigpa.core.database.check_db_health", AsyncMock(return_value=True)),
+        patch("rigpa.core.redis.check_redis_health", AsyncMock(return_value=True)),
+        patch("rigpa.core.qdrant.check_qdrant_health", AsyncMock(return_value=True)),
+    ):
+        health = await svc._get_system_health()
+
+    assert health.database == "ok"
+    assert health.redis == "ok"
+    assert health.qdrant == "ok"
+    assert health.overall == "ok"
+
+
+@pytest.mark.asyncio
+async def test_system_health_qdrant_down_degrades_overall(mock_session: AsyncMock) -> None:
+    svc = DashboardService(mock_session)
+    with (
+        patch("rigpa.core.database.check_db_health", AsyncMock(return_value=True)),
+        patch("rigpa.core.redis.check_redis_health", AsyncMock(return_value=True)),
+        patch("rigpa.core.qdrant.check_qdrant_health", AsyncMock(return_value=False)),
+    ):
+        health = await svc._get_system_health()
+
+    assert health.qdrant == "down"
+    assert health.overall == "degraded"
