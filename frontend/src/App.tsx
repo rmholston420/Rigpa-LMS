@@ -13,6 +13,7 @@ import { PluginRoutes } from "./shell/PluginRoutes";
 // module load. Adding an import here is the only place the kernel
 // wires in a plugin's entry point.
 import "./plugins/knowsys";
+import "./plugins/magi";
 
 export function App() {
   const plugins = listPlugins();
