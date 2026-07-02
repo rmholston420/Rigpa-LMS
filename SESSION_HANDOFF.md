@@ -1,5 +1,83 @@
 # SESSION_HANDOFF.md — rewrite at end of every session
 
+## Slice 5.5 — Magi council orchestrator (branch `phase/5.5-magi-orchestrator`)
+
+Slice 5.5 is **COMPLETE**. Next entry point = **Slice 5.6** (meditation tone
+subscriber) / **5.7** (Gnosis evidence) / **5.8** (real governance policy).
+
+New module — `plugins/magi/src/rigpa_magi/orchestrator.py::ModelCouncil`
+implements the frozen `ModelCouncilProtocol` (`fan_out` / `resolve` /
+`stream_response`). All dependencies are **injected** — the orchestrator
+imports NO kernel package (its only backend import is the frozen
+`rigpa.protocols.events.magi.v1` payload contract):
+
+- **LLM seam** — an injected async callable `(list[ChatMessage], model) -> str`.
+  `MagiPlugin._kernel_llm` adapts it to the kernel `LiteLLMGateway`
+  (`rigpa.core.llm.get_gateway().chat(..., workload_hint="interactive")`) at
+  runtime; tests inject a mock. `ChatMessage` is a local kernel-free
+  role/content dataclass, converted to `rigpa.core.llm.LLMMessage` only in the
+  composition root. NOTE: the ADR-016 gateway routes by workload hint, so the
+  councillor's `model` is carried but not yet passed through (the default
+  gateway is still a `NotImplementedError` stub until a late Phase 1 slice).
+- **Event publisher port** — injected async `(topic, json-payload) -> None`.
+  `MagiPlugin._kernel_publish` adapts it to `get_event_bus().publish`.
+- Reuses the 5.3 `InputSanitizer` (inbound message AND model reply) and the
+  5.4 pure `resolve()` free function.
+
+**fan_out** — selects enabled councillors named in `councillor_ids`
+(unknown id → `ValueError`; empty selection → `ValueError`), sanitises the
+message, emits `magi.council.started`, then dispatches one bounded
+(`asyncio.Semaphore(max_concurrency)`), timed (`asyncio.timeout`), isolated
+LLM call per councillor inside a single `TaskGroup`. Emits one
+`magi.member.replied` per councillor in ROSTER ORDER, returns surviving claims
+in roster order. Context attachments are appended to the USER turn inside a
+`<context>` block — never interpolated into the system prompt.
+
+**Q1 failure isolation** — each task body catches its own exception/timeout and
+returns an abstain `_Outcome` (a bare `TaskGroup` would cancel siblings on the
+first raise). Abstains → `member.replied` with `confidence=0`, excluded from
+claims. FLOOR: zero survivors → `resolve` skips the pure function and returns
+an explicit failure `CouncilResolution`, still emitting `magi.council.resolved`.
+
+**Decisions**: Q1 = per-councillor failure isolation (abstain, not cascade);
+Q2 = fixed `confidence=1.0` for every claim (`# TODO(5.x)` calibration);
+Q3 = `max_concurrency=8`; Q4 = SSE route shipped.
+
+**SSE route** — `POST /magi/council` (`plugins/magi/src/rigpa_magi/router.py`,
+mounted in `MagiPlugin.startup`). Runs fan_out → resolve → `stream_response`,
+returns `text/event-stream` `data:` frames + a terminal `event: done` frame
+via a plain `StreamingResponse` (no `sse-starlette` dependency added). Emits
+`magi.message.sent` after delivery. Selection errors → HTTP 400 before the
+stream opens. Ready-to-run curl:
+
+```bash
+curl -N -X POST http://localhost:8000/magi/council \
+  -H 'Content-Type: application/json' \
+  -d '{"thread_id":"t1","user_message":"What is the nature of mind?","strategy":"MAJORITY","councillor_ids":["caspar","balthasar","melchior"],"context_attachments":[]}'
+```
+
+**New settings** (`RIGPA_PLUGIN_MAGI_*`): `per_councillor_timeout_s` (float,
+default 30.0, `gt=0`), `max_concurrency` (int, default 8, `ge=1`).
+
+**Events** — `register_magi` / `MAGI_SCHEMAS` added to
+`backend/src/rigpa/protocols/events/__init__.py` (mirrors `register_gnosis`),
+mapping `magi.council.started` / `magi.member.replied` /
+`magi.council.resolved` / `magi.message.sent` to their frozen v1 payloads.
+`MagiPlugin.startup` registers them best-effort (legacy in-process bus has no
+registry — no-op until the durable bus lands).
+
+**Deviation**: the 5.3 `CouncillorSandbox` is NOT reused for fan-out isolation.
+Its `TaskGroup` is fail-FAST (any task error cancels the rest and re-raises),
+the opposite of the Q1 fail-ISOLATED contract, and it does not append context
+attachments, time out a call, or sanitise the reply. The fan-out owns its own
+per-councillor pipeline; only the 5.3 `InputSanitizer` is reused.
+
+**Tests**: `plugins/magi/tests/test_orchestrator.py` (24 tests, mock LLM, no
+network) → 200 magi tests total, orchestrator.py at 100% coverage.
+mypy --strict + ruff clean. `backend/tests/protocols/events/` still green (9).
+
+---
+
 ## Slice 5.4 — Magi council resolution strategies (branch `phase/5.4-magi-resolution-strategies`)
 
 Slice 5.4 is **COMPLETE**. Next entry point = **Slice 5.5** (orchestrator /

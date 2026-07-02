@@ -22,24 +22,36 @@ from rigpa.protocols.events.gnosis.v1 import (
     StageCompletePayload,
 )
 from rigpa.protocols.events.kernel.v1 import KernelBootPayload, KernelDegradedPayload
+from rigpa.protocols.events.magi.v1 import (
+    CouncilResolvedPayload,
+    CouncilStartedPayload,
+    MemberRepliedPayload,
+    MessageSentPayload,
+)
 from rigpa.protocols.events.meditation.v1 import MeditationStateChangedPayload
 
 __all__ = [
     "BOOTSTRAP_SCHEMAS",
     "GNOSIS_SCHEMAS",
+    "MAGI_SCHEMAS",
     "ConfidenceDeltaPayload",
     "ConstitutionAmendedPayload",
+    "CouncilResolvedPayload",
+    "CouncilStartedPayload",
     "EmbeddingReadyPayload",
     "IntentionApprovedPayload",
     "IntentionProposedPayload",
     "KernelBootPayload",
     "KernelDegradedPayload",
     "MeditationStateChangedPayload",
+    "MemberRepliedPayload",
+    "MessageSentPayload",
     "ResearchStartedPayload",
     "ResourceDepletedPayload",
     "StageCompletePayload",
     "register_bootstrap",
     "register_gnosis",
+    "register_magi",
 ]
 
 
@@ -82,4 +94,28 @@ def register_gnosis(registry: SchemaRegistry) -> None:
     (bus rejects unregistered envelopes).
     """
     for event_type, schema in GNOSIS_SCHEMAS.items():
+        registry.register(event_type, schema)
+
+
+#: Magi domain event schemas registered from Phase 5 onward. Slice 5.2
+#: froze the four council payload contracts; Slice 5.5 wires the emit
+#: sites (``ModelCouncil`` fan-out/resolve + the SSE route) and registers
+#: them here so the council publish path passes ADR-042 validation.
+MAGI_SCHEMAS: dict[str, type] = {
+    "magi.council.started": CouncilStartedPayload,
+    "magi.member.replied": MemberRepliedPayload,
+    "magi.council.resolved": CouncilResolvedPayload,
+    "magi.message.sent": MessageSentPayload,
+}
+
+
+def register_magi(registry: SchemaRegistry) -> None:
+    """Register all Magi domain event schemas with ``registry``.
+
+    Called by ``MagiPlugin.startup`` so the council orchestrator can
+    publish ``magi.council.started`` / ``magi.member.replied`` /
+    ``magi.council.resolved`` / ``magi.message.sent`` without violating
+    ADR-042 (the durable bus rejects unregistered envelopes).
+    """
+    for event_type, schema in MAGI_SCHEMAS.items():
         registry.register(event_type, schema)

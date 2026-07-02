@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 import yaml
 
+from rigpa_magi.orchestrator import ChatMessage, ModelCouncil
 from rigpa_magi.schemas import MagiCouncillor
 from rigpa_magi.settings import MagiSettings
 
@@ -53,6 +54,7 @@ class MagiPlugin:
     def __init__(self: MagiPlugin) -> None:
         self._started: bool = False
         self._roster: list[MagiCouncillor] = []
+        self._settings: MagiSettings = MagiSettings()
 
     # ------------------------------------------------------------------
     # Roster accessors
@@ -118,16 +120,20 @@ class MagiPlugin:
     # ------------------------------------------------------------------
 
     async def startup(self: MagiPlugin, app: FastAPI) -> None:
-        """Seed the in-memory councillor roster; mount routers on ``app``.
+        """Seed the roster, register event schemas, and mount the SSE router.
 
         Parses ``seeds/default_councillors.yaml`` (unless councillors are
         supplied via settings) into validated councillors held on the
-        instance. No DB (persistence is Slice 5.9); no router is mounted in
-        this slice, so ``app`` is accepted for Protocol conformance only.
+        instance (no DB — persistence is Slice 5.9). Registers the four
+        Magi ``v1`` event schemas with the shared registry (best-effort —
+        the legacy in-process bus has none) and mounts the Slice 5.5
+        ``POST /magi/council`` SSE router on ``app``.
         """
-        del app  # No router mounted in Slice 5.2.
         settings = MagiSettings()
+        self._settings = settings
         self._roster = self._seed_roster(settings)
+        self._register_event_schemas()
+        self._mount_router(app)
         self._started = True
         log.info(
             "plugin_startup",
@@ -136,6 +142,71 @@ class MagiPlugin:
             active_councillors=len(self.councillors),
             seeded_councillors=len(self._roster),
         )
+
+    @staticmethod
+    def _register_event_schemas() -> None:
+        """Register the Magi ``v1`` event schemas with the shared registry.
+
+        Best-effort, mirroring ``GnosisPlugin.startup``: the legacy
+        in-process :class:`~rigpa.core.events.EventBus` has no ``registry``
+        attribute (that lives on the durable ``KernelEventBus``), so
+        registration is a no-op until Phase 1 wires the durable bus.
+        """
+        try:
+            from rigpa.core.events import get_event_bus
+            from rigpa.protocols.events import register_magi
+
+            registry = get_event_bus().registry  # type: ignore[attr-defined]
+            register_magi(registry)
+        except (AttributeError, ImportError) as exc:
+            log.debug("magi_schema_registry_deferred", reason=str(exc), slice="5.5")
+
+    def _mount_router(self: MagiPlugin, app: FastAPI) -> None:
+        """Mount the Slice 5.5 SSE council router on ``app``."""
+        from rigpa_magi.router import build_router
+
+        app.include_router(build_router(self._make_council))
+
+    def _make_council(self: MagiPlugin) -> ModelCouncil:
+        """Build a fresh :class:`ModelCouncil` wired to the kernel seams.
+
+        A new orchestrator per request keeps the ``council_id`` state that
+        :meth:`~rigpa_magi.orchestrator.ModelCouncil.fan_out` threads into
+        ``resolve`` race-free across concurrent councils.
+        """
+        return ModelCouncil(
+            roster=self._roster,
+            llm=self._kernel_llm,
+            publish=self._kernel_publish,
+            settings=self._settings,
+        )
+
+    @staticmethod
+    async def _kernel_llm(messages: list[ChatMessage], model: str) -> str:
+        """Adapt the injected LLM seam to the kernel LiteLLM gateway.
+
+        Converts the orchestrator's kernel-free :class:`ChatMessage` list to
+        ``rigpa.core.llm.LLMMessage`` and calls the process gateway at the
+        ``interactive`` workload hint. ``model`` (the councillor's configured
+        model) is carried for future explicit routing; the ADR-016 gateway
+        currently routes by workload hint, so it is not yet passed through.
+        """
+        from rigpa.core.llm import LLMMessage, get_gateway
+
+        del model
+        gateway = get_gateway()
+        response = await gateway.chat(
+            [LLMMessage(role=m.role, content=m.content) for m in messages],
+            workload_hint="interactive",
+        )
+        return response.content
+
+    @staticmethod
+    async def _kernel_publish(topic: str, payload: dict[str, Any]) -> None:
+        """Adapt the injected publisher port to the kernel event bus."""
+        from rigpa.core.events import get_event_bus
+
+        await get_event_bus().publish(topic, payload)
 
     async def shutdown(self: MagiPlugin) -> None:
         """Release resources acquired in :py:meth:`startup`."""
