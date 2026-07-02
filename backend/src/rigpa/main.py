@@ -43,6 +43,7 @@ from rigpa.core.observability import (
 from rigpa.core.qdrant import close_qdrant_client
 from rigpa.core.redis import close_redis
 from rigpa.plugins.embedding_wiring import bind_embedding_provider
+from rigpa.plugins.graph_wiring import bind_graph_client
 from rigpa.plugins.loader import discover_plugins, setup_plugins, teardown_plugins
 from rigpa.plugins.registry import PluginRegistry
 
@@ -87,6 +88,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # are guaranteed started. Graceful no-op if no provider is present.
     bind_embedding_provider(app, registry)
 
+    # ── Slice C: light up the Layer-2 property graph (ADR-017) ─────────────
+    # Register a concrete embedded KuzuGraphClient on app.state.graph_client so
+    # knowsys's ingest backlink-resync mirrors its wikilink graph into KuzuDB
+    # in addition to Postgres notes_links. Additive-only + defensive: a missing
+    # or unhealthy backend is a graceful no-op (knowsys falls back to Noop).
+    bind_graph_client(app)
+
     bus = get_event_bus()
     await bus.publish(APP_STARTED, {"env": settings.rigpa_env})
 
@@ -98,6 +106,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     log.info("rigpa_stopping")
     await bus.publish(APP_STOPPING, {})
     await teardown_plugins(registry)
+    graph_client = getattr(app.state, "graph_client", None)
+    if graph_client is not None:
+        graph_client.close()
     await close_redis()
     await close_neo4j_driver()
     await close_qdrant_client()
