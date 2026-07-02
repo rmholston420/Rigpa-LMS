@@ -26,10 +26,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
+from fastapi import FastAPI
 from rigpa.db.base import Base
 from rigpa.db.registry import register_models
 from rigpa_magi.models import (
@@ -407,3 +409,133 @@ async def test_get_thread_rejects_wrong_principal(
         threads = ThreadService(session)
         assert await threads.get_thread(thread_id, owner) is not None
         assert await threads.get_thread(thread_id, intruder) is None
+
+
+# =========================================================================
+# 7. Pagination tiebreak on equal created_at (FIX 3)
+# =========================================================================
+
+
+@pytest.mark.asyncio
+async def test_pagination_tiebreak_on_equal_created_at(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Several rows share ONE identical ``created_at`` spanning a page boundary.
+
+    With equal timestamps the ``(created_at, id)`` keyset tiebreak on ``id`` is
+    the ONLY thing that advances the cursor, so this exercises the branch the
+    strictly-increasing-timestamp test never touches. Assert no duplicate and no
+    skipped row across the boundary, and a deterministic order.
+    """
+    principal = uuid.uuid4()
+    shared_ts = datetime(2026, 2, 2, 12, 0, 0, tzinfo=UTC)
+    total = 7
+    async with session_factory() as session:
+        thread = await ThreadService(session).create_thread(principal)
+        for i in range(total):
+            session.add(
+                MagiMessage(
+                    thread_id=thread.id,
+                    role="user",
+                    content=f"eq{i}",
+                    created_at=shared_ts,
+                )
+            )
+        await session.commit()
+        thread_id = thread.id
+
+    # Ground truth: identical created_at → order is fully determined by id DESC.
+    async with session_factory() as session:
+        rows = list(
+            (
+                await session.execute(
+                    select(MagiMessage)
+                    .where(MagiMessage.thread_id == thread_id)
+                    .order_by(MagiMessage.created_at.desc(), MagiMessage.id.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+    expected = [m.content for m in rows]
+
+    seen: list[str] = []
+    cursor: str | None = None
+    async with session_factory() as session:
+        service = MessageService(session)
+        pages = 0
+        while True:
+            # limit=3 forces boundaries to fall INSIDE the equal-timestamp group.
+            page = await service.get_history(thread_id, limit=3, cursor=cursor)
+            seen.extend(m.content for m in page.messages)
+            pages += 1
+            if page.next_cursor is None:
+                break
+            cursor = page.next_cursor
+            assert pages < 10
+
+    assert len(seen) == total  # no skipped rows across the boundary
+    assert len(set(seen)) == total  # no duplicates across the boundary
+    assert seen == expected  # deterministic (created_at, id) tiebreak
+
+
+# =========================================================================
+# 8. Endpoint-level principal isolation (FIX 1 — BLOCKING)
+# =========================================================================
+
+
+@pytest.mark.asyncio
+async def test_history_endpoint_is_principal_isolated(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Principal B must NOT read principal A's thread history via the endpoint.
+
+    A owns a thread with messages; B requests A's thread_id and gets 404 (thread
+    existence is not leaked, and none of A's content appears); A reads their own
+    thread fine.
+    """
+    import httpx
+    from rigpa.core.auth.dependencies import get_current_user
+    from rigpa.core.database import get_session
+    from rigpa_magi.router import build_threads_router
+
+    principal_a = uuid.uuid4()
+    principal_b = uuid.uuid4()
+
+    async with session_factory() as session:
+        threads = ThreadService(session)
+        messages = MessageService(session)
+        thread_a = await threads.create_thread(principal_a, title="A-private")
+        await messages.append_message(thread_a.id, role="user", content="A-secret-1")
+        await messages.append_message(
+            thread_a.id, role="assistant", content="A-secret-2"
+        )
+        await session.commit()
+        thread_a_id = thread_a.id
+
+    app = FastAPI()
+    app.include_router(build_threads_router())
+
+    async def _override_session() -> AsyncIterator[AsyncSession]:
+        async with session_factory() as session:
+            yield session
+
+    caller = {"id": str(principal_a)}
+    app.dependency_overrides[get_session] = _override_session
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=caller["id"])
+
+    url = f"/api/v1/magi/threads/{thread_a_id}/messages"
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        # Owner (A) reads their own history.
+        caller["id"] = str(principal_a)
+        resp_owner = await client.get(url)
+        assert resp_owner.status_code == 200
+        contents = {m["content"] for m in resp_owner.json()["messages"]}
+        assert contents == {"A-secret-1", "A-secret-2"}
+
+        # Intruder (B) is denied with 404 and sees none of A's content.
+        caller["id"] = str(principal_b)
+        resp_intruder = await client.get(url)
+        assert resp_intruder.status_code == 404
+        assert "A-secret" not in resp_intruder.text

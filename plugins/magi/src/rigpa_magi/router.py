@@ -22,23 +22,27 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import TYPE_CHECKING, Annotated, Any
+from datetime import datetime
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-# Runtime import: FastAPI resolves the body model at request time, so
-# CouncilRequest must not move into a TYPE_CHECKING block.
+# Runtime imports (NOT TYPE_CHECKING): under ``from __future__ import annotations``
+# FastAPI/pydantic resolve route + response-model annotations at request time via
+# this module's globals, so every type named in a route signature or DTO
+# (CouncilRequest, AsyncSession, SimpleNamespace, datetime) must be importable here.
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from rigpa_magi.sandbox import InputSanitizer
 from rigpa_magi.schemas import CouncilRequest  # noqa: TC001
-from rigpa_magi.services import DEFAULT_LIMIT, MAX_LIMIT, MessageService
+from rigpa_magi.services import DEFAULT_LIMIT, MAX_LIMIT, MessageService, ThreadService
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
-    from datetime import datetime
-
-    from sqlalchemy.ext.asyncio import AsyncSession
 
     from rigpa_magi.models import MagiMessage
     from rigpa_magi.orchestrator import ModelCouncil
@@ -65,6 +69,9 @@ if TYPE_CHECKING:
     PersistCouncil = Callable[
         [CouncilRequest, "list[CouncillorClaim]", CouncilResolution], Awaitable[None]
     ]
+
+
+log = structlog.get_logger(__name__)
 
 
 def _sse_delta(chunk: str) -> str:
@@ -137,9 +144,19 @@ def build_router(
             async for chunk in orchestrator.stream_response(resolution):
                 yield _sse_delta(chunk)
             yield _sse_done(resolution)
-            await orchestrator.notify_delivered(resolution, request.thread_id)
-            if persist_council is not None:
-                await persist_council(request, claims, resolution)
+            # Post-stream tail: the resolution has already fully streamed, so a
+            # failure here must never surface as a mid-stream server error. Any
+            # delivery-signal or persistence exception is logged and swallowed.
+            try:
+                await orchestrator.notify_delivered(resolution, request.thread_id)
+                if persist_council is not None:
+                    await persist_council(request, claims, resolution)
+            except Exception:
+                log.exception(
+                    "magi_post_stream_tail_failed",
+                    thread_id=request.thread_id,
+                    council_id=resolution.council_id,
+                )
 
         return StreamingResponse(event_stream(), media_type="text/event-stream")
 
@@ -187,6 +204,7 @@ def build_threads_router() -> APIRouter:
     """
     # Deferred import so merely importing this module never constructs the
     # kernel Postgres engine (mirrors the plugin's lazy-import discipline).
+    from rigpa.core.auth.dependencies import get_current_user
     from rigpa.core.database import get_session
 
     router = APIRouter(prefix="/api/v1/magi", tags=["magi-threads"])
@@ -194,11 +212,23 @@ def build_threads_router() -> APIRouter:
     @router.get("/threads/{thread_id}/messages", response_model=MessagePageOut)
     async def get_messages(
         thread_id: uuid.UUID,
-        session: Annotated[AsyncSession, Depends(get_session)],
+        session: AsyncSession = Depends(get_session),  # noqa: B008  (FastAPI DI)
+        current_user: SimpleNamespace = Depends(get_current_user),  # noqa: B008
         cursor: str | None = None,
-        limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+        limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     ) -> MessagePageOut:
-        """Return one newest-first page of ``thread_id``'s messages."""
+        """Return one newest-first page of ``thread_id``'s messages.
+
+        Principal-scoped: the caller may only read a thread they own. Ownership
+        is resolved via ``ThreadService.get_thread(thread_id, principal_id)``,
+        which returns ``None`` for a non-existent OR foreign thread — so a wrong
+        principal gets HTTP 404 (never 403), leaking neither existence nor
+        contents of another principal's thread.
+        """
+        principal_id = uuid.UUID(current_user.id)
+        thread = await ThreadService(session).get_thread(thread_id, principal_id)
+        if thread is None:
+            raise HTTPException(status_code=404, detail="Thread not found")
         service = MessageService(session)
         try:
             page = await service.get_history(thread_id, limit=limit, cursor=cursor)
