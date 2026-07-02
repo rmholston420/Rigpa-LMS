@@ -19,9 +19,28 @@
 import createOpenApiClient, {
   type Client,
   type ClientOptions,
+  type Middleware,
 } from "openapi-fetch";
 
 import type { paths } from "./schema";
+import { getToken } from "../shell/tokenHolder";
+
+/**
+ * Attaches `Authorization: Bearer <token>` to every outgoing request when a
+ * token is present. The token is read synchronously from the shell's
+ * `tokenHolder` (updated by the auth store) so the SDK never imports React
+ * or the store. No per-route logic — this single hook authenticates every
+ * gated call (dashboard/gnosis/knowsys/magi) uniformly.
+ */
+const authMiddleware: Middleware = {
+  onRequest({ request }) {
+    const token = getToken();
+    if (token) {
+      request.headers.set("Authorization", `Bearer ${token}`);
+    }
+    return request;
+  },
+};
 
 export type RigpaClient = Client<paths>;
 
@@ -49,5 +68,7 @@ export interface RigpaClientOptions extends Omit<ClientOptions, "baseUrl"> {
  */
 export function createRigpaClient(options: RigpaClientOptions): RigpaClient {
   const { baseUrl, ...rest } = options;
-  return createOpenApiClient<paths>({ baseUrl, ...rest });
+  const client = createOpenApiClient<paths>({ baseUrl, ...rest });
+  client.use(authMiddleware);
+  return client;
 }

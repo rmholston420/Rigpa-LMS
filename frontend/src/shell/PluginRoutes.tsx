@@ -6,9 +6,17 @@
  * that enforces "design-token overrides live in the plugin's route
  * subtree only" (ADR-010).
  */
-import { Suspense, lazy, type ComponentType, type CSSProperties } from "react";
+import {
+  Suspense,
+  lazy,
+  type ComponentType,
+  type CSSProperties,
+  type ReactElement,
+} from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { listPlugins } from "./extensions";
+import { LoginView } from "./auth/LoginView";
+import { selectIsAuthenticated, useAuthStore } from "./authStore";
 
 /**
  * Default post-login landing route (Phase 9 UI, Slice P1). The index path
@@ -27,13 +35,31 @@ function PluginScope({ designTokens, children }: PluginScopeProps) {
   return <div style={style}>{children}</div>;
 }
 
+/**
+ * Gate for authenticated routes. Unauthenticated visitors (no token/user)
+ * are redirected to `/login`; the single wrapper covers every plugin route
+ * plus the index redirect, so no per-plugin change is needed.
+ */
+function RequireAuth({ children }: { children: ReactElement }): ReactElement {
+  const isAuthenticated = useAuthStore(selectIsAuthenticated);
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+}
+
 export function PluginRoutes() {
   const plugins = listPlugins();
   return (
     <Routes>
+      <Route path="/login" element={<LoginView />} />
       <Route
         path="/"
-        element={<Navigate to={DEFAULT_ROUTE} replace />}
+        element={
+          <RequireAuth>
+            <Navigate to={DEFAULT_ROUTE} replace />
+          </RequireAuth>
+        }
       />
       {plugins.flatMap((plugin) =>
         plugin.routes.map((route) => {
@@ -45,11 +71,13 @@ export function PluginRoutes() {
               key={`${plugin.name}:${route.path}`}
               path={route.path}
               element={
-                <PluginScope designTokens={plugin.designTokens}>
-                  <Suspense fallback={<div>Loading…</div>}>
-                    <LazyView />
-                  </Suspense>
-                </PluginScope>
+                <RequireAuth>
+                  <PluginScope designTokens={plugin.designTokens}>
+                    <Suspense fallback={<div>Loading…</div>}>
+                      <LazyView />
+                    </Suspense>
+                  </PluginScope>
+                </RequireAuth>
               }
             />
           );
