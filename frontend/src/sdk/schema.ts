@@ -947,6 +947,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/magi/threads/{thread_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Messages
+         * @description Return one newest-first page of ``thread_id``'s messages.
+         *
+         *     Principal-scoped: the caller may only read a thread they own. Ownership
+         *     is resolved via ``ThreadService.get_thread(thread_id, principal_id)``,
+         *     which returns ``None`` for a non-existent OR foreign thread — so a wrong
+         *     principal gets HTTP 404 (never 403), leaking neither existence nor
+         *     contents of another principal's thread.
+         */
+        get: operations["get_messages_api_v1_magi_threads__thread_id__messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/memory/graph": {
         parameters: {
             query?: never;
@@ -1140,6 +1166,26 @@ export interface paths {
         get: operations["liveness_healthz_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/magi/council": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Council
+         * @description Deliberate over ``request`` and stream the resolution as SSE.
+         */
+        post: operations["council_magi_council_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1468,6 +1514,24 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * CouncilRequest
+         * @description A user message fanned out to a subset of the council.
+         *
+         *     ``councillor_ids`` selects which seated councillors deliberate;
+         *     ``strategy`` fixes how their claims are reconciled (Slice 5.4).
+         */
+        CouncilRequest: {
+            /** Context Attachments */
+            context_attachments?: components["schemas"]["EvidenceAttachment"][];
+            /** Councillor Ids */
+            councillor_ids: string[];
+            strategy: components["schemas"]["ResolutionStrategy"];
+            /** Thread Id */
+            thread_id: string;
+            /** User Message */
+            user_message: string;
+        };
         /** DashboardPayload */
         DashboardPayload: {
             /** Active Goals */
@@ -1508,6 +1572,21 @@ export interface components {
             quality?: string | null;
             /** Session Active */
             session_active: boolean;
+        };
+        /**
+         * EvidenceAttachment
+         * @description A Gnosis evidence bundle attached to a council request.
+         *
+         *     Sourced from the Gnosis research pipeline (wired in Slice 5.7 over the
+         *     ``gnosis.research.*`` topics). Slice 5.2 defines the shape only.
+         */
+        EvidenceAttachment: {
+            /** Citations */
+            citations?: string[];
+            /** Gnosis Report Id */
+            gnosis_report_id: string;
+            /** Summary */
+            summary: string;
         };
         /**
          * ExportEnvelope
@@ -1890,6 +1969,45 @@ export interface components {
             } | null;
         };
         /**
+         * MessageOut
+         * @description One message row as returned by the history endpoint.
+         */
+        MessageOut: {
+            /** Content */
+            content: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Evidence Refs */
+            evidence_refs?: unknown | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Role */
+            role: string;
+            /**
+             * Thread Id
+             * Format: uuid
+             */
+            thread_id: string;
+            /** Tone Directive */
+            tone_directive?: unknown | null;
+        };
+        /**
+         * MessagePageOut
+         * @description A newest-first page of thread history plus the next-page cursor.
+         */
+        MessagePageOut: {
+            /** Messages */
+            messages: components["schemas"]["MessageOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
          * NoteExportItem
          * @description One note projected into the export envelope (spec §4 line 408).
          *
@@ -2128,6 +2246,16 @@ export interface components {
          * @enum {string}
          */
         ResearchStatus: ResearchStatus;
+        /**
+         * ResolutionStrategy
+         * @description How a council reconciles its councillors' claims into one resolution.
+         *
+         *     Enum only in Slice 5.2 — the concrete reconciliation implementations
+         *     land in Slice 5.4. ``ARBITER`` has no arbiter role in the 3-persona
+         *     seed roster, so it degrades to ``MAJORITY`` in Slice 5.4.
+         * @enum {string}
+         */
+        ResolutionStrategy: ResolutionStrategy;
         /** RunRequest */
         RunRequest: {
             /**
@@ -2474,9 +2602,11 @@ export type SchemaBrowseResponse = components['schemas']['BrowseResponse'];
 export type SchemaChangePasswordRequest = components['schemas']['ChangePasswordRequest'];
 export type SchemaConstitutionRuleCreate = components['schemas']['ConstitutionRuleCreate'];
 export type SchemaConstitutionRuleResponse = components['schemas']['ConstitutionRuleResponse'];
+export type SchemaCouncilRequest = components['schemas']['CouncilRequest'];
 export type SchemaDashboardPayload = components['schemas']['DashboardPayload'];
 export type SchemaDeliberationRequest = components['schemas']['DeliberationRequest'];
 export type SchemaEegStatusSummary = components['schemas']['EEGStatusSummary'];
+export type SchemaEvidenceAttachment = components['schemas']['EvidenceAttachment'];
 export type SchemaExportEnvelope = components['schemas']['ExportEnvelope'];
 export type SchemaExportRequest = components['schemas']['ExportRequest'];
 export type SchemaFeatureFlag = components['schemas']['FeatureFlag'];
@@ -2499,6 +2629,8 @@ export type SchemaMemoryLink = components['schemas']['MemoryLink'];
 export type SchemaMemoryQueryRequest = components['schemas']['MemoryQueryRequest'];
 export type SchemaMemoryQueryResponse = components['schemas']['MemoryQueryResponse'];
 export type SchemaMemoryResponse = components['schemas']['MemoryResponse'];
+export type SchemaMessageOut = components['schemas']['MessageOut'];
+export type SchemaMessagePageOut = components['schemas']['MessagePageOut'];
 export type SchemaNoteExportItem = components['schemas']['NoteExportItem'];
 export type SchemaOllamaModel = components['schemas']['OllamaModel'];
 export type SchemaOllamaModelsResponse = components['schemas']['OllamaModelsResponse'];
@@ -4309,6 +4441,40 @@ export interface operations {
             };
         };
     };
+    get_messages_api_v1_magi_threads__thread_id__messages_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagePageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_graph_api_v1_memory_graph_get: {
         parameters: {
             query?: {
@@ -4698,10 +4864,50 @@ export interface operations {
             };
         };
     };
+    council_magi_council_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CouncilRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
 }
 export enum ResearchStatus {
     pending = "pending",
     running = "running",
     completed = "completed",
     failed = "failed"
+}
+export enum ResolutionStrategy {
+    UNANIMOUS = "UNANIMOUS",
+    MAJORITY = "MAJORITY",
+    WEIGHTED = "WEIGHTED",
+    FIRST_HIGH_CONFIDENCE = "FIRST_HIGH_CONFIDENCE",
+    ARBITER = "ARBITER"
 }
