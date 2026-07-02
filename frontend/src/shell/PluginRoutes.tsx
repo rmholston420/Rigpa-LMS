@@ -7,8 +7,15 @@
  * subtree only" (ADR-010).
  */
 import { Suspense, lazy, type ComponentType, type CSSProperties } from "react";
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { listPlugins } from "./extensions";
+
+/**
+ * Default post-login landing route (Phase 9 UI, Slice P1). The index path
+ * redirects to the Dashboard plugin route; this is the single place the
+ * shell pins a default, leaving every plugin's own route table untouched.
+ */
+const DEFAULT_ROUTE = "/dashboard";
 
 interface PluginScopeProps {
   designTokens?: Record<string, string>;
@@ -24,6 +31,10 @@ export function PluginRoutes() {
   const plugins = listPlugins();
   return (
     <Routes>
+      <Route
+        path="/"
+        element={<Navigate to={DEFAULT_ROUTE} replace />}
+      />
       {plugins.flatMap((plugin) =>
         plugin.routes.map((route) => {
           const LazyView = lazy(
