@@ -15,6 +15,7 @@ import { PluginRoutes } from "./shell/PluginRoutes";
 import "./plugins/knowsys";
 import "./plugins/magi";
 import "./plugins/gnosis";
+import "./plugins/dashboard";
 
 export function App() {
   const plugins = listPlugins();
