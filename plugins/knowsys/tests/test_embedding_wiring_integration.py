@@ -37,6 +37,7 @@ from rigpa_knowsys.routers.search import (
 )
 from rigpa_knowsys.routers.search import router as search_router
 from rigpa_knowsys.services.embedding_protocol import EmbeddingService
+from tests.mocks.mock_embedding_service import MockEmbeddingService
 from sqlalchemy import event
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -177,3 +178,89 @@ async def test_search_returns_503_when_provider_absent(test_engine: object) -> N
         )
 
     assert resp.status_code == 503, resp.text
+
+
+# ---------------------------------------------------------------------------
+# Regression: the dependency override must expose NO deep-copied parameter
+# default (would-be 500 under the LIVE ONNX backend). See the historical bug
+# where the override was ``lambda svc=service: svc`` — FastAPI treated ``svc``
+# as a query param and called ``deepcopy(field.default)`` on every request,
+# raising ``TypeError: cannot pickle ...InferenceSession`` for the live model.
+# A bare ``lambda: service`` has no signature params, so nothing is deepcopied.
+# ---------------------------------------------------------------------------
+
+
+class _UnpicklableEmbeddingService(MockEmbeddingService):
+    """EmbeddingService that refuses to be deep-copied.
+
+    Mimics gnosis's live ColBERT/fastembed service, which holds an
+    ``onnxruntime.InferenceSession`` that cannot be pickled/deep-copied.
+    Subclasses the deterministic mock so ``embed`` / ``embed_tokens``
+    still work and Protocol conformance holds; only ``__deepcopy__`` is
+    overridden to raise, exactly as ``deepcopy`` would on the ONNX
+    session.
+    """
+
+    def __deepcopy__(self, _memo: object) -> "_UnpicklableEmbeddingService":
+        raise TypeError(
+            "cannot pickle 'onnxruntime.capi.onnxruntime_pybind11_state."
+            "InferenceSession' object"
+        )
+
+
+class _StubEmbeddingProvider:
+    """Minimal plugin advertising the ``embedding`` capability."""
+
+    name = "stub_embedding_provider"
+    version = "0.0.0"
+    requires: tuple[str, ...] = ()
+    provides: tuple[str, ...] = ("embedding",)
+    kernel_compat = ">=0.1,<1.0"
+
+    def __init__(self) -> None:
+        self._service = _UnpicklableEmbeddingService()
+
+    async def startup(self, app: FastAPI) -> None:  # pragma: no cover - trivial
+        return None
+
+    async def shutdown(self) -> None:  # pragma: no cover - trivial
+        return None
+
+    async def health_check(self) -> dict[str, object]:  # pragma: no cover - trivial
+        return {"status": "ok"}
+
+    def get_embedding_service(self) -> _UnpicklableEmbeddingService:
+        return self._service
+
+
+@pytest.mark.asyncio
+async def test_search_does_not_500_with_unpicklable_service(test_engine: object) -> None:
+    """Override must not deepcopy the (unpicklable) live service per request.
+
+    Would FAIL with the old ``lambda svc=service: svc`` override (500,
+    ``cannot pickle ... InferenceSession``) and PASS with the bare
+    ``lambda: service`` closure — without needing fastembed/onnxruntime.
+    """
+    app = _build_app(test_engine)
+
+    registry = PluginRegistry()
+    registry.register(_StubEmbeddingProvider())
+
+    bind_embedding_provider(app, registry)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        resp = await client.post(
+            "/api/v1/knowsys/search",
+            json={"query": "vault sync", "top_k": 5},
+        )
+
+    # The bug surfaced as a 500 with a deepcopy/pickle TypeError in the body.
+    assert resp.status_code != 500, resp.text
+    assert "cannot pickle" not in resp.text
+    assert "deepcopy" not in resp.text
+    # A correctly-wired override drives the endpoint to its normal 200
+    # envelope (degraded=true — notes_embeddings empty on this engine).
+    assert resp.status_code == 200, resp.text

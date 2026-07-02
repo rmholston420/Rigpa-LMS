@@ -87,7 +87,7 @@ def bind_embedding_provider(app: FastAPI, registry: PluginRegistry) -> None:
         get_embedding_service as knowsys_get_embedding_service,
     )
 
-    app.dependency_overrides[knowsys_get_embedding_service] = lambda svc=service: svc
+    app.dependency_overrides[knowsys_get_embedding_service] = lambda: service
     app.state.embedding_service = service
 
     log.info(
