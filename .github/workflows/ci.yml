@@ -108,6 +108,11 @@ jobs:
 
       - name: Upload coverage report
         if: always()
+        # Best-effort: the GitHub Actions artifact storage quota can be
+        # exhausted, which makes this step fail with "Artifact storage quota
+        # has been hit". That must not fail the build — lint/mypy/tests and the
+        # --cov-fail-under=80 gate are the real signal. Upload is optional.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
