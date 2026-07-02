@@ -35,18 +35,23 @@ The five strategies:
   logic but keeps `strategy_used == ARBITER` (honest intent); dissent appends
   "no arbiter seated; degraded to majority".
 
-Tie-break cascade (total order → fully deterministic): (1) primary metric
-(count / weighted score / confidence), then (2) summed confidence of the tied
-group (higher wins), then (3) roster order — index of the group's first
-councillor (lower wins).
+`resolve()` reorders claims into roster order up front (one claim per
+councillor is enforced), so the resolution is a pure function of the claim SET:
+any permutation of the same claims — group selection, within-group content,
+evidence union — yields an identical `CouncilResolution`, independent of the
+order the orchestrator collected them. Tie-break cascade between content groups
+(total order → fully deterministic): (1) primary metric (count / weighted score
+/ confidence), then (2) summed confidence of the tied group (higher wins), then
+(3) roster order — index of the group's first councillor (lower wins).
 
 Three decisions carried into the implementation:
 
 - **Q1 — normalised exact match.** `_normalise = " ".join(content.strip().casefold().split())`
   is the sole content-equality key. No semantic matching.
 - **Q2 — contract violations raise `ValueError`.** Empty `claims`, empty
-  `roster` while claims exist, or an off-roster `councillor_id` all raise (the
-  5.5 orchestrator builds both lists together, so these are programming errors).
+  `roster` while claims exist, an off-roster `councillor_id`, or two claims from
+  the same councillor all raise (the 5.5 orchestrator builds both lists together
+  with one claim per councillor, so these are programming errors).
 - **Q3 — winning-group evidence union.** `evidence_refs` = ordered,
   de-duplicated union of the winning group's claims only.
 
@@ -56,9 +61,9 @@ with `Field(ge=0, le=1)`, env `RIGPA_PLUGIN_MAGI_HIGH_CONFIDENCE_THRESHOLD`
 
 Verified on a clean local install (`uv sync --all-packages`):
 
-- `uv run pytest plugins/magi/tests/` — **172 passed** (41 new resolution
+- `uv run pytest plugins/magi/tests/` — **176 passed** (45 new resolution
   tests + `test_settings.py` round-trip for the new field; up from 131).
-- `resolution.py` at **100%** coverage (92/92 statements).
+- `resolution.py` at **100%** coverage (97/97 statements).
 - `uv run mypy --strict resolution.py` — clean.
 - `uv run ruff check plugins/magi/` — clean (strict S/ANN/D ruleset applies to
   `plugins/magi/src/*`; single-claim/edge paths covered).

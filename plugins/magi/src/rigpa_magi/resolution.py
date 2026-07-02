@@ -14,18 +14,24 @@ Design decisions carried from the Slice 5.4 plan:
   :func:`_normalise` (trim, casefold, collapse internal whitespace). No
   semantic matching.
 * **Q2 — contract violations raise.** An empty ``claims`` list, an empty
-  ``roster`` while claims exist, or a claim whose ``councillor_id`` is not in
-  ``roster`` all raise :class:`ValueError`. In Slice 5.5 the orchestrator
-  builds the claim and roster lists together, so these are programming errors,
-  not runtime conditions.
+  ``roster`` while claims exist, a claim whose ``councillor_id`` is not in
+  ``roster``, or two claims from the same councillor all raise
+  :class:`ValueError`. In Slice 5.5 the orchestrator builds the claim and
+  roster lists together (one claim per seated councillor), so these are
+  programming errors, not runtime conditions.
 * **Q3 — winning-group evidence union.** A resolution's ``evidence_refs`` is
   the ordered, de-duplicated union of the winning group's claims only.
 
-The tie-break cascade is a total order, so the same input always yields an
-identical :class:`~rigpa_magi.schemas.CouncilResolution`: (1) the strategy's
-primary metric, then (2) summed confidence of the tied group (higher wins),
-then (3) roster order — the index in ``roster`` of the group's first
-councillor (lower wins).
+:func:`resolve` reorders the claims into roster order up front (one claim per
+councillor is enforced, so this is a total order), and every downstream step —
+group selection, the within-group representative content, and the evidence-ref
+union — reads that roster-ordered list. The resolution is therefore a pure
+function of the claim *set*: any permutation of the same claims yields an
+identical :class:`~rigpa_magi.schemas.CouncilResolution`, independent of the
+order in which the orchestrator collected them. The tie-break cascade between
+content groups is likewise a total order: (1) the strategy's primary metric,
+then (2) summed confidence of the tied group (higher wins), then (3) roster
+order — the index in ``roster`` of the group's first councillor (lower wins).
 """
 
 from __future__ import annotations
@@ -61,17 +67,24 @@ def _validate(claims: list[CouncillorClaim], roster: list[MagiCouncillor]) -> di
     """Validate the inputs and return a councillor-id → roster-index map.
 
     Raises :class:`ValueError` on any contract violation (Q2): empty claims,
-    empty roster while claims exist, or a claim referencing an off-roster
-    councillor.
+    empty roster while claims exist, a claim referencing an off-roster
+    councillor, or two claims from the same councillor. The orchestrator
+    (Slice 5.5) fans out one claim per seated councillor, so a duplicate
+    ``councillor_id`` is a programming error, not a runtime condition — and
+    forbidding it keeps the roster-order tie-break a total order.
     """
     if not claims:
         raise ValueError("cannot resolve an empty claims list")
     if not roster:
         raise ValueError("cannot resolve with an empty roster while claims exist")
     roster_index = {councillor.id: i for i, councillor in enumerate(roster)}
+    seen: set[str] = set()
     for claim in claims:
         if claim.councillor_id not in roster_index:
             raise ValueError(f"claim references off-roster councillor {claim.councillor_id!r}")
+        if claim.councillor_id in seen:
+            raise ValueError(f"duplicate claim from councillor {claim.councillor_id!r}")
+        seen.add(claim.councillor_id)
     return roster_index
 
 
@@ -291,9 +304,16 @@ def resolve(
     :param high_confidence_threshold: The ``>=`` bar for
         ``FIRST_HIGH_CONFIDENCE`` (a value exactly at the threshold qualifies).
     :raises ValueError: On any contract violation (empty claims, empty roster
-        while claims exist, or an off-roster claim).
+        while claims exist, an off-roster claim, or two claims from the same
+        councillor).
     """
     roster_index = _validate(claims, roster)
+    # Reorder claims into roster order once, up front, so every downstream
+    # step — group selection, the within-group representative content, and the
+    # evidence-ref union — is a pure function of roster order rather than the
+    # caller's arrival order. ``sorted`` is stable, so the resolution is now
+    # identical for any input permutation of the same claims.
+    claims = sorted(claims, key=lambda c: roster_index[c.councillor_id])
 
     if len(claims) == 1:
         return _single_claim_resolution(claims[0], strategy, council_id)

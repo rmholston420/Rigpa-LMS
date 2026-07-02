@@ -376,6 +376,11 @@ class TestEdgeCases:
         with pytest.raises(ValueError, match="off-roster"):
             _resolve(ResolutionStrategy.MAJORITY, claims)
 
+    def test_duplicate_councillor_id_raises(self) -> None:
+        claims = [_claim("caspar", "x"), _claim("caspar", "y")]
+        with pytest.raises(ValueError, match="duplicate"):
+            _resolve(ResolutionStrategy.MAJORITY, claims)
+
     def test_zero_weight_still_counts_for_majority(self) -> None:
         roster = [
             MagiCouncillor(id="caspar", model="m", system_prompt="p", weight=0.0, role="caspar"),
@@ -434,4 +439,34 @@ class TestDeterminism:
             _claim("balthasar", "yes", evidence=["y", "z", "x"]),
         ]
         res = _resolve(ResolutionStrategy.MAJORITY, claims)
+        assert res.evidence_refs == ["x", "y", "z"]
+
+    @pytest.mark.parametrize("strategy", [ResolutionStrategy.MAJORITY, ResolutionStrategy.WEIGHTED])
+    def test_reorder_invariant_for_agreeing_group(self, strategy: ResolutionStrategy) -> None:
+        # caspar and balthasar agree on normalised content but differ in
+        # original casing and evidence order; melchior dissents. Resolving the
+        # same claims in reversed arrival order must yield an identical
+        # resolution — content, evidence order and dissent are all a pure
+        # function of roster order, not input order.
+        claims = [
+            _claim("caspar", "Yes", 0.8, evidence=["x", "y"]),
+            _claim("balthasar", "yes", 0.8, evidence=["y", "z"]),
+            _claim("melchior", "no", 0.8, evidence=["w"]),
+        ]
+        forward = _resolve(strategy, claims)
+        reverse = _resolve(strategy, list(reversed(claims)))
+        assert forward == reverse
+
+    def test_within_group_representative_is_roster_first(self) -> None:
+        # Winning "yes" group = {caspar (roster 0), balthasar (roster 1)} whose
+        # originals diverge ("Yes" vs "yes"). The roster-first councillor's
+        # original casing wins, and the evidence union is in roster order —
+        # regardless of the arrival order of the claims.
+        claims = [
+            _claim("balthasar", "yes", 0.8, evidence=["y", "z"]),
+            _claim("caspar", "Yes", 0.8, evidence=["x", "y"]),
+            _claim("melchior", "no", 0.8, evidence=["w"]),
+        ]
+        res = _resolve(ResolutionStrategy.MAJORITY, claims)
+        assert res.resolved_content == "Yes"
         assert res.evidence_refs == ["x", "y", "z"]
