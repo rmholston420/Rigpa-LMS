@@ -136,8 +136,10 @@ class LiteLLMGateway:
 
         Resolves the model from ``workload_hint``, forwards the conversation
         to Ollama ``POST /api/chat``, and maps the completed response back
-        into an :class:`LLMResponse`. ``httpx`` transport/status errors are
-        re-raised as :class:`LLMCallError`.
+        into an :class:`LLMResponse`. ``httpx`` transport/status errors and
+        malformed-body decode errors (``ValueError`` /
+        ``json.JSONDecodeError`` from a 200 with a bad payload) are re-raised
+        as :class:`LLMCallError`.
         """
         model = self._resolve_model(workload_hint)
         payload = [{"role": m.role, "content": m.content} for m in messages]
@@ -159,6 +161,10 @@ class LiteLLMGateway:
         except httpx.HTTPError as exc:
             raise LLMCallError(
                 f"Ollama chat request failed for model {model!r}: {exc}"
+            ) from exc
+        except ValueError as exc:
+            raise LLMCallError(
+                f"malformed response from Ollama backend for model {model!r}: {exc}"
             ) from exc
 
         message = data.get("message") or {}
