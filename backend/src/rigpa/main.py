@@ -42,6 +42,7 @@ from rigpa.core.observability import (
 )
 from rigpa.core.qdrant import close_qdrant_client
 from rigpa.core.redis import close_redis
+from rigpa.plugins.embedding_wiring import bind_embedding_provider
 from rigpa.plugins.loader import discover_plugins, setup_plugins, teardown_plugins
 from rigpa.plugins.registry import PluginRegistry
 
@@ -78,6 +79,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     discover_plugins(registry)
     await setup_plugins(registry, app)
     app.state.plugin_registry = registry
+
+    # ── Slice 4.6: bind the embedding provider into knowsys /search ────────
+    # After setup_plugins returns, every plugin's startup() has run, so the
+    # embedding-capability provider (gnosis) is live. Register the knowsys
+    # dependency override now — this is the only point where BOTH plugins
+    # are guaranteed started. Graceful no-op if no provider is present.
+    bind_embedding_provider(app, registry)
 
     bus = get_event_bus()
     await bus.publish(APP_STARTED, {"env": settings.rigpa_env})
