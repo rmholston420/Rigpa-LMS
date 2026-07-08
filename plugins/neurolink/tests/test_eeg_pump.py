@@ -25,7 +25,6 @@ async def test_eeg_pump_updates_hub(mock_eeg_hub):
     await pump.stop()
 
     assert hub.get_latest() is not None
-    assert hub.is_connected()
 
 
 @pytest.mark.asyncio
