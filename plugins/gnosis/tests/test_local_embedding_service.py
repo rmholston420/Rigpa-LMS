@@ -24,6 +24,8 @@ guard covers ``rigpa_gnosis.*`` runtime modules only.
 """
 
 from __future__ import annotations
+import pytest
+pytest.importorskip("fastembed", reason="optional embedding stack not installed")
 
 import math
 

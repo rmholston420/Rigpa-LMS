@@ -233,11 +233,13 @@ class TestPlanNodeFallback:
         back rather than exploding — the SEARCH stage still needs to
         emit exactly one ``gnosis.research.stage_complete`` per thread.
         """
-        # Do not inject a gateway → the module-level LiteLLMGateway stub
-        # raises NotImplementedError on ``chat``.
-        from rigpa.core.llm.gateway import LiteLLMGateway
+        # LiteLLMGateway is now a real Ollama implementation; inject an
+        # explicit NotImplementedError stub to exercise the fallback path.
+        class _StubGateway:
+            async def chat(self, *a, **kw):
+                raise NotImplementedError("stub")
 
-        set_gateway(LiteLLMGateway())
+        set_gateway(_StubGateway())
         delta = await run_plan(initial_state)
         assert len(delta["subtasks"]) == 1
 

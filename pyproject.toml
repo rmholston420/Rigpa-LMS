@@ -124,7 +124,7 @@ python_version = "3.13"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["backend/tests", "plugins/neurolink/tests"]
+testpaths = ["backend/tests", "plugins/neurolink/tests", "plugins/magi/tests", "plugins/knowsys/tests"]
 # Slice 4.3 · fix repo-root pytest invocation.
 # Several plugin test modules import their local mocks via
 # ``from tests.mocks.<x> import <Y>``. Historically that resolved because
@@ -136,10 +136,11 @@ testpaths = ["backend/tests", "plugins/neurolink/tests"]
 # ``tests`` resolves as a namespace package across all plugins.
 pythonpath = [
     ".",
-    "plugins/gnosis",
-    "plugins/knowsys",
-    "plugins/magi",
-    "plugins/neurolink",
+    "plugins/gnosis/src",
+    "plugins/knowsys/src",
+    "plugins/magi/src",
+    "plugins/neurolink/src",
+    "plugins/scaffold/src",
 ]
 markers = [
     "phase1: Phase 1 (kernel cleanup + substrate) acceptance tests — run via `make test-phase-1`.",
@@ -155,3 +156,13 @@ omit = ["*/tests/*", "*/migrations/*", "*/__init__.py"]
 [tool.coverage.report]
 fail_under = 80
 show_missing = true
+
+[dependency-groups]
+dev = [
+    "aiosqlite>=0.22.1",
+    "anyio>=4.14.1",
+    "httpx2>=2.5.0",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
+]

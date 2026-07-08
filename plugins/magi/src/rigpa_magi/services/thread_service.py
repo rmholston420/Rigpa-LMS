@@ -56,6 +56,19 @@ class ThreadService:
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
+
+    async def exists_anywhere(self, thread_id: uuid.UUID) -> bool:
+        """Return True if *any* thread with this id exists (regardless of principal).
+
+        Used by the messages endpoint to distinguish a genuinely new client-
+        generated thread id (return empty page) from a cross-principal access
+        attempt (return 404).
+        """
+        result = await self._session.execute(
+            select(MagiThread.id).where(MagiThread.id == thread_id).limit(1)
+        )
+        return result.scalar_one_or_none() is not None
+
     async def touch(self, thread_id: uuid.UUID) -> None:
         """Bump ``updated_at`` to now (called when a new turn lands)."""
         stmt = (

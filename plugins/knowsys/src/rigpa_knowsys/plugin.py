@@ -127,6 +127,7 @@ class KnowsysPlugin:
         # so their models can be loaded from tooling like Alembic without
         # dragging in the web server).
         from rigpa_knowsys.routers.export import router as export_router
+        from rigpa_knowsys.routers.notes import router as notes_router
         from rigpa_knowsys.routers.graph import router as graph_router
         from rigpa_knowsys.routers.ingest import router as ingest_router
         from rigpa_knowsys.routers.search import router as search_router
@@ -135,6 +136,7 @@ class KnowsysPlugin:
         app.include_router(search_router, prefix="/api/v1/knowsys")
         app.include_router(graph_router, prefix="/api/v1/knowsys")
         app.include_router(export_router, prefix="/api/v1/knowsys")
+        app.include_router(notes_router, prefix="/api/v1/knowsys")
 
         # --- Slice 2.12: wire the LMS-loop event handler ---------------
         # Tests inject ``self._session_factory`` before calling startup;

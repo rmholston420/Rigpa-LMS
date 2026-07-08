@@ -14,7 +14,7 @@ in the "Pipeline Integration Tests" bullet) and §7 line 114 + 268
 Acceptance assertions (spec §7 line 728, unpacked):
 
 1. All six stages complete — terminal state carries
-   ``current_stage="DELIVER"`` and ``state["final"]`` is a
+   ``current_stage="ARGUE"`` and ``state["final"]`` is a
    :class:`ResearchReport`.
 2. Final :class:`ResearchReport` has ``len(claims) >= 1``.
 3. Every claim has a non-None ``provenance.source_url``.
@@ -463,8 +463,8 @@ async def test_full_pipeline_roundtrip_on_deterministic_corpus() -> None:
     final_state = await graph.ainvoke(initial_state)
 
     # --- Assertion 1: all six stages completed ---------------------------
-    assert final_state["current_stage"] == "DELIVER", (
-        f"expected pipeline to terminate at DELIVER; got "
+    assert final_state["current_stage"] == "ARGUE", (
+        f"expected pipeline to terminate at ARGUE; got "
         f"current_stage={final_state['current_stage']!r}"
     )
     # Every LLM-using stage was hit exactly once (SCOPE / PLAN /

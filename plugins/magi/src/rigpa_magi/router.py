@@ -226,8 +226,13 @@ def build_threads_router() -> APIRouter:
         contents of another principal's thread.
         """
         principal_id = uuid.UUID(current_user.id)
-        thread = await ThreadService(session).get_thread(thread_id, principal_id)
+        svc = ThreadService(session)
+        thread = await svc.get_thread(thread_id, principal_id)
         if thread is None:
+            # New client-generated thread id → empty page (not yet persisted).
+            # Thread exists but owned by another principal → 404 (no info leak).
+            if not await svc.exists_anywhere(thread_id):
+                return MessagePageOut(messages=[], next_cursor=None)
             raise HTTPException(status_code=404, detail="Thread not found")
         service = MessageService(session)
         try:
