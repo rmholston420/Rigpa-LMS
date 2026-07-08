@@ -107,3 +107,16 @@ async def auth_headers(client: AsyncClient) -> dict[str, str]:
     assert login_resp.status_code == 200, f"Login failed: {login_resp.text}"
     token = login_resp.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
+import pytest
+
+@pytest.fixture
+def anyio_backend() -> str:
+    """
+    Pin AnyIO's backend selection to asyncio for backend tests.
+
+    Our async stack (FastAPI, HTTPX, SQLAlchemy async engine, sqlite+aiosqlite)
+    is built on asyncio, not Trio. AnyIO's pytest plugin can parametrize tests
+    across multiple backends; constraining it to 'asyncio' avoids running
+    asyncio-only code under non-asyncio event loops.
+    """
+    return "asyncio"

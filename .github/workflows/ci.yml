@@ -22,7 +22,7 @@ env:
   # means any other uv version will refuse to `uv sync`.
   UV_VERSION: "0.11.19"
   # Node 20 LTS for the frontend / generated SDK pipeline (Phase 2 Slice 2.9).
-  NODE_VERSION: "20"
+  NODE_VERSION: "24"
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -117,7 +117,7 @@ jobs:
         with:
           name: coverage-report
           path: backend/coverage.xml
-          retention-days: 14
+          retention-days: 3
 
   # ---------------------------------------------------------------------------
   # Job 2: Generated TypeScript SDK — diff, typecheck, unit tests
