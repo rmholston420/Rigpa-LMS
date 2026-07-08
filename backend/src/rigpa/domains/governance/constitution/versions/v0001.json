@@ -1,0 +1,11 @@
+{
+  "version_number": 1,
+  "parent_version_number": null,
+  "ratified_at": "2026-01-01T00:00:00Z",
+  "ratified_by": "genesis",
+  "title": "Rigpa Constitution Genesis",
+  "summary": "Initial genesis constitution artifact for governance tests and bootstrap.",
+  "gutoe_axiom_refs": [],
+  "policies": {},
+  "cedar_policies": []
+}
