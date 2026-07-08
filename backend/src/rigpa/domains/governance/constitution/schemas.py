@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -37,7 +38,40 @@ class ConstitutionDiffOut(BaseModel):
     diff_lines: list[str]
 
 
+class AmendProposalIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proposed_yaml: str = Field(min_length=1)
+
+    @field_validator("proposed_yaml")
+    @classmethod
+    def validate_proposed_yaml(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("proposed_yaml must not be blank")
+        return value
+
+
+class AmendChallengeOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    challenge_id: UUID
+    canonical_json: str = Field(min_length=1)
+    expires_at: datetime
+    instructions: str = Field(min_length=1)
+
+
 class AmendSignatureIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     jws_signature: str = Field(min_length=1)
+
+
+class AmendRatifiedOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    challenge_id: UUID
+    version_number: int = Field(gt=0)
+    ratified_at: datetime
+    ratified_by: str = Field(min_length=1)
+    status: str = Field(min_length=1)

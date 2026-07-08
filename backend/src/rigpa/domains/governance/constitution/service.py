@@ -1,19 +1,35 @@
 from __future__ import annotations
 
 import difflib
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import UUID, uuid4
 
 from rigpa.domains.governance.constitution.schemas import (
+    AmendChallengeOut,
+    AmendRatifiedOut,
     ConstitutionDiffOut,
     ConstitutionVersionOut,
 )
+from rigpa.domains.governance.constitution.signing import canonicalize
+
+
+@dataclass
+class AmendmentChallenge:
+    challenge_id: UUID
+    proposed_yaml: str
+    canonical_json: str
+    expires_at: datetime
+    status: str
+    version_number: int
 
 
 class ConstitutionService:
     def __init__(self, base_path: Path | None = None) -> None:
         self.base_path = base_path or Path(__file__).parent
         self.versions_path = self.base_path / "versions"
+        self._challenges: dict[UUID, AmendmentChallenge] = {}
 
     def _artifact_path(self, name: str) -> Path:
         path = self.versions_path / name
@@ -71,4 +87,67 @@ class ConstitutionService:
             from_version=from_version,
             to_version=to_version,
             diff_lines=diff,
+        )
+
+    def create_amendment_challenge(self, proposed_yaml: str) -> AmendChallengeOut:
+        proposed_yaml = proposed_yaml.strip()
+        if not proposed_yaml:
+            raise ValueError("proposed_yaml must not be blank")
+
+        next_version = 2
+        payload = {
+            "proposed_version_number": next_version,
+            "proposed_yaml": proposed_yaml,
+        }
+        canonical_json = canonicalize(payload).decode("utf-8")
+        challenge_id = uuid4()
+        expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+
+        self._challenges[challenge_id] = AmendmentChallenge(
+            challenge_id=challenge_id,
+            proposed_yaml=proposed_yaml,
+            canonical_json=canonical_json,
+            expires_at=expires_at,
+            status="pending",
+            version_number=next_version,
+        )
+
+        return AmendChallengeOut(
+            challenge_id=challenge_id,
+            canonical_json=canonical_json,
+            expires_at=expires_at,
+            instructions="Sign canonical_json and POST it to /api/v1/governance/constitution/amend/{challenge_id}/sign",
+        )
+
+    def get_challenge_canonical_json(self, challenge_id: UUID) -> bytes:
+        challenge = self._challenges.get(challenge_id)
+        if challenge is None:
+            raise KeyError(f"challenge {challenge_id} not found")
+        return challenge.canonical_json.encode("utf-8")
+
+    def ratify_amendment(
+        self,
+        challenge_id: UUID,
+        ratified_by: str = "operator",
+    ) -> AmendRatifiedOut:
+        challenge = self._challenges.get(challenge_id)
+        if challenge is None:
+            raise KeyError(f"challenge {challenge_id} not found")
+
+        if challenge.status != "pending":
+            raise RuntimeError(f"challenge {challenge_id} already {challenge.status}")
+
+        if challenge.expires_at < datetime.now(timezone.utc):
+            challenge.status = "expired"
+            raise TimeoutError(f"challenge {challenge_id} expired")
+
+        challenge.status = "ratified"
+        now = datetime.now(timezone.utc)
+
+        return AmendRatifiedOut(
+            challenge_id=challenge.challenge_id,
+            version_number=challenge.version_number,
+            ratified_at=now,
+            ratified_by=ratified_by,
+            status=challenge.status,
         )

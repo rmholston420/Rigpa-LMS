@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 from fastapi import APIRouter, HTTPException, Query, status
 
 from rigpa.domains.governance.constitution.schemas import (
+    AmendChallengeOut,
+    AmendProposalIn,
+    AmendRatifiedOut,
     AmendSignatureIn,
     ConstitutionDiffOut,
     ConstitutionVersionOut,
@@ -44,14 +49,29 @@ def diff_versions(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
-@router.post("/amend", status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
-def amend_missing_signature() -> None:
-    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="jws_signature required")
+@router.post("/amend", response_model=AmendChallengeOut, status_code=status.HTTP_201_CREATED)
+def amend(proposal: AmendProposalIn) -> AmendChallengeOut:
+    try:
+        return service.create_amendment_challenge(proposal.proposed_yaml)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
 
 
-@router.post("/amend/{challenge_id}/sign", status_code=status.HTTP_403_FORBIDDEN)
-def amend_sign(challenge_id: str, payload: AmendSignatureIn) -> None:
-    canonical_json = service.get_current().json_content.encode("utf-8")
+@router.post("/amend/{challenge_id}/sign", response_model=AmendRatifiedOut)
+def amend_sign(challenge_id: UUID, payload: AmendSignatureIn) -> AmendRatifiedOut:
+    try:
+        canonical_json = service.get_challenge_canonical_json(challenge_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
     if not verifier.verify(canonical_json, payload.jws_signature):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="invalid signature")
-    raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=f"challenge {challenge_id} not implemented")
+
+    try:
+        return service.ratify_amendment(challenge_id)
+    except TimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
