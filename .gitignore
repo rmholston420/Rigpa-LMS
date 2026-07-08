@@ -75,3 +75,4 @@ backups/*
 *.pem
 !backend/src/rigpa/domains/governance/constitution/pubkey.pem
 *.orig
+.rigpa/
