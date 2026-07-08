@@ -220,6 +220,7 @@ class TestDashboardSchemas:
             redis="ok",
             neo4j="degraded",
             llm="ok",
+            qdrant="ok",
             overall="degraded",
         )
         assert h.overall == "degraded"
@@ -235,7 +236,7 @@ class TestDashboardSchemas:
             EEGStatusSummary,
             SystemHealthSummary,
         )
-        h = SystemHealthSummary(database="ok", redis="ok", neo4j="ok", llm="ok", overall="ok")
+        h = SystemHealthSummary(database="ok", redis="ok", neo4j="ok", llm="ok", qdrant="ok", overall="ok")
         e = EEGStatusSummary(connected=False, session_active=False)
         p = DashboardPayload(
             user_id=uuid.uuid4(),
