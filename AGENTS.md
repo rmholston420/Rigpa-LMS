@@ -42,3 +42,7 @@ MuseLink → plugins/biolink/neurolink/sessions (Phase 3)
 rigpa-v0.1 → Magi council + GUTOE axioms (Phase 5+)
 MythOS → plugins/vlife (Phase 8)
 uia-research-agent → plugins/gnosis (Phase 4)
+
+Workflow note
+- Follow docs/WORKFLOW.md for branching, PR discipline, session logging,
+  and end-of-session handoff procedure.
