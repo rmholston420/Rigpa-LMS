@@ -919,6 +919,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/knowsys/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Notes
+         * @description Return a cursor-paginated list of non-deleted notes, newest first.
+         */
+        get: operations["list_notes_api_v1_knowsys_notes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/knowsys/search": {
         parameters: {
             query?: never;
@@ -2065,6 +2085,28 @@ export interface components {
              */
             updated_at: string;
         };
+        /** NoteListResponse */
+        NoteListResponse: {
+            /** Items */
+            items: components["schemas"]["NoteSummary"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** NoteSummary */
+        NoteSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** OllamaModel */
         OllamaModel: {
             /** Digest */
@@ -2690,6 +2732,8 @@ export type SchemaMemoryResponse = components['schemas']['MemoryResponse'];
 export type SchemaMessageOut = components['schemas']['MessageOut'];
 export type SchemaMessagePageOut = components['schemas']['MessagePageOut'];
 export type SchemaNoteExportItem = components['schemas']['NoteExportItem'];
+export type SchemaNoteListResponse = components['schemas']['NoteListResponse'];
+export type SchemaNoteSummary = components['schemas']['NoteSummary'];
 export type SchemaOllamaModel = components['schemas']['OllamaModel'];
 export type SchemaOllamaModelsResponse = components['schemas']['OllamaModelsResponse'];
 export type SchemaPasswordResetConfirm = components['schemas']['PasswordResetConfirm'];
@@ -4408,6 +4452,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_notes_api_v1_knowsys_notes_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteListResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
