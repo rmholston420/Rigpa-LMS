@@ -63,7 +63,7 @@ def _cmd_sign(args: argparse.Namespace) -> int:
     private_key_path = args.private_key or os.environ.get("RIGPA_CONSTITUTION_PRIVATE_KEY")
     if not private_key_path:
         print(
-            "error: --private-key not provided and " "RIGPA_CONSTITUTION_PRIVATE_KEY is unset",
+            "error: --private-key not provided and RIGPA_CONSTITUTION_PRIVATE_KEY is unset",
             file=sys.stderr,
         )
         return 2
