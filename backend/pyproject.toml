@@ -85,6 +85,8 @@ markers = [
 filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::pytest.PytestUnraisableExceptionWarning",
+    "ignore:.*HTTP_422_UNPROCESSABLE_ENTITY.*",
+    "ignore:.*httpx.*starlette.*",
 ]
 
 [tool.coverage.run]
