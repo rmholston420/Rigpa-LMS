@@ -351,12 +351,16 @@ class TestResearchScopeNode:
             await ResearchScopeNode()(state)
 
     async def test_unmonkeypatched_gateway_raises_typed(self) -> None:
-        # No fake_gateway fixture here — the default gateway routes to a real
-        # Ollama backend. With no server reachable in CI the call fails and
-        # surfaces as a typed ScopeNodeError (not a raw httpx/LLMCallError).
-        from rigpa.core.llm.gateway import LiteLLMGateway
+        # Inject a gateway that raises LLMCallError (simulating an unreachable
+        # Ollama backend) so the test stays hermetic regardless of whether
+        # a local Ollama server is running.
+        from rigpa.core.llm import LLMCallError
 
-        set_gateway(LiteLLMGateway())
+        class _OfflineGateway:
+            async def chat(self, *a, **kw):
+                raise LLMCallError("connection refused — offline stub")
+
+        set_gateway(_OfflineGateway())
         state = new_initial_state("q")
         with pytest.raises(ScopeNodeError, match="gateway call failed"):
             await ResearchScopeNode()(state)
