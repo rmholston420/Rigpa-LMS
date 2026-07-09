@@ -407,3 +407,113 @@ axis (5.10), frontend + chat router (5.11).
 - Confirm whether the salvaged rigpa-v0.1 Magi council code under
   `backend/src/rigpa/domains/magi/` should be mined for the 5.2 roster
   seed or re-specified from scratch.
+
+---
+Session update 2026-07-09
+
+- Status
+  - Magi persistence repair completed and pushed to main. [local-session]
+  - Working tree clean after reverting unintended frontend drift. [local-session]
+
+- Last green commit
+  - 0994031 fix(magi): enable persistence seam and normalize principal UUIDs [local-session]
+
+- Completed this session
+  - Set the Magi plugin session factory before router mount so the council persistence seam is active at startup. [local-session]
+  - Normalized current_user.id to uuid.UUID in the Magi thread-history path so principal-scoped lookups do not fail when auth supplies string IDs. [local-session]
+  - Verified live behavior: /magi/council now persists message history and /api/v1/magi/threads/{thread_id}/messages returns the expected user and assistant rows. [local-session]
+  - Verified tests: conversation persistence, policy cache, and orchestrator regressions passed. [local-session]
+  - Verified full plugin suite: uv run pytest plugins/magi/tests -v -> 276 passed. [local-session]
+
+- Files changed
+  - plugins/magi/src/rigpa_magi/plugin.py [local-session]
+  - plugins/magi/src/rigpa_magi/router.py [local-session]
+
+- Repo notes
+  - Temporary .bak files removed. [local-session]
+  - Unintended change in frontend/src/plugins/magi/hooks/useSSEStream.ts reverted; no remaining diff. [local-session]
+  - Phase-5 spec drift remains: make test-phase-5 is referenced in the spec but not present in the current repo. [spec]
+  - Phase-5 spec drift remains: plugins/magi/frontend/ is referenced in the spec but does not exist in the current repo layout. [spec]
+
+- Open questions
+  - Reconcile Phase-5 spec paths and targets with the actual repo layout before any frontend-specific Magi follow-up. [spec]
+
+- Next session entry point
+  - Start from main.
+  - First checks: git status --short ; uv run pytest plugins/magi/tests/test_conversation_persistence.py -v
+  - If documenting completion, update PR/phase notes to record the persistence seam fix and principal UUID normalization. [local-session]
+
+
+---
+Session update 2026-07-09
+
+- Status
+  - Magi persistence repair completed and pushed to main.
+  - Working tree clean after reverting unintended frontend drift.
+
+- Last green commit
+  - 0994031 fix(magi): enable persistence seam and normalize principal UUIDs
+
+- Completed this session
+  - Set the Magi plugin session factory before router mount so the council persistence seam is active at startup.
+  - Normalized current_user.id to uuid.UUID in the Magi thread-history path so principal-scoped lookups do not fail when auth supplies string IDs.
+  - Verified live behavior: /magi/council now persists message history and /api/v1/magi/threads/{thread_id}/messages returns the expected user and assistant rows.
+  - Verified tests: conversation persistence, policy cache, and orchestrator regressions passed.
+  - Verified full plugin suite: uv run pytest plugins/magi/tests -v -> 276 passed.
+
+- Files changed
+  - plugins/magi/src/rigpa_magi/plugin.py
+  - plugins/magi/src/rigpa_magi/router.py
+
+- Repo notes
+  - Temporary .bak files removed.
+  - Unintended change in frontend/src/plugins/magi/hooks/useSSEStream.ts reverted; no remaining diff.
+  - Phase-5 spec drift remains: make test-phase-5 is referenced in the spec but not present in the current repo.
+  - Phase-5 spec drift remains: plugins/magi/frontend/ is referenced in the spec but does not exist in the current repo layout.
+
+- Open questions
+  - Reconcile Phase-5 spec paths and targets with the actual repo layout before any frontend-specific Magi follow-up.
+
+- Next session entry point
+  - Start from main.
+  - First checks: git status --short ; uv run pytest plugins/magi/tests/test_conversation_persistence.py -v
+  - If documenting completion, update PR/phase notes to record the persistence seam fix and principal UUID normalization.
+
+- 2026-07-09: docs/session-notes/2026-07-09-magi-persistence-hotfix.md
+
+---
+Session update 2026-07-09
+
+- Status
+  - Magi persistence repair completed and pushed to main.
+  - Working tree clean after reverting unintended frontend drift.
+
+- Last green commit
+  - 0994031 fix(magi): enable persistence seam and normalize principal UUIDs
+
+- Completed this session
+  - Set the Magi plugin session factory before router mount so the council persistence seam is active at startup.
+  - Normalized current_user.id to uuid.UUID in the Magi thread-history path so principal-scoped lookups do not fail when auth supplies string IDs.
+  - Verified live behavior: /magi/council now persists message history and /api/v1/magi/threads/{thread_id}/messages returns the expected user and assistant rows.
+  - Verified tests: conversation persistence, policy cache, and orchestrator regressions passed.
+  - Verified full plugin suite: uv run pytest plugins/magi/tests -v -> 276 passed.
+
+- Files changed
+  - plugins/magi/src/rigpa_magi/plugin.py
+  - plugins/magi/src/rigpa_magi/router.py
+
+- Repo notes
+  - Temporary .bak files removed.
+  - Unintended change in frontend/src/plugins/magi/hooks/useSSEStream.ts reverted; no remaining diff.
+  - Phase-5 spec drift remains: make test-phase-5 is referenced in the spec but not present in the current repo.
+  - Phase-5 spec drift remains: plugins/magi/frontend/ is referenced in the spec but does not exist in the current repo layout.
+
+- Open questions
+  - Reconcile Phase-5 spec paths and targets with the actual repo layout before any frontend-specific Magi follow-up.
+
+- Next session entry point
+  - Start from main.
+  - First checks: git status --short ; uv run pytest plugins/magi/tests/test_conversation_persistence.py -v
+  - If documenting completion, update PR/phase notes to record the persistence seam fix and principal UUID normalization.
+
+- 2026-07-09: docs/session-notes/2026-07-09-magi-persistence-hotfix.md
