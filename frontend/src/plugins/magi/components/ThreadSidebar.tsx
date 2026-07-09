@@ -1,207 +1,125 @@
-import { useMemo, useState } from 'react';
-import { useSSEStream } from '@/plugins/magi/hooks/useSSEStream';
+/**
+ * ThreadSidebar — thread history via the SDK (Slice 5.11).
+ *
+ * Loads the current thread's message history through the generated SDK
+ * (`GET /api/v1/magi/threads/{id}/messages`, cursor-paginated) and lazy-
+ * loads the next page via `next_cursor`. Handles the no-thread / empty
+ * states. All REST flows through `createRigpaClient` per ADR-010.
+ */
+import { useCallback, useEffect } from "react";
+import { createRigpaClient, type components } from "@sdk";
+import {
+  selectMagiCurrentThreadId,
+  selectMagiHistoryCursor,
+  selectMagiMessages,
+  useMagiStore,
+} from "../store";
+import type { ChatMessageView } from "../types";
 
-type ThreadId = string;
+const client = createRigpaClient({
+  baseUrl: import.meta.env.VITE_API_BASE_URL ?? "",
+});
 
-type ThreadSidebarProps = {
-  activeThreadId?: ThreadId | null;
-  authToken?: string | null;
-  onCouncillorReply?: (threadId: ThreadId, reply: unknown) => void;
-  onResolution?: (threadId: ThreadId, resolution: unknown) => void;
-};
+type HistoryMessage = components["schemas"]["MessageOut"];
 
-type StreamLifecycleState =
-  | 'idle'
-  | 'connecting'
-  | 'streaming'
-  | 'done'
-  | 'error';
-
-type StreamStateBadgeProps = {
-  lifecycle: StreamLifecycleState;
-};
-
-function StreamStateBadge(props: StreamStateBadgeProps) {
-  const { lifecycle } = props;
-
-  const labelMap: Record<StreamLifecycleState, string> = {
-    idle: 'Idle',
-    connecting: 'Connecting…',
-    streaming: 'Streaming…',
-    done: 'Done',
-    error: 'Error',
+function toView(m: HistoryMessage): ChatMessageView {
+  return {
+    id: m.id,
+    role: m.role === "assistant" ? "assistant" : "user",
+    content: m.content,
+    evidenceRefs: Array.isArray(m.evidence_refs) ? m.evidence_refs : [],
   };
-
-  const colorMap: Record<StreamLifecycleState, string> = {
-    idle: '#4b5563',
-    connecting: '#0f766e',
-    streaming: '#047857',
-    done: '#4b5563',
-    error: '#b91c1c',
-  };
-
-  return (
-    <span
-      data-testid="magi-threadsidebar-state-badge"
-      style={{
-        color: colorMap[lifecycle],
-        fontSize: '0.75rem',
-        borderRadius: '9999px',
-        border: '1px solid rgba(0,0,0,0.06)',
-        padding: '0.125rem 0.5rem',
-      }}
-    >
-      {labelMap[lifecycle]}
-    </span>
-  );
 }
 
-export function ThreadSidebar(props: ThreadSidebarProps) {
-  const {
-    activeThreadId = null,
-    authToken,
-    onCouncillorReply,
-    onResolution,
-  } = props;
+export default function ThreadSidebar() {
+  const threadId = useMagiStore(selectMagiCurrentThreadId);
+  const messages = useMagiStore(selectMagiMessages);
+  const cursor = useMagiStore(selectMagiHistoryCursor);
+  const appendHistoryPage = useMagiStore((s) => s.appendHistoryPage);
+  const setHistoryCursor = useMagiStore((s) => s.setHistoryCursor);
 
-  const [lifecycle, setLifecycle] = useState<StreamLifecycleState>('idle');
-  const [lastError, setLastError] = useState<Error | null>(null);
-
-  const { runStream } = useSSEStream();
-
-  const streamUrl = useMemo(() => {
-    if (!activeThreadId) return null;
-    return `/magi/council/threads/${activeThreadId}/stream`;
-  }, [activeThreadId]);
-
-  const canStart = !!activeThreadId && lifecycle !== 'connecting';
-
-  const handleStartOrRetry = async () => {
-    if (!streamUrl) return;
-
-    setLastError(null);
-    setLifecycle('connecting');
-
-    try {
-      await runStream(
+  const loadPage = useCallback(
+    async (nextCursor: string | null) => {
+      if (threadId === null) return;
+      const { data, error } = await client.GET(
+        "/api/v1/magi/threads/{thread_id}/messages",
         {
-          streamUrl,
-          authToken: authToken ?? undefined,
-        } as any,
-        {
-          onCouncillorReply: (payload: unknown) => {
-            if (activeThreadId && onCouncillorReply) {
-              onCouncillorReply(activeThreadId, payload);
-            }
-            setLifecycle('streaming');
+          params: {
+            path: { thread_id: threadId },
+            query: nextCursor !== null ? { cursor: nextCursor } : {},
           },
-          onResolution: (payload: unknown) => {
-            if (activeThreadId && onResolution) {
-              onResolution(activeThreadId, payload);
-            }
-            setLifecycle('done');
-          },
-          onError: (err: unknown) => {
-            const error =
-              err instanceof Error ? err : new Error('Unknown Magi SSE error');
-            setLastError(error);
-            setLifecycle('error');
-          },
-        } as any
+        },
       );
-    } catch (err) {
-      const error =
-        err instanceof Error ? err : new Error('Magi SSE stream failed');
-      setLastError(error);
-      setLifecycle('error');
-    }
-  };
+      if (error !== undefined || data === undefined) return;
+      appendHistoryPage(data.messages.map(toView));
+      setHistoryCursor(data.next_cursor ?? null);
+    },
+    [threadId, appendHistoryPage, setHistoryCursor],
+  );
 
-  const buttonLabel =
-    lifecycle === 'error'
-      ? 'Retry stream'
-      : lifecycle === 'connecting'
-      ? 'Connecting…'
-      : lifecycle === 'streaming'
-      ? 'Streaming…'
-      : 'Start Magi stream';
-
-  const isButtonDisabled =
-    !canStart || lifecycle === 'streaming' || lifecycle === 'done';
+  useEffect(() => {
+    if (threadId !== null) void loadPage(null);
+    // Load the first page whenever the active thread changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId]);
 
   return (
     <aside
-      aria-label="Magi Thread Sidebar"
-      data-testid="magi-threadsidebar"
+      aria-label="Thread history"
       style={{
-        display: 'flex',
-        flexDirection: 'column',
-        padding: '0.75rem',
-        gap: '0.5rem',
-        borderLeft: '1px solid rgba(0,0,0,0.05)',
+        width: 220,
+        borderRight: "1px solid var(--color-border)",
+        padding: "var(--space-3)",
       }}
     >
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.5rem',
-        }}
-      >
-        <span
-          style={{
-            fontSize: '0.875rem',
-            fontWeight: 600,
-          }}
-        >
-          Magi Threads
-        </span>
-        <StreamStateBadge lifecycle={lifecycle} />
-      </header>
-
-      <div
-        style={{
-          fontSize: '0.75rem',
-          color: '#4b5563',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '0.5rem',
-        }}
-      >
+      <h3 style={{ margin: "0 0 var(--space-2) 0", fontSize: 14 }}>History</h3>
+      {threadId === null ? (
+        <p style={{ color: "var(--color-muted)", fontSize: 13 }}>
+          No active thread. Send a message to start one.
+        </p>
+      ) : messages.length === 0 ? (
+        <p style={{ color: "var(--color-muted)", fontSize: 13 }}>
+          No messages in this thread yet.
+        </p>
+      ) : (
+        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+          {messages.map((m) => (
+            <li
+              key={m.id}
+              style={{
+                fontSize: 13,
+                padding: "var(--space-1) 0",
+                color: "var(--color-fg)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <span style={{ color: "var(--color-muted)" }}>
+                {m.role === "assistant" ? "Council: " : "You: "}
+              </span>
+              {m.content}
+            </li>
+          ))}
+        </ul>
+      )}
+      {cursor !== null && (
         <button
           type="button"
-          onClick={handleStartOrRetry}
-          disabled={isButtonDisabled}
-          data-testid="magi-threadsidebar-start-stream"
+          onClick={() => void loadPage(cursor)}
           style={{
-            alignSelf: 'flex-start',
-            fontSize: '0.75rem',
-            padding: '0.25rem 0.5rem',
-            borderRadius: '0.375rem',
-            border: '1px solid rgba(0,0,0,0.08)',
-            backgroundColor: '#f9fafb',
-            cursor: isButtonDisabled ? 'not-allowed' : 'pointer',
+            marginTop: "var(--space-2)",
+            background: "transparent",
+            border: "1px solid var(--color-border)",
+            borderRadius: 6,
+            padding: "var(--space-1) var(--space-2)",
+            cursor: "pointer",
+            color: "var(--color-fg)",
           }}
         >
-          {buttonLabel}
+          Load older
         </button>
-
-        {lastError && (
-          <span
-            data-testid="magi-threadsidebar-error-message"
-            style={{ color: '#b91c1c' }}
-          >
-            Magi stream error. You can retry.
-          </span>
-        )}
-
-        <span data-testid="magi-threadsidebar-body-placeholder">
-          ThreadSidebar SSE wiring and UX in place; further polish tracked in #82.
-        </span>
-      </div>
+      )}
     </aside>
   );
 }
-
-export default ThreadSidebar;

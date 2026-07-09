@@ -8,7 +8,7 @@
  *   data: {"delta":"..."}   ...   event: done \n data: {aggregate}
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { renderHook, act } from "@testing-library/react";
 import { useSSEStream } from "@/plugins/magi/hooks/useSSEStream";
 import { setToken } from "@/shell/tokenHolder";
 import type {
@@ -67,11 +67,13 @@ describe("useSSEStream authorization header", () => {
       .mockResolvedValue(streamResponse([doneFrame([])]));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { result } = renderHook(() => useSSEStream());
-    await result.current.runStream(req, {
+    const { result } = renderHook(() => useSSEStream({ authToken: "jwt-abc.123" }));
+    await act(async () => {
+      await result.current.runStream(req, {
       onDelta: vi.fn(),
       onDone: vi.fn(),
       onError: vi.fn(),
+    });
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -87,11 +89,13 @@ describe("useSSEStream authorization header", () => {
       .mockResolvedValue(streamResponse([doneFrame([])]));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { result } = renderHook(() => useSSEStream());
-    await result.current.runStream(req, {
+    const { result } = renderHook(() => useSSEStream({}));
+    await act(async () => {
+      await result.current.runStream(req, {
       onDelta: vi.fn(),
       onDone: vi.fn(),
       onError: vi.fn(),
+    });
     });
 
     const headers = headersOf(fetchMock);
@@ -106,13 +110,15 @@ describe("useSSEStream error handling", () => {
       vi.fn().mockResolvedValue(streamResponse([], false, 503)),
     );
 
-    const { result } = renderHook(() => useSSEStream());
+    const { result } = renderHook(() => useSSEStream({}));
     const onError = vi.fn();
 
-    await result.current.runStream(req, {
+    await act(async () => {
+      await result.current.runStream(req, {
       onDelta: vi.fn(),
       onDone: vi.fn(),
       onError,
+    });
     });
 
     expect(onError).toHaveBeenCalledTimes(1);
@@ -125,13 +131,15 @@ describe("useSSEStream error handling", () => {
       vi.fn().mockRejectedValue(new Error("network down")),
     );
 
-    const { result } = renderHook(() => useSSEStream());
+    const { result } = renderHook(() => useSSEStream({}));
     const onError = vi.fn();
 
-    await result.current.runStream(req, {
+    await act(async () => {
+      await result.current.runStream(req, {
       onDelta: vi.fn(),
       onDone: vi.fn(),
       onError,
+    });
     });
 
     expect(onError).toHaveBeenCalledTimes(1);
@@ -152,12 +160,14 @@ describe("useSSEStream dedup guard", () => {
       vi.fn().mockResolvedValue(streamResponse(frames)),
     );
 
-    const { result } = renderHook(() => useSSEStream());
+    const { result } = renderHook(() => useSSEStream({}));
     const onDelta = vi.fn();
     const onDone = vi.fn();
     const onError = vi.fn();
 
-    await result.current.runStream(req, { onDelta, onDone, onError });
+    await act(async () => {
+      await result.current.runStream(req, { onDelta, onDone, onError });
+    });
 
     expect(onDelta).toHaveBeenCalledTimes(2);
     expect(onDelta).toHaveBeenNthCalledWith(1, "Hello ");
@@ -176,12 +186,14 @@ describe("useSSEStream dedup guard", () => {
       vi.fn().mockResolvedValue(streamResponse(frames)),
     );
 
-    const { result } = renderHook(() => useSSEStream());
+    const { result } = renderHook(() => useSSEStream({}));
     const onDelta = vi.fn();
     const onDone = vi.fn();
     const onError = vi.fn();
 
-    await result.current.runStream(req, { onDelta, onDone, onError });
+    await act(async () => {
+      await result.current.runStream(req, { onDelta, onDone, onError });
+    });
 
     expect(onDelta).toHaveBeenCalledTimes(1);
     expect(onDelta).toHaveBeenCalledWith("partial");
@@ -204,7 +216,7 @@ describe("useSSEStream dedup guard", () => {
       .mockResolvedValueOnce(streamResponse(secondFrames));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { result } = renderHook(() => useSSEStream());
+    const { result } = renderHook(() => useSSEStream({}));
 
     const firstDelta = vi.fn();
     const firstDone = vi.fn();

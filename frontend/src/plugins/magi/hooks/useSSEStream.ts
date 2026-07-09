@@ -1,172 +1,224 @@
-/**
- * useSSEStream — POST /magi/council fetch-based SSE reader (Slice 5.11).
- *
- * The REAL council contract (spec §5.K is wrong here) is:
- *   POST /magi/council  (NO /api/v1 prefix, NOT a GET-by-id)
- *   body: CouncilRequest { thread_id, user_message, strategy, councillor_ids }
- *   response: text/event-stream —
- *     repeated `data: {"delta":"<chunk>"}\n\n` frames, then a terminal
- *     `event: done\ndata: {council_id,strategy_used,dissent_summary,evidence_refs}\n\n`
- *
- * Native EventSource is GET-only, so this hook uses `fetch(POST)` +
- * `response.body` ReadableStream, decoding with TextDecoder and splitting
- * frames on the SSE `\n\n` boundary.
- *
- * DEDUP GUARD (mandatory acceptance): each `runStream` call mints a fresh
- * stream id and installs it as the active stream. Any reader callback that
- * belongs to a superseded stream id is ignored, so a re-invoked or
- * reconnected stream can never double-append deltas or re-finalize. Frame
- * ordinals within a stream are also tracked so a replayed buffer cannot
- * re-apply already-seen frames.
- *
- * On non-2xx response or reader error the hook enters a TERMINAL error
- * state — there is no automatic retry loop.
- */
-import { useCallback, useRef } from "react";
-import type {
-  CouncilResolutionDone,
-  ResolutionStrategy,
-  SSEDeltaFrame,
-} from "../types";
-// Read the bearer token the SAME way the SDK does — via the shell's
-// module-level tokenHolder (never the auth store) to avoid a store↔SDK
-// circular import. POST /magi/council is gated by JWTMiddleware, so the
-// hand-written SSE fetch must attach Authorization itself.
-import { getToken } from "../../../shell/tokenHolder";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CouncilResolutionDone } from "@/plugins/magi/types";
 
-// Base URL sourced the SAME way the SDK client is configured across the
-// shell — same-origin "" (see NoteList/ThreadSidebar `createRigpaClient({
-// baseUrl: "" })`). Kept in one place so the SSE POST and the SDK REST
-// calls never diverge onto different origins.
-export const MAGI_BASE_URL = "";
+export type CouncilStreamRequest = {
+  strategy: string;
+  [key: string]: unknown;
+};
 
-export interface CouncilStreamRequest {
-  thread_id: string;
-  user_message: string;
-  strategy: ResolutionStrategy;
-  councillor_ids: string[];
+type SSEParsedFrame =
+  | { event: "message"; data: unknown }
+  | { event: "done"; data: CouncilResolutionDone };
+
+export interface UseSSEStreamOptions {
+  streamUrl?: string;
+  authToken?: string | null;
 }
 
-export interface StreamCallbacks {
-  onDelta: (delta: string) => void;
-  onDone: (resolution: CouncilResolutionDone) => void;
-  onError: (message: string, status?: number) => void;
+export interface RunStreamHandlers {
+  onDelta?: (delta: string) => void;
+  onDone?: (resolution: CouncilResolutionDone) => void;
+  onError?: (message: string, status?: number) => void;
 }
 
-interface ParsedFrame {
-  event: string | null;
-  data: string | null;
+export interface UseSSEStreamResult {
+  isStreaming: boolean;
+  runStream: (req: CouncilStreamRequest, handlers?: RunStreamHandlers) => Promise<void>;
 }
 
-/** Parse one raw SSE frame (already split on the blank-line boundary). */
-function parseFrame(raw: string): ParsedFrame {
-  let event: string | null = null;
-  const dataLines: string[] = [];
-  for (const line of raw.split("\n")) {
-    if (line.startsWith("event:")) {
-      event = line.slice("event:".length).trim();
-    } else if (line.startsWith("data:")) {
-      dataLines.push(line.slice("data:".length).trim());
+const DEFAULT_STREAM_URL = "/magi/council";
+
+function normalizeError(err: unknown): string {
+  if (err instanceof DOMException && err.name === "AbortError") {
+    return "Request was aborted";
+  }
+  if (err instanceof Error) {
+    return err.message;
+  }
+  return "Unexpected error while streaming";
+}
+
+function buildFrameKey(frame: SSEParsedFrame): string | null {
+  if (frame.event === "message") {
+    const data = frame.data as { delta?: unknown };
+    if (typeof data.delta === "string") {
+      return `delta|${data.delta}`;
+    }
+    return null;
+  }
+
+  return `done|${JSON.stringify(frame.data)}`;
+}
+
+async function* parseSSE(response: Response): AsyncGenerator<SSEParsedFrame> {
+  const reader = response.body?.getReader();
+  if (!reader) return;
+
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    buffer = buffer.replace(/\r\n/g, "\n");
+
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary !== -1) {
+      const rawFrame = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+
+      let eventName = "message";
+      const dataLines: string[] = [];
+
+      for (const line of rawFrame.split("\n")) {
+        if (line.startsWith("event:")) {
+          eventName = line.slice("event:".length).trim() || "message";
+        } else if (line.startsWith("data:")) {
+          dataLines.push(line.slice("data:".length).trimStart());
+        }
+      }
+
+      const dataText = dataLines.join("\n").trim();
+      if (!dataText) {
+        boundary = buffer.indexOf("\n\n");
+        continue;
+      }
+
+      try {
+        const parsed = JSON.parse(dataText) as unknown;
+        if (eventName === "done") {
+          yield { event: "done", data: parsed as CouncilResolutionDone };
+        } else {
+          yield { event: "message", data: parsed };
+        }
+      } catch {
+        // ignore malformed frame
+      }
+
+      boundary = buffer.indexOf("\n\n");
     }
   }
-  return {
-    event,
-    data: dataLines.length > 0 ? dataLines.join("\n") : null,
-  };
+
+  const trailing = buffer.replace(/\r\n/g, "\n").trim();
+  if (!trailing) return;
+
+  let eventName = "message";
+  const dataLines: string[] = [];
+
+  for (const line of trailing.split("\n")) {
+    if (line.startsWith("event:")) {
+      eventName = line.slice("event:".length).trim() || "message";
+    } else if (line.startsWith("data:")) {
+      dataLines.push(line.slice("data:".length).trimStart());
+    }
+  }
+
+  const dataText = dataLines.join("\n").trim();
+  if (!dataText) return;
+
+  try {
+    const parsed = JSON.parse(dataText) as unknown;
+    if (eventName === "done") {
+      yield { event: "done", data: parsed as CouncilResolutionDone };
+    } else {
+      yield { event: "message", data: parsed };
+    }
+  } catch {
+    // ignore malformed trailing frame
+  }
 }
 
-export function useSSEStream() {
-  // Monotonic id of the stream currently allowed to mutate state. Any
-  // callback carrying a different id is a superseded/reconnected stream.
-  const activeStreamId = useRef(0);
+export function useSSEStream(options: UseSSEStreamOptions = {}): UseSSEStreamResult {
+  const { streamUrl = DEFAULT_STREAM_URL, authToken } = options;
+
+  const [isStreaming, setIsStreaming] = useState(false);
+  const activeStreamIdRef = useRef(0);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const appliedFrameKeysRef = useRef<Set<string>>(new Set());
 
   const runStream = useCallback(
-    async (req: CouncilStreamRequest, cb: StreamCallbacks): Promise<void> => {
-      const streamId = ++activeStreamId.current;
-      const isCurrent = () => activeStreamId.current === streamId;
+    async (req: CouncilStreamRequest, handlers: RunStreamHandlers = {}) => {
+      const { onDelta, onDone, onError } = handlers;
 
-      // Per-stream ordinal of applied frames. A replayed/duplicated buffer
-      // cannot re-apply frames at or below the high-water mark.
-      let appliedFrames = 0;
-      let finalized = false;
+      activeAbortRef.current?.abort();
+
+      const controller = new AbortController();
+      activeAbortRef.current = controller;
+      activeStreamIdRef.current += 1;
+      const streamId = activeStreamIdRef.current;
+      appliedFrameKeysRef.current = new Set();
+      setIsStreaming(true);
 
       try {
         const headers: Record<string, string> = {
           "Content-Type": "application/json",
           Accept: "text/event-stream",
         };
-        const token = getToken();
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
+
+        if (authToken) {
+          headers.Authorization = `Bearer ${authToken}`;
         }
 
-        const response = await fetch(`${MAGI_BASE_URL}/magi/council`, {
+        const res = await fetch(streamUrl, {
           method: "POST",
           headers,
           body: JSON.stringify(req),
+          signal: controller.signal,
         });
 
-        if (!isCurrent()) return;
-
-        if (!response.ok || response.body === null) {
-          cb.onError(
-            `Council request failed (${response.status})`,
-            response.status,
-          );
+        if (controller.signal.aborted || streamId !== activeStreamIdRef.current) {
           return;
         }
 
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let frameOrdinal = 0;
+        if (!res.ok) {
+          onError?.(`Stream failed with status ${res.status}`, res.status);
+          return;
+        }
 
-        // eslint-disable-next-line no-constant-condition
-        while (true) {
-          const { done, value } = await reader.read();
-          if (!isCurrent()) {
-            // A newer stream superseded us mid-read; abandon quietly.
-            void reader.cancel().catch(() => undefined);
+        for await (const frame of parseSSE(res)) {
+          if (controller.signal.aborted || streamId !== activeStreamIdRef.current) {
             return;
           }
-          if (done) break;
 
-          buffer += decoder.decode(value, { stream: true });
-
-          let boundary = buffer.indexOf("\n\n");
-          while (boundary !== -1) {
-            const rawFrame = buffer.slice(0, boundary);
-            buffer = buffer.slice(boundary + 2);
-            const ordinal = ++frameOrdinal;
-
-            if (rawFrame.trim() !== "") {
-              // DEDUP: skip any frame at or below the high-water mark.
-              if (ordinal > appliedFrames) {
-                appliedFrames = ordinal;
-                const { event, data } = parseFrame(rawFrame);
-                if (data !== null) {
-                  if (event === "done") {
-                    if (!finalized) {
-                      finalized = true;
-                      cb.onDone(JSON.parse(data) as CouncilResolutionDone);
-                    }
-                  } else {
-                    const { delta } = JSON.parse(data) as SSEDeltaFrame;
-                    if (typeof delta === "string") cb.onDelta(delta);
-                  }
-                }
-              }
+          const key = buildFrameKey(frame);
+          if (key) {
+            if (appliedFrameKeysRef.current.has(key)) {
+              continue;
             }
-            boundary = buffer.indexOf("\n\n");
+            appliedFrameKeysRef.current.add(key);
+          }
+
+          if (frame.event === "done") {
+            onDone?.(frame.data);
+            continue;
+          }
+
+          const payload = frame.data as { delta?: unknown };
+          if (typeof payload.delta === "string") {
+            onDelta?.(payload.delta);
           }
         }
       } catch (err) {
-        if (!isCurrent()) return;
-        cb.onError(err instanceof Error ? err.message : "Stream read error");
+        if (controller.signal.aborted || streamId !== activeStreamIdRef.current) {
+          return;
+        }
+        onError?.(normalizeError(err));
+      } finally {
+        if (streamId === activeStreamIdRef.current) {
+          setIsStreaming(false);
+        }
       }
     },
-    [],
+    [authToken, streamUrl],
   );
 
-  return { runStream };
+  useEffect(() => {
+    return () => {
+      activeAbortRef.current?.abort();
+    };
+  }, []);
+
+  return { isStreaming, runStream };
 }
