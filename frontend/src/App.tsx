@@ -25,6 +25,7 @@ import "./plugins/knowsys";
 import "./plugins/magi";
 import "./plugins/gnosis";
 import "./plugins/dashboard";
+import "./plugins/governance";
 
 function ThemeToggle() {
   const theme = useThemeStore(selectTheme);
