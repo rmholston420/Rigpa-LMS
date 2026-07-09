@@ -273,3 +273,7 @@ frontend-check: frontend-install gen-sdk
 	$(MAKE) frontend-test
 	$(MAKE) frontend-build
 	$(MAKE) frontend-verify-chunk
+
+.PHONY: test-all
+test-all:
+	./scripts/test_all.sh
