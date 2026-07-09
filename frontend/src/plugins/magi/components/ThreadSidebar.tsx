@@ -14,10 +14,11 @@ import {
   selectMagiMessages,
   useMagiStore,
 } from "../store";
-import { MAGI_BASE_URL } from "../hooks/useSSEStream";
 import type { ChatMessageView } from "../types";
 
-const client = createRigpaClient({ baseUrl: MAGI_BASE_URL });
+const client = createRigpaClient({
+  baseUrl: import.meta.env.VITE_API_BASE_URL ?? "",
+});
 
 type HistoryMessage = components["schemas"]["MessageOut"];
 
