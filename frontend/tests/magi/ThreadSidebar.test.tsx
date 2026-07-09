@@ -46,7 +46,6 @@ describe('ThreadSidebar SSE UX', () => {
       authToken,
     });
 
-    // Simulate councillor reply, resolution, and error callbacks
     expect(() =>
       callbacksArg.onCouncillorReply({ type: 'councillorreply' })
     ).not.toThrow();
