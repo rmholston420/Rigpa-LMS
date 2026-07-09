@@ -30,7 +30,6 @@ import {
 import {
   DEFAULT_COUNCILLOR_IDS,
   type ChatMessageView,
-  type CouncilResolutionDone,
 } from "../types";
 
 function newId(prefix: string): string {
@@ -58,15 +57,12 @@ export default function ChatPane() {
   async function startStream(req: StreamRequest) {
     setLastRequest(req);
     await runStream(req, {
-      onDelta: (delta) => store.getState().appendStreamingDelta(delta),
-      onDone: (resolution: CouncilResolutionDone) => {
+      onDelta: (delta) => {
         const cur = store.getState();
-        cur.appendMessage({
-          id: resolution.council_id || newId("council"),
-          role: "assistant",
-          content: cur.streamingBuffer,
-          evidenceRefs: resolution.evidence_refs,
-        });
+        cur.appendStreamingDelta(delta);
+      },
+      onDone: (resolution) => {
+        const cur = store.getState();
         cur.setLastResolution(resolution);
         cur.setStreamingBuffer("");
         cur.setIsStreaming(false);
@@ -108,10 +104,11 @@ export default function ChatPane() {
     s.setIsStreaming(true);
 
     await startStream({
-      thread_id: threadId,
-      user_message: text,
+      councilId: threadId,
+      threadId,
+      userMessage: text,
       strategy,
-      councillor_ids: [...DEFAULT_COUNCILLOR_IDS],
+      councillorIds: [...DEFAULT_COUNCILLOR_IDS],
     });
   }
 
