@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getToken } from "@/shell/tokenHolder";
 import type { CouncilResolutionDone } from "@/plugins/magi/types";
 
 export type CouncilStreamRequest = {
@@ -153,15 +152,13 @@ export function useSSEStream(options: UseSSEStreamOptions = {}): UseSSEStreamRes
       setIsStreaming(true);
 
       try {
-        const token = authToken ?? getToken();
-
-      const headers: Record<string, string> = {
+        const headers: Record<string, string> = {
           "Content-Type": "application/json",
           Accept: "text/event-stream",
         };
 
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
+        if (authToken) {
+          headers.Authorization = `Bearer ${authToken}`;
         }
 
         const res = await fetch(streamUrl, {
