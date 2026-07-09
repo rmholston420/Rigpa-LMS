@@ -1,63 +1,57 @@
 import { useMemo, useState } from 'react';
 import { useSSEStream } from '@/plugins/magi/hooks/useSSEStream';
 
-/**
- * This wiring assumes the current useSSEStream signature:
- *   const { runStream } = useSSEStream();
- * where runStream(request, callbacks) -> Promise<void>.
- * It does NOT change the hook contract; it only uses it.
- */
-
 type ThreadId = string;
 
 type ThreadSidebarProps = {
-  // Optional, to keep ChatPane usage (<ThreadSidebar />) valid.
   activeThreadId?: ThreadId | null;
-  // Optional: if you already derive auth token from context/store,
-  // replace this prop with whatever source you use in ChatPane.
   authToken?: string | null;
-  // Called when new councillor replies arrive so parent can append.
   onCouncillorReply?: (threadId: ThreadId, reply: unknown) => void;
-  // Called when a thread resolution arrives.
   onResolution?: (threadId: ThreadId, resolution: unknown) => void;
 };
 
+type StreamLifecycleState =
+  | 'idle'
+  | 'connecting'
+  | 'streaming'
+  | 'done'
+  | 'error';
+
 type StreamStateBadgeProps = {
-  isStreaming: boolean;
-  error: Error | null;
+  lifecycle: StreamLifecycleState;
 };
 
 function StreamStateBadge(props: StreamStateBadgeProps) {
-  const { isStreaming, error } = props;
+  const { lifecycle } = props;
 
-  if (error) {
-    return (
-      <span
-        data-testid="magi-threadsidebar-state-error"
-        style={{ color: '#b91c1c', fontSize: '0.75rem' }}
-      >
-        Magi stream error
-      </span>
-    );
-  }
+  const labelMap: Record<StreamLifecycleState, string> = {
+    idle: 'Idle',
+    connecting: 'Connecting…',
+    streaming: 'Streaming…',
+    done: 'Done',
+    error: 'Error',
+  };
 
-  if (isStreaming) {
-    return (
-      <span
-        data-testid="magi-threadsidebar-state-streaming"
-        style={{ color: '#047857', fontSize: '0.75rem' }}
-      >
-        Streaming…
-      </span>
-    );
-  }
+  const colorMap: Record<StreamLifecycleState, string> = {
+    idle: '#4b5563',
+    connecting: '#0f766e',
+    streaming: '#047857',
+    done: '#4b5563',
+    error: '#b91c1c',
+  };
 
   return (
     <span
-      data-testid="magi-threadsidebar-state-idle"
-      style={{ color: '#4b5563', fontSize: '0.75rem' }}
+      data-testid="magi-threadsidebar-state-badge"
+      style={{
+        color: colorMap[lifecycle],
+        fontSize: '0.75rem',
+        borderRadius: '9999px',
+        border: '1px solid rgba(0,0,0,0.06)',
+        padding: '0.125rem 0.5rem',
+      }}
     >
-      Idle
+      {labelMap[lifecycle]}
     </span>
   );
 }
@@ -70,26 +64,23 @@ export function ThreadSidebar(props: ThreadSidebarProps) {
     onResolution,
   } = props;
 
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [streamError, setStreamError] = useState<Error | null>(null);
+  const [lifecycle, setLifecycle] = useState<StreamLifecycleState>('idle');
+  const [lastError, setLastError] = useState<Error | null>(null);
 
   const { runStream } = useSSEStream();
 
-  // Derive streamUrl from the active thread, or null if none.
   const streamUrl = useMemo(() => {
     if (!activeThreadId) return null;
-    // IMPORTANT: adjust this to match your actual SSE URL.
-    // It should align with what ChatPane uses.
     return `/magi/council/threads/${activeThreadId}/stream`;
   }, [activeThreadId]);
 
-  // For now, ThreadSidebar only tracks state; actual invocation of runStream
-  // (e.g., when a thread becomes active) should be done where appropriate
-  // in your existing code. This wiring focuses on contract alignment.
-  const handleStartStream = async () => {
+  const canStart = !!activeThreadId && lifecycle !== 'connecting';
+
+  const handleStartOrRetry = async () => {
     if (!streamUrl) return;
-    setStreamError(null);
-    setIsStreaming(true);
+
+    setLastError(null);
+    setLifecycle('connecting');
 
     try {
       await runStream(
@@ -102,27 +93,41 @@ export function ThreadSidebar(props: ThreadSidebarProps) {
             if (activeThreadId && onCouncillorReply) {
               onCouncillorReply(activeThreadId, payload);
             }
+            setLifecycle('streaming');
           },
           onResolution: (payload: unknown) => {
             if (activeThreadId && onResolution) {
               onResolution(activeThreadId, payload);
             }
+            setLifecycle('done');
           },
           onError: (err: unknown) => {
             const error =
               err instanceof Error ? err : new Error('Unknown Magi SSE error');
-            setStreamError(error);
+            setLastError(error);
+            setLifecycle('error');
           },
         } as any
       );
     } catch (err) {
       const error =
         err instanceof Error ? err : new Error('Magi SSE stream failed');
-      setStreamError(error);
-    } finally {
-      setIsStreaming(false);
+      setLastError(error);
+      setLifecycle('error');
     }
   };
+
+  const buttonLabel =
+    lifecycle === 'error'
+      ? 'Retry stream'
+      : lifecycle === 'connecting'
+      ? 'Connecting…'
+      : lifecycle === 'streaming'
+      ? 'Streaming…'
+      : 'Start Magi stream';
+
+  const isButtonDisabled =
+    !canStart || lifecycle === 'streaming' || lifecycle === 'done';
 
   return (
     <aside
@@ -152,7 +157,7 @@ export function ThreadSidebar(props: ThreadSidebarProps) {
         >
           Magi Threads
         </span>
-        <StreamStateBadge isStreaming={isStreaming} error={streamError} />
+        <StreamStateBadge lifecycle={lifecycle} />
       </header>
 
       <div
@@ -166,8 +171,8 @@ export function ThreadSidebar(props: ThreadSidebarProps) {
       >
         <button
           type="button"
-          onClick={handleStartStream}
-          disabled={!activeThreadId || isStreaming}
+          onClick={handleStartOrRetry}
+          disabled={isButtonDisabled}
           data-testid="magi-threadsidebar-start-stream"
           style={{
             alignSelf: 'flex-start',
@@ -176,14 +181,23 @@ export function ThreadSidebar(props: ThreadSidebarProps) {
             borderRadius: '0.375rem',
             border: '1px solid rgba(0,0,0,0.08)',
             backgroundColor: '#f9fafb',
-            cursor: !activeThreadId || isStreaming ? 'not-allowed' : 'pointer',
+            cursor: isButtonDisabled ? 'not-allowed' : 'pointer',
           }}
         >
-          {isStreaming ? 'Streaming…' : 'Start Magi stream'}
+          {buttonLabel}
         </button>
 
+        {lastError && (
+          <span
+            data-testid="magi-threadsidebar-error-message"
+            style={{ color: '#b91c1c' }}
+          >
+            Magi stream error. You can retry.
+          </span>
+        )}
+
         <span data-testid="magi-threadsidebar-body-placeholder">
-          ThreadSidebar SSE wiring in place; UX polish tracked in #82.
+          ThreadSidebar SSE wiring and UX in place; further polish tracked in #82.
         </span>
       </div>
     </aside>
