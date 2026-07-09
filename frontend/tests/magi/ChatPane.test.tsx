@@ -1,26 +1,24 @@
 /**
- * Regression: a NEW magi thread's id (ChatPane.handleSend) must be a BARE
- * UUID, never `thread-<uuid>`. The same value is used as the
- * `GET /api/v1/magi/threads/{thread_id}/messages` path param, which the
- * backend declares as `uuid.UUID`; a `thread-` prefix → FastAPI 422.
+ * Regression coverage for ChatPane:
+ * - a new magi thread id must be a bare UUID
+ * - when SSE fails, show an inline error banner
+ * - retrying the stream preserves the user message and calls runStream again
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, cleanup } from "@testing-library/react";
+import { fireEvent, render, screen, cleanup, waitFor } from "@testing-library/react";
 
-// Stub the SSE hook so submitting the composer does not open a real stream,
-// while preserving MAGI_BASE_URL (imported by ThreadSidebar).
+const runStreamMock = vi.fn();
+
 vi.mock("@/plugins/magi/hooks/useSSEStream", async () => {
   const actual = await vi.importActual<
     typeof import("@/plugins/magi/hooks/useSSEStream")
   >("@/plugins/magi/hooks/useSSEStream");
   return {
     ...actual,
-    useSSEStream: () => ({ runStream: vi.fn().mockResolvedValue(undefined) }),
+    useSSEStream: () => ({ runStream: runStreamMock }),
   };
 });
 
-// ThreadSidebar fires an SDK GET on thread change; irrelevant here and its
-// relative baseUrl can't be parsed in jsdom. Stub it out.
 vi.mock("@/plugins/magi/components/ThreadSidebar", () => ({
   default: () => null,
 }));
@@ -32,9 +30,13 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 beforeEach(() => {
-  // Fresh thread each test, and no real history fetch from ThreadSidebar.
+  runStreamMock.mockReset();
   useMagiStore.getState().setCurrentThreadId(null);
   useMagiStore.getState().setMessages([]);
+  useMagiStore.getState().setStreamingBuffer("");
+  useMagiStore.getState().setIsStreaming(false);
+  useMagiStore.getState().setStreamError(null);
+
   vi.stubGlobal(
     "fetch",
     vi.fn().mockResolvedValue({
@@ -49,10 +51,16 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   useMagiStore.getState().setCurrentThreadId(null);
+  useMagiStore.getState().setMessages([]);
+  useMagiStore.getState().setStreamingBuffer("");
+  useMagiStore.getState().setIsStreaming(false);
+  useMagiStore.getState().setStreamError(null);
 });
 
-describe("ChatPane new-thread id", () => {
-  it("mints a bare UUID (no `thread-` prefix) when starting a new thread", () => {
+describe("ChatPane", () => {
+  it("mints a bare UUID (no `thread-` prefix) when starting a new thread", async () => {
+    runStreamMock.mockResolvedValue(undefined);
+
     render(<ChatPane />);
 
     fireEvent.change(screen.getByLabelText("Message the council"), {
@@ -60,9 +68,36 @@ describe("ChatPane new-thread id", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
-    const threadId = useMagiStore.getState().currentThreadId;
-    expect(threadId).not.toBeNull();
-    expect(threadId!.startsWith("thread-")).toBe(false);
-    expect(threadId!).toMatch(UUID_RE);
+    await waitFor(() => {
+      const threadId = useMagiStore.getState().currentThreadId;
+      expect(threadId).not.toBeNull();
+      expect(threadId!.startsWith("thread-")).toBe(false);
+      expect(threadId!).toMatch(UUID_RE);
+    });
+  });
+
+  it("shows an inline error banner and retries without clearing the user message", async () => {
+    runStreamMock.mockImplementation(async (_req, handlers) => {
+      handlers.onError("Stream failed", 503);
+    });
+
+    render(<ChatPane />);
+
+    fireEvent.change(screen.getByLabelText("Message the council"), {
+      target: { value: "keep this message" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Stream failed");
+    expect(screen.getByRole("button", { name: "Retry stream" })).toBeInTheDocument();
+    expect(screen.getByText("keep this message")).toBeInTheDocument();
+    expect(runStreamMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry stream" }));
+
+    await waitFor(() => {
+      expect(runStreamMock).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByText("keep this message")).toBeInTheDocument();
   });
 });

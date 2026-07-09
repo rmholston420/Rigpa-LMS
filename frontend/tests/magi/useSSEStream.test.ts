@@ -99,13 +99,52 @@ describe("useSSEStream authorization header", () => {
   });
 });
 
+describe("useSSEStream error handling", () => {
+  it("calls onError for non-2xx responses", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(streamResponse([], false, 503)),
+    );
+
+    const { result } = renderHook(() => useSSEStream());
+    const onError = vi.fn();
+
+    await result.current.runStream(req, {
+      onDelta: vi.fn(),
+      onDone: vi.fn(),
+      onError,
+    });
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]![1]).toBe(503);
+  });
+
+  it("calls onError when fetch rejects", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new Error("network down")),
+    );
+
+    const { result } = renderHook(() => useSSEStream());
+    const onError = vi.fn();
+
+    await result.current.runStream(req, {
+      onDelta: vi.fn(),
+      onDone: vi.fn(),
+      onError,
+    });
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]![0]).toContain("network down");
+  });
+});
+
 describe("useSSEStream dedup guard", () => {
   it("applies each delta once and finalizes done exactly once even with a duplicate done frame", async () => {
     const frames = [
       'data: {"delta":"Hello "}\n\n',
       'data: {"delta":"world"}\n\n',
       doneFrame(["ref-1"]),
-      // Duplicate/replayed terminal frame must NOT re-finalize.
       doneFrame(["ref-1"]),
     ];
     vi.stubGlobal(
@@ -131,7 +170,6 @@ describe("useSSEStream dedup guard", () => {
   });
 
   it("handles frames split across chunk boundaries without duplication", async () => {
-    // A single logical delta frame delivered in two network chunks.
     const frames = ['data: {"del', 'ta":"partial"}\n\n', doneFrame([])];
     vi.stubGlobal(
       "fetch",
@@ -151,7 +189,6 @@ describe("useSSEStream dedup guard", () => {
   });
 
   it("does not re-emit from a superseded (reconnected) stream", async () => {
-    // First stream is slow to start; a second runStream supersedes it.
     const firstFrames = [
       'data: {"delta":"STALE"}\n\n',
       doneFrame(["stale"]),
@@ -175,8 +212,6 @@ describe("useSSEStream dedup guard", () => {
     const secondDone = vi.fn();
     const onError = vi.fn();
 
-    // Kick off both; the second call increments the active-stream id so the
-    // first stream's reader callbacks are ignored once superseded.
     const p1 = result.current.runStream(req, {
       onDelta: firstDelta,
       onDone: firstDone,
@@ -189,10 +224,8 @@ describe("useSSEStream dedup guard", () => {
     });
     await Promise.all([p1, p2]);
 
-    // The fresh stream fully applied.
     expect(secondDelta).toHaveBeenCalledWith("FRESH");
     expect(secondDone).toHaveBeenCalledTimes(1);
-    // The superseded stream never finalized (no duplicate assistant turn).
     expect(firstDone).not.toHaveBeenCalled();
   });
 });
