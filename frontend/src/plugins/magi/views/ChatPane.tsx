@@ -1,5 +1,5 @@
 /**
- * ChatPane — Magi root route view (Slice 5.11).
+ * ChatPane — Magi root route view (Slice 5.11 + SSE error UX).
  *
  * Composes the thread sidebar, message list, composer, strategy selector,
  * and the councillor inspector. The send handler drives the fetch-based
@@ -7,9 +7,14 @@
  * appended immediately, assistant deltas accumulate into the streaming
  * buffer, and the terminal done frame finalizes the assistant message plus
  * the aggregate resolution for the inspector.
+ *
+ * Error UX:
+ * - Preserve user messages if SSE fails.
+ * - Show an inline error banner in the chat pane.
+ * - Offer a Retry stream action that reconnects without clearing messages.
  */
 import { useState, type FormEvent } from "react";
-import { MessagesSquare } from "lucide-react";
+import { AlertTriangle, MessagesSquare } from "lucide-react";
 import ChatMessage from "../components/ChatMessage";
 import CouncillorInspector from "../components/CouncillorInspector";
 import StrategySelector from "../components/StrategySelector";
@@ -38,7 +43,9 @@ function newId(prefix: string): string {
 
 export default function ChatPane() {
   const [input, setInput] = useState("");
+  const [lastRequest, setLastRequest] = useState<StreamRequest | null>(null);
   const { runStream } = useSSEStream();
+  type StreamRequest = Parameters<typeof runStream>[0];
 
   const messages = useMagiStore(selectMagiMessages);
   const streamingBuffer = useMagiStore(selectMagiStreamingBuffer);
@@ -48,16 +55,44 @@ export default function ChatPane() {
 
   const store = useMagiStore;
 
+  async function startStream(req: StreamRequest) {
+    setLastRequest(req);
+    await runStream(req, {
+      onDelta: (delta) => store.getState().appendStreamingDelta(delta),
+      onDone: (resolution: CouncilResolutionDone) => {
+        const cur = store.getState();
+        cur.appendMessage({
+          id: resolution.council_id || newId("council"),
+          role: "assistant",
+          content: cur.streamingBuffer,
+          evidenceRefs: resolution.evidence_refs,
+        });
+        cur.setLastResolution(resolution);
+        cur.setStreamingBuffer("");
+        cur.setIsStreaming(false);
+      },
+      onError: (message, status) => {
+        const cur = store.getState();
+        cur.setStreamError({ message, status });
+        cur.setIsStreaming(false);
+      },
+    });
+  }
+
+  async function handleRetry() {
+    if (lastRequest === null || isStreaming) return;
+    const s = store.getState();
+    s.resetStream();
+    s.setIsStreaming(true);
+    await startStream(lastRequest);
+  }
+
   async function handleSend(e: FormEvent) {
     e.preventDefault();
     const text = input.trim();
     if (text === "" || isStreaming) return;
 
     const s = store.getState();
-    // The thread id is sent as the council `thread_id` AND used as the
-    // `{thread_id}` path param on GET /api/v1/magi/threads/{thread_id}/messages,
-    // which the backend declares as `uuid.UUID`. It must be a BARE UUID (no
-    // `thread-` prefix), else FastAPI rejects the messages fetch with 422.
     const threadId = s.currentThreadId ?? crypto.randomUUID();
     if (s.currentThreadId === null) s.setCurrentThreadId(threadId);
 
@@ -72,34 +107,12 @@ export default function ChatPane() {
     s.resetStream();
     s.setIsStreaming(true);
 
-    await runStream(
-      {
-        thread_id: threadId,
-        user_message: text,
-        strategy,
-        councillor_ids: [...DEFAULT_COUNCILLOR_IDS],
-      },
-      {
-        onDelta: (delta) => store.getState().appendStreamingDelta(delta),
-        onDone: (resolution: CouncilResolutionDone) => {
-          const cur = store.getState();
-          cur.appendMessage({
-            id: resolution.council_id || newId("council"),
-            role: "assistant",
-            content: cur.streamingBuffer,
-            evidenceRefs: resolution.evidence_refs,
-          });
-          cur.setLastResolution(resolution);
-          cur.setStreamingBuffer("");
-          cur.setIsStreaming(false);
-        },
-        onError: (message, status) => {
-          const cur = store.getState();
-          cur.setStreamError({ message, status });
-          cur.setIsStreaming(false);
-        },
-      },
-    );
+    await startStream({
+      thread_id: threadId,
+      user_message: text,
+      strategy,
+      councillor_ids: [...DEFAULT_COUNCILLOR_IDS],
+    });
   }
 
   return (
@@ -158,9 +171,41 @@ export default function ChatPane() {
             />
           )}
           {streamError !== null && (
-            <p role="alert" style={{ color: "var(--color-danger, #b00020)" }}>
-              {streamError.message}
-            </p>
+            <div
+              role="alert"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "var(--space-2)",
+                marginTop: "var(--space-2)",
+                padding: "var(--space-2)",
+                borderRadius: 8,
+                border: "1px solid var(--color-danger, #b00020)",
+                background: "color-mix(in srgb, var(--color-danger, #b00020) 10%, transparent)",
+                color: "var(--color-danger, #b00020)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+                <AlertTriangle aria-hidden size={16} />
+                <span>{streamError.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleRetry}
+                disabled={lastRequest === null || isStreaming}
+                style={{
+                  padding: "var(--space-1) var(--space-2)",
+                  borderRadius: 6,
+                  border: "1px solid currentColor",
+                  background: "transparent",
+                  color: "inherit",
+                  cursor: lastRequest === null || isStreaming ? "not-allowed" : "pointer",
+                }}
+              >
+                Retry stream
+              </button>
+            </div>
           )}
         </div>
 
