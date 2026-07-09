@@ -212,6 +212,13 @@ class MagiPlugin:
         settings = MagiSettings()
         self._settings = settings
         self._roster = self._seed_roster(settings)
+
+        try:
+            from rigpa.core.database import AsyncSessionLocal
+            self._session_factory = AsyncSessionLocal
+        except Exception as exc:
+            log.warning("magi_session_factory_unavailable", reason=str(exc))
+            self._session_factory = None
         # Slice 5.8: cold-load the constitution version into the in-memory
         # policy cache before mounting the router so the first request already
         # evaluates against a real snapshot (degrades to version 0 if the file

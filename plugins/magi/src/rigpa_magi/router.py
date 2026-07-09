@@ -1,45 +1,29 @@
-"""FastAPI SSE surface for the Magi council (Slice 5.5, decision Q4).
-
-Exposes a single ``POST /magi/council`` route that accepts a
-:class:`~rigpa_magi.schemas.CouncilRequest` body, drives one
-:class:`~rigpa_magi.orchestrator.ModelCouncil` through fan-out → resolve →
-stream, and returns the resolved content as Server-Sent Events
-(``text/event-stream``). No native token stream (reconciliation D5): the
-completed resolution is chunked into ``data:`` frames followed by a terminal
-``event: done`` frame.
-
-The route builds a fresh :class:`ModelCouncil` per request via the injected
-``make_council`` factory so per-council state (the ``council_id`` threaded
-from fan-out to resolve) never races across concurrent requests. Selection
-failures (unknown / disabled councillor ids) surface as HTTP 400 *before* the
-stream opens; the response body itself carries only well-formed SSE frames.
-
-``sse-starlette`` is intentionally NOT a dependency — frames are formatted by
-hand over a plain :class:`~starlette.responses.StreamingResponse`.
-"""
-
 from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
-
-# Runtime imports (NOT TYPE_CHECKING): under ``from __future__ import annotations``
-# FastAPI/pydantic resolve route + response-model annotations at request time via
-# this module's globals, so every type named in a route signature or DTO
-# (CouncilRequest, AsyncSession, SimpleNamespace, datetime) must be importable here.
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from rigpa.core.auth.dependencies import get_current_user
+from rigpa.core.database import get_session
 
 from rigpa_magi.sandbox import InputSanitizer
 from rigpa_magi.schemas import CouncilRequest  # noqa: TC001
-from rigpa_magi.services import DEFAULT_LIMIT, MAX_LIMIT, MessageService, ThreadService
+from rigpa_magi.services import (
+    DEFAULT_LIMIT,
+    MAX_LIMIT,
+    MessageService,
+    ThreadService,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -48,42 +32,37 @@ if TYPE_CHECKING:
     from rigpa_magi.orchestrator import ModelCouncil
     from rigpa_magi.policy import PolicyVerdict
     from rigpa_magi.sandbox import SanitisedInput
-    from rigpa_magi.schemas import CouncilResolution
+    from rigpa_magi.schemas import CouncilResolution, CouncillorClaim
 
-    #: Optional request-path hook that populates ``context_attachments`` from
-    #: cached Gnosis evidence before fan-out (Slice 5.7). Returns the request to
-    #: use — either the original (no-clobber) or a copy carrying attachments.
     AttachEvidence = Callable[[CouncilRequest], Awaitable[CouncilRequest]]
-
-    #: Optional governance gate evaluated before fan-out (Slice 5.8). Conforms
-    #: to :meth:`~rigpa_magi.policy.PolicyDecision.evaluate`; a verdict with
-    #: ``allowed=False`` rejects the request before the council runs.
-    EvaluatePolicy = Callable[[CouncilRequest, SanitisedInput], Awaitable[PolicyVerdict]]
-
-    from rigpa_magi.schemas import CouncillorClaim
-
-    #: Optional persistence seam run *after* the resolution has streamed (Slice
-    #: 5.9). Receives the request, the surviving councillor claims and the final
-    #: resolution; writes the conversation rows. ``None`` → no DB writes (the
-    #: pre-5.9 behaviour, byte-for-byte).
+    EvaluatePolicy = Callable[[CouncilRequest, SanitisedInput], Awaitable["PolicyVerdict"]]
     PersistCouncil = Callable[
-        [CouncilRequest, "list[CouncillorClaim]", CouncilResolution], Awaitable[None]
+        [CouncilRequest, list["CouncillorClaim"], "CouncilResolution"], Awaitable[None]
     ]
-
 
 log = structlog.get_logger(__name__)
 
+class ThreadCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = None
 
-def _sse_delta(chunk: str) -> str:
-    """Format one resolved-content chunk as an SSE ``data:`` frame."""
-    return f"data: {json.dumps({'delta': chunk})}\n\n"
+
+class ThreadOut(BaseModel):
+    id: uuid.UUID
+    title: str | None
+    created_at: datetime
+    updated_at: datetime
 
 
-def _sse_done(resolution: CouncilResolution) -> str:
-    """Format the terminal ``event: done`` SSE frame for ``resolution``."""
+
+def sse_delta_chunk(delta: str) -> str:
+    return f"data: {json.dumps({'delta': delta})}\n\n"
+
+
+def sse_done_resolution(resolution: "CouncilResolution") -> str:
     body = json.dumps(
         {
-            "council_id": resolution.council_id,
+            "council_id": str(resolution.council_id),
             "strategy_used": str(resolution.strategy_used),
             "dissent_summary": resolution.dissent_summary,
             "evidence_refs": list(resolution.evidence_refs),
@@ -93,46 +72,74 @@ def _sse_done(resolution: CouncilResolution) -> str:
 
 
 def build_router(
-    make_council: Callable[[], ModelCouncil],
-    attach_evidence: AttachEvidence | None = None,
-    evaluate_policy: EvaluatePolicy | None = None,
-    persist_council: PersistCouncil | None = None,
+    make_council: Callable[[], "ModelCouncil"],
+    attach_evidence: "AttachEvidence | None" = None,
+    evaluate_policy: "EvaluatePolicy | None" = None,
+    persist_council: "PersistCouncil | None" = None,
 ) -> APIRouter:
-    """Return an :class:`APIRouter` exposing ``POST /magi/council`` as SSE.
-
-    :param make_council: Zero-arg factory returning a fresh
-        :class:`~rigpa_magi.orchestrator.ModelCouncil` per request. Injected
-        so the composition root supplies the kernel-wired council and tests
-        supply one with a mock LLM and a fake publisher.
-    :param attach_evidence: Optional async hook (Slice 5.7) that populates
-        ``request.context_attachments`` from cached Gnosis evidence before
-        fan-out. When ``None`` the request is used verbatim; the orchestrator's
-        existing evidence path (decision D4) then carries any attachments
-        through unchanged.
-    :param evaluate_policy: Optional governance gate (Slice 5.8, decision D6).
-        When ``None`` the behaviour is byte-for-byte the pre-5.8 path. When
-        provided, the request's user message is sanitised and the gate is
-        awaited *before* fan-out; a verdict with ``allowed=False`` returns HTTP
-        403 and the council never runs.
-    :param persist_council: Optional persistence seam (Slice 5.9). When ``None``
-        the behaviour is byte-for-byte the pre-5.9 path — no DB writes. When
-        provided, it is awaited *after* the resolution has fully streamed and
-        the delivery signal fired, so persistence never sits inside the token
-        stream and never delays the first byte.
-    """
     router = APIRouter()
     sanitizer = InputSanitizer() if evaluate_policy is not None else None
 
+    @router.post(
+        "/api/v1/magi/threads",
+        response_model=ThreadOut,
+        status_code=201,
+        tags=["magi-threads"],
+    )
+    async def create_thread(
+        payload: ThreadCreateRequest,
+        session: AsyncSession = Depends(get_session),
+        current_user = Depends(get_current_user),
+    ) -> ThreadOut:
+        now = datetime.now(UTC)
+        row = (
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO magi_threads (
+                        id,
+                        principal_id,
+                        title,
+                        created_at,
+                        updated_at,
+                        archived_at
+                    )
+                    VALUES (:id, :principal_id, :title, :created_at, :updated_at, NULL)
+                    RETURNING id, title, created_at, updated_at
+                    """
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "principal_id": current_user.id,
+                    "title": payload.title,
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            )
+        ).mappings().one()
+        await session.commit()
+        return ThreadOut(
+            id=row["id"],
+            title=row["title"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
     @router.post("/magi/council")
-    async def council(request: CouncilRequest) -> StreamingResponse:
-        """Deliberate over ``request`` and stream the resolution as SSE."""
+    async def council(
+        request: CouncilRequest,
+        session: AsyncSession = Depends(get_session),
+        context: SimpleNamespace = Depends(lambda: SimpleNamespace()),
+    ) -> StreamingResponse:
         if attach_evidence is not None:
             request = await attach_evidence(request)
+
         if evaluate_policy is not None and sanitizer is not None:
             sanitised = sanitizer.sanitise(request.user_message)
             verdict = await evaluate_policy(request, sanitised)
             if not verdict.allowed:
                 raise HTTPException(status_code=403, detail=verdict.reason)
+
         orchestrator = make_council()
         try:
             claims = await orchestrator.fan_out(request)
@@ -142,18 +149,15 @@ def build_router(
 
         async def event_stream() -> AsyncIterator[str]:
             async for chunk in orchestrator.stream_response(resolution):
-                yield _sse_delta(chunk)
-            yield _sse_done(resolution)
-            # Post-stream tail: the resolution has already fully streamed, so a
-            # failure here must never surface as a mid-stream server error. Any
-            # delivery-signal or persistence exception is logged and swallowed.
+                yield sse_delta_chunk(chunk)
+            yield sse_done_resolution(resolution)
             try:
                 await orchestrator.notify_delivered(resolution, request.thread_id)
                 if persist_council is not None:
                     await persist_council(request, claims, resolution)
             except Exception:
                 log.exception(
-                    "magi_post_stream_tail_failed",
+                    "magi post-stream tail failed",
                     thread_id=request.thread_id,
                     council_id=resolution.council_id,
                 )
@@ -164,28 +168,13 @@ def build_router(
 
 
 class MessageOut(BaseModel):
-    """One message row as returned by the history endpoint."""
-
-    id: uuid.UUID
-    thread_id: uuid.UUID
+    id: str
+    thread_id: str
     role: str
     content: str
-    evidence_refs: Any | None = None
-    tone_directive: Any | None = None
+    evidence_refs: list[str] | None = None
+    tone_directive: dict[str, Any] | None = None
     created_at: datetime
-
-    @classmethod
-    def from_model(cls, message: MagiMessage) -> MessageOut:
-        """Project a :class:`~rigpa_magi.models.message.MagiMessage` to the DTO."""
-        return cls(
-            id=message.id,
-            thread_id=message.thread_id,
-            role=message.role,
-            content=message.content,
-            evidence_refs=message.evidence_refs,
-            tone_directive=message.tone_directive,
-            created_at=message.created_at,
-        )
 
 
 class MessagePageOut(BaseModel):
@@ -196,51 +185,59 @@ class MessagePageOut(BaseModel):
 
 
 def build_threads_router() -> APIRouter:
-    """Return the additive ``/api/v1/magi`` threads router (Slice 5.9).
+    """Return the additive /api/v1/magi threads router (Slice 5.9)."""
 
-    Exposes ``GET /threads/{thread_id}/messages`` — cursor-paginated,
-    thread-isolated history. Mounted by the plugin at prefix ``/api/v1/magi``.
-    Purely additive: it neither imports nor alters the SSE council route.
-    """
-    # Deferred import so merely importing this module never constructs the
-    # kernel Postgres engine (mirrors the plugin's lazy-import discipline).
-    from rigpa.core.auth.dependencies import get_current_user
-    from rigpa.core.database import get_session
-
-    router = APIRouter(prefix="/api/v1/magi", tags=["magi-threads"])
-
-    @router.get("/threads/{thread_id}/messages", response_model=MessagePageOut)
+    router = APIRouter()
+    @router.get(
+        "/api/v1/magi/threads/{thread_id}/messages",
+        response_model=MessagePageOut,
+        tags=["magi-threads"],
+        summary="Get messages",
+        description=(
+            "Return one newest-first page of ``thread_id``'s messages.\n\n"
+            "Principal-scoped: the caller may only read a thread they own. "
+            "Ownership is resolved via "
+            "``ThreadService.get_thread(thread_id, principal_id)``, which "
+            "returns ``None`` for a non-existent OR foreign thread — so a "
+            "wrong principal gets HTTP 404 (never 403), leaking neither "
+            "existence nor contents of another principal's thread."
+        ),
+    )
     async def get_messages(
         thread_id: uuid.UUID,
-        session: AsyncSession = Depends(get_session),  # noqa: B008  (FastAPI DI)
-        current_user: SimpleNamespace = Depends(get_current_user),  # noqa: B008
-        cursor: str | None = None,
-        limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+        cursor: str | None = Query(default=None),
+        limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+        session: AsyncSession = Depends(get_session),
+        current_user = Depends(get_current_user),
     ) -> MessagePageOut:
-        """Return one newest-first page of ``thread_id``'s messages.
-
-        Principal-scoped: the caller may only read a thread they own. Ownership
-        is resolved via ``ThreadService.get_thread(thread_id, principal_id)``,
-        which returns ``None`` for a non-existent OR foreign thread — so a wrong
-        principal gets HTTP 404 (never 403), leaking neither existence nor
-        contents of another principal's thread.
-        """
-        principal_id = uuid.UUID(current_user.id)
-        svc = ThreadService(session)
-        thread = await svc.get_thread(thread_id, principal_id)
-        if thread is None:
-            # New client-generated thread id → empty page (not yet persisted).
-            # Thread exists but owned by another principal → 404 (no info leak).
-            if not await svc.exists_anywhere(thread_id):
-                return MessagePageOut(messages=[], next_cursor=None)
-            raise HTTPException(status_code=404, detail="Thread not found")
-        service = MessageService(session)
+        thread_service = ThreadService(session)
+        message_service = MessageService(session)
         try:
-            page = await service.get_history(thread_id, limit=limit, cursor=cursor)
-        except ValueError as exc:  # malformed cursor
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            principal_id = current_user.id if isinstance(current_user.id, uuid.UUID) else uuid.UUID(str(current_user.id))
+        except (ValueError, TypeError, AttributeError):
+            raise HTTPException(status_code=404, detail="thread not found")
+        thread = await thread_service.get_thread(thread_id, principal_id)
+        if thread is None:
+            raise HTTPException(status_code=404, detail="thread not found")
+
+        page = await message_service.get_history(
+            thread_id=thread_id,
+            cursor=cursor,
+            limit=limit,
+        )
         return MessagePageOut(
-            messages=[MessageOut.from_model(m) for m in page.messages],
+            messages=[
+                MessageOut(
+                    id=str(m.id),
+                    thread_id=str(m.thread_id),
+                    role=m.role,
+                    content=m.content,
+                    evidence_refs=m.evidence_refs,
+                    tone_directive=m.tone_directive,
+                    created_at=m.created_at,
+                )
+                for m in page.messages
+            ],
             next_cursor=page.next_cursor,
         )
 
