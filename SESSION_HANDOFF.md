@@ -517,3 +517,45 @@ Session update 2026-07-09
   - If documenting completion, update PR/phase notes to record the persistence seam fix and principal UUID normalization.
 
 - 2026-07-09: docs/session-notes/2026-07-09-magi-persistence-hotfix.md
+
+---
+Session update 2026-07-09
+
+- Status
+  - Magi thread lifecycle and persistence flow repaired end-to-end.
+  - Frontend build green; full frontend test suite green.
+  - Live browser verification succeeded against backend logs.
+
+- Completed this session
+  - Added pre-stream thread creation in the Magi frontend flow so a real backend thread exists before the first council request.
+  - Switched thread creation onto the authenticated Rigpa SDK path instead of raw fetch so bearer-token middleware is applied.
+  - Used a narrow local cast around POST /api/v1/magi/threads because the generated frontend OpenAPI paths are stale and do not yet include this live backend route.
+  - Updated ChatPane frontend tests to mock the SDK-backed thread creation path.
+  - Verified frontend: npm run build succeeded and vitest passed 31 files / 150 tests.
+  - Verified live backend flow: POST /api/v1/magi/threads -> 201, GET thread messages -> 200, POST /magi/council -> 200, persistence tail committed successfully with inserts into magi_messages, magi_councils, and magi_councillor_replies.
+
+- Files changed
+  - frontend/src/plugins/magi/store.ts
+  - frontend/tests/magi/ChatPane.test.tsx
+
+- Root cause
+  - The frontend originally sent the first council request without first creating a backend thread row, which contributed to post-stream persistence failure.
+  - A first attempt using raw fetch to create the thread failed at runtime with 401 because it bypassed the SDK auth middleware.
+  - The correct runtime path was the typed SDK with bearer-token middleware, but the generated frontend OpenAPI schema is stale and omits POST /api/v1/magi/threads, so a narrow cast was required.
+
+- Evidence
+  - Latest backend log shows successful thread insert + 201 Created for POST /api/v1/magi/threads.
+  - Latest backend log shows GET /api/v1/magi/threads/{thread_id}/messages -> 200.
+  - Latest backend log shows POST /magi/council -> 200 followed by COMMIT after inserts into magi_messages, magi_councils, magi_councillor_replies, and assistant message persistence.
+
+- Remaining cleanup
+  - Regenerate or repair frontend OpenAPI schema/types so /api/v1/magi/threads is present in generated paths and remove the local cast in magi/store.ts.
+  - Optional: clean up lingering React act(...) warnings in magi frontend tests.
+
+- Next session entry point
+  - Start from main.
+  - First checks:
+    - git status --short
+    - cd frontend && npm run build && npm test
+  - If doing cleanup, inspect generated SDK schema coverage for Magi thread endpoints before touching runtime logic.
+

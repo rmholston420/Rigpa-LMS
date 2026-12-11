@@ -9,6 +9,14 @@ import { fireEvent, render, screen, cleanup, waitFor } from "@testing-library/re
 
 const runStreamMock = vi.fn();
 
+const postMock = vi.fn();
+
+vi.mock("@/sdk/client", () => ({
+  createRigpaClient: () => ({
+    POST: postMock,
+  }),
+}));
+
 vi.mock("@/plugins/magi/hooks/useSSEStream", async () => {
   const actual = await vi.importActual<
     typeof import("@/plugins/magi/hooks/useSSEStream")
@@ -31,6 +39,7 @@ const UUID_RE =
 
 beforeEach(() => {
   runStreamMock.mockReset();
+  postMock.mockReset();
   useMagiStore.getState().setCurrentThreadId(null);
   useMagiStore.getState().setMessages([]);
   useMagiStore.getState().setStreamingBuffer("");
@@ -45,6 +54,10 @@ beforeEach(() => {
       json: async () => ({ messages: [], next_cursor: null }),
     } as unknown as Response),
   );
+  postMock.mockResolvedValue({
+    data: { id: "11111111-1111-4111-8111-111111111111" },
+    error: undefined,
+  });
 });
 
 afterEach(() => {

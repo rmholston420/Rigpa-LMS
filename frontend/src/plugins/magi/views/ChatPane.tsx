@@ -51,6 +51,7 @@ export default function ChatPane() {
   const isStreaming = useMagiStore(selectMagiIsStreaming);
   const streamError = useMagiStore(selectMagiStreamError);
   const strategy = useMagiStore((s) => s.selectedStrategy);
+  const ensureBackendThread = useMagiStore((s) => s.ensureBackendThread);
 
   const store = useMagiStore;
 
@@ -63,6 +64,17 @@ export default function ChatPane() {
       },
       onDone: (resolution) => {
         const cur = store.getState();
+        const finalContent = cur.streamingBuffer.trim();
+
+        if (finalContent !== "") {
+          cur.appendMessage({
+            id: newId("msg"),
+            role: "assistant",
+            content: finalContent,
+            evidenceRefs: [],
+          });
+        }
+
         cur.setLastResolution(resolution);
         cur.setStreamingBuffer("");
         cur.setIsStreaming(false);
@@ -89,8 +101,7 @@ export default function ChatPane() {
     if (text === "" || isStreaming) return;
 
     const s = store.getState();
-    const threadId = s.currentThreadId ?? crypto.randomUUID();
-    if (s.currentThreadId === null) s.setCurrentThreadId(threadId);
+    const threadId = await ensureBackendThread();
 
     const userMessage: ChatMessageView = {
       id: newId("msg"),

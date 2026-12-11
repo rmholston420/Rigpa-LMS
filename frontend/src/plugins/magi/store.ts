@@ -12,6 +12,7 @@
  * resolution strategy (persisted to localStorage), and the history cursor.
  */
 import { create } from "zustand";
+import { createRigpaClient } from "../../sdk";
 import {
   RESOLUTION_STRATEGIES,
   type ChatMessageView,
@@ -51,6 +52,7 @@ export interface MagiState {
   historyCursor: string | null;
   streamError: StreamError | null;
 
+  ensureBackendThread: () => Promise<string>;
   setCurrentThreadId: (id: string | null) => void;
   setMessages: (messages: ChatMessageView[]) => void;
   appendMessage: (message: ChatMessageView) => void;
@@ -67,7 +69,7 @@ export interface MagiState {
   resetStream: () => void;
 }
 
-export const useMagiStore = create<MagiState>((set) => ({
+export const useMagiStore = create<MagiState>()((set, get) => ({
   namespace: "magi",
   currentThreadId: null,
   messages: [],
@@ -79,6 +81,29 @@ export const useMagiStore = create<MagiState>((set) => ({
   historyCursor: null,
   streamError: null,
 
+  ensureBackendThread: async (): Promise<string> => {
+    const existing = get().currentThreadId;
+    if (existing !== null) return existing;
+
+    const client = createRigpaClient({ baseUrl: "" }) as unknown as {
+      POST: (
+        path: "/api/v1/magi/threads",
+        init: { body: { title: null } }
+      ) => Promise<{ data?: { id: string }; error?: unknown }>;
+    };
+
+    const { data, error } = await client.POST("/api/v1/magi/threads", {
+      body: { title: null },
+    });
+
+    if (error || !data) {
+      throw new Error("Failed to create Magi thread");
+    }
+
+    const threadId = String(data.id);
+    set({ currentThreadId: threadId });
+    return threadId;
+  },
   setCurrentThreadId: (id) => set({ currentThreadId: id }),
   setMessages: (messages) => set({ messages }),
   appendMessage: (message) =>

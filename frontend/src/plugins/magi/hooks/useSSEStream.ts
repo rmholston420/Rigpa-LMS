@@ -28,6 +28,7 @@ export interface UseSSEStreamResult {
 }
 
 const DEFAULT_STREAM_URL = "/magi/council";
+const DEFAULT_COUNCILLOR_IDS = ["caspar", "balthasar", "melchior"];
 
 function normalizeError(err: unknown): string {
   if (err instanceof DOMException && err.name === "AbortError") {
@@ -163,10 +164,17 @@ export function useSSEStream(options: UseSSEStreamOptions = {}): UseSSEStreamRes
           headers.Authorization = `Bearer ${token}`;
         }
 
+        const wireRequest = {
+          thread_id: req.thread_id ?? req.threadId,
+          user_message: req.user_message ?? req.userMessage,
+          strategy: req.strategy,
+          councillor_ids: req.councillor_ids ?? DEFAULT_COUNCILLOR_IDS,
+        };
+
         const res = await fetch(streamUrl, {
           method: "POST",
           headers,
-          body: JSON.stringify(req),
+          body: JSON.stringify(wireRequest),
           signal: controller.signal,
         });
 
